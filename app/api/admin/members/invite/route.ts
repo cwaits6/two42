@@ -1,8 +1,9 @@
 /**
  * POST /api/admin/members/invite — invite one person to the church.
  *
- * Body: { email, firstName, lastName, householdId? }. Field problems come
- * back as `fieldErrors` keyed by field, so the form can show each one under
+ * Body: { email, firstName, lastName, householdId?, relationship? }. A
+ * household without a relationship, as an app version that doesn't ask sends,
+ * is stored as Other. Field problems come back as `fieldErrors` keyed by field, so the form can show each one under
  * its input; nothing here returns a database or provider message.
  */
 import { NextResponse } from "next/server";
@@ -73,7 +74,12 @@ export async function POST(request: Request) {
     email: input.email,
     name: `${input.firstName} ${input.lastName}`,
     household: input.householdId
-      ? { id: input.householdId, firstName: input.firstName, lastName: input.lastName }
+      ? {
+          id: input.householdId,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          relationship: input.relationship ?? "other",
+        }
       : undefined,
   });
   if (!sent) {

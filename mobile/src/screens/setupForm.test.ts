@@ -36,6 +36,7 @@ const profile = {
 } as OwnProfile;
 
 const fields: SetupFields = setupFields(profile);
+const OWN = { id: "h1", joined: false, relationship: null };
 const noDate = { month: "", day: "", year: "" };
 const person = { first_name: "Lily", last_name: "", birth_month: "", birth_day: "", birth_year: "" };
 
@@ -75,6 +76,8 @@ describe("householdErrors", () => {
   it("asks for a household until one is chosen", () => {
     expect(householdErrors(false)).toEqual({ household: "Find your household, or add a new one." });
     expect(householdErrors(true)).toEqual({});
+    expect(householdErrors(true, undefined, null)).toEqual({ relationship: "Choose your relationship." });
+    expect(householdErrors(true, undefined, "child")).toEqual({});
   });
 
   it("checks the anniversary only while a spouse is being added", () => {
@@ -149,7 +152,7 @@ describe("setupSave", () => {
   const child: PendingPerson = { ...person, key: "k2", birth_month: "7", birth_day: "19", relationship: "child" };
 
   it("stores the columns the web wizard stores, normalised the same way", () => {
-    expect(setupSave(typed, profile, {}, "h1", [], new Set(), noDate)).toEqual({
+    expect(setupSave(typed, profile, {}, OWN, [], new Set(), noDate)).toEqual({
       profile: {
         first_name: "Ada",
         last_name: "Lovelace",
@@ -172,8 +175,14 @@ describe("setupSave", () => {
     });
   });
 
+  it("sends the relationship only for a household joined here", () => {
+    const joined = { id: "h1", joined: true, relationship: "child" as const };
+    expect(setupSave(typed, profile, {}, joined, [], new Set(), noDate).profile).toMatchObject({ family_id: "h1", relationship: "child" });
+    expect(setupSave(typed, profile, {}, OWN, [], new Set(), noDate).profile).not.toHaveProperty("relationship");
+  });
+
   it("leaves out a name and gender the church's records lock", () => {
-    const saved = setupSave(typed, profile, { name: true, gender: true }, "h1", [], new Set(), noDate).profile;
+    const saved = setupSave(typed, profile, { name: true, gender: true }, OWN, [], new Set(), noDate).profile;
     expect(saved).not.toHaveProperty("first_name");
     expect(saved).not.toHaveProperty("last_name");
     expect(saved).not.toHaveProperty("gender");
@@ -182,25 +191,25 @@ describe("setupSave", () => {
 
   it("flags a removed birthday only when the profile had one", () => {
     const cleared = { ...typed, birth_month: "", birth_day: "" };
-    expect(setupSave(cleared, { birth_month: 3 }, {}, "h1", [], new Set(), noDate).removesBirthday).toBe(true);
-    expect(setupSave(cleared, { birth_month: null }, {}, "h1", [], new Set(), noDate).removesBirthday).toBe(false);
-    expect(setupSave(typed, { birth_month: 3 }, {}, "h1", [], new Set(), noDate).removesBirthday).toBe(false);
+    expect(setupSave(cleared, { birth_month: 3 }, {}, OWN, [], new Set(), noDate).removesBirthday).toBe(true);
+    expect(setupSave(cleared, { birth_month: null }, {}, OWN, [], new Set(), noDate).removesBirthday).toBe(false);
+    expect(setupSave(typed, { birth_month: 3 }, {}, OWN, [], new Set(), noDate).removesBirthday).toBe(false);
   });
 
   it("stores the listed people, and the anniversary only with a spouse and a month", () => {
     const anniversary = { month: "6", day: "12", year: "" };
-    const saved = setupSave(typed, profile, {}, "h1", [spouse, child], new Set(), anniversary);
+    const saved = setupSave(typed, profile, {}, OWN, [spouse, child], new Set(), anniversary);
     expect(saved.anniversary).toEqual({ anniversary_month: 6, anniversary_day: 12, anniversary_year: null });
     expect(saved.people).toEqual([
       { key: "k1", first_name: "William", last_name: null, birth_month: null, birth_day: null, birth_year: null, relationship: "spouse" },
       { key: "k2", first_name: "Lily", last_name: null, birth_month: 7, birth_day: 19, birth_year: null, relationship: "child" },
     ]);
-    expect(setupSave(typed, profile, {}, "h1", [child], new Set(), anniversary).anniversary).toBeNull();
-    expect(setupSave(typed, profile, {}, "h1", [spouse], new Set(), noDate).anniversary).toBeNull();
+    expect(setupSave(typed, profile, {}, OWN, [child], new Set(), anniversary).anniversary).toBeNull();
+    expect(setupSave(typed, profile, {}, OWN, [spouse], new Set(), noDate).anniversary).toBeNull();
   });
 
   it("leaves out the people an earlier attempt stored, and still stores the anniversary", () => {
-    const saved = setupSave(typed, profile, {}, "h1", [spouse, child], new Set(["k1"]), { month: "6", day: "12", year: "" });
+    const saved = setupSave(typed, profile, {}, OWN, [spouse, child], new Set(["k1"]), { month: "6", day: "12", year: "" });
     expect(saved.people.map((listed) => listed.first_name)).toEqual(["Lily"]);
     expect(saved.anniversary).not.toBeNull();
   });

@@ -79,6 +79,7 @@ import {
   samePersonSaved,
   type HouseholdListing,
 } from "@/lib/households/samePerson";
+import { JOIN_RELATIONSHIPS } from "@/lib/household";
 import type { Profile, FamilyUnit, FamilyMemberRelationship, Gender } from "@/lib/types";
 import { logError } from "@/lib/log";
 import { isLocked, type ProfileRecords, recordsLabel } from "@/lib/integrations/records/labels";
@@ -120,10 +121,15 @@ interface ProfileFormProps {
   records?: ProfileRecords | null;
   /**
    * The person has no sign-in: an email is not required, hiding it is left
-   * out, and a church admin who puts them in a household says how they are
-   * related, since they can't say so themselves.
+   * out, and a church admin who puts them in a household is asked whether they
+   * are someone it already lists.
    */
   withoutAccount?: boolean;
+  /**
+   * The households where someone else with an account is Primary, which a church
+   * admin can't make this person Primary of. Given for a person with an account.
+   */
+  householdsWithPrimary?: string[] | null;
   /**
    * The person's own Member since in each of their groups, and the church's
    * calendar day ("YYYY-MM-DD"). Given only by My profile: the church admin and
@@ -217,15 +223,6 @@ type FieldErrors = Partial<
   >
 >;
 
-/** Primary is left out: it is shown only where it is already saved. */
-const RELATIONSHIPS: { value: FamilyMemberRelationship; label: string }[] = [
-  { value: "child", label: "Child" },
-  { value: "spouse", label: "Spouse" },
-  { value: "parent", label: "Parent" },
-  { value: "sibling", label: "Sibling" },
-  { value: "other", label: "Other" },
-];
-
 /** A save waiting on whether the member is someone the household lists. */
 interface SamePersonQuestion {
   /** Counts the questions asked, so each opens with nothing picked. */
@@ -251,6 +248,7 @@ export function ProfileForm({
   onSaved,
   records = null,
   withoutAccount = false,
+  householdsWithPrimary = null,
   memberSince,
 }: ProfileFormProps) {
   const router = useRouter();
@@ -528,7 +526,7 @@ export function ProfileForm({
     if (ownAddress && state.postal_code && !postal) {
       found.postal_code = "Enter a 5-digit ZIP code, or ZIP+4.";
     }
-    const placed = isAdmin && withoutAccount && !!state.family_id;
+    const placed = isAdmin && !!state.family_id;
     if (placed && !relationship) found.relationship = "Choose their relationship.";
 
     // Only the person adds these, so someone else's save leaves them as they are.
@@ -689,7 +687,7 @@ export function ProfileForm({
       onSaved?.();
     };
 
-    if (placed && moved) {
+    if (withoutAccount && placed && moved) {
       const { data: listings, error } = await supabase
         .from("family_members")
         .select(LISTING_COLUMNS)
@@ -741,10 +739,13 @@ export function ProfileForm({
     { value: "none", label: "No household" },
     ...families.map((f) => ({ value: f.id, label: f.family_name })),
   ];
-  const relationshipItems =
-    savedRelationship === "primary" && state.family_id === savedFamilyId
-      ? [{ value: "primary" as const, label: "Primary" }, ...RELATIONSHIPS]
-      : RELATIONSHIPS;
+  const savedAsPrimary = savedRelationship === "primary" && state.family_id === savedFamilyId;
+  const needsPrimary =
+    !withoutAccount && householdsWithPrimary !== null && !householdsWithPrimary.includes(state.family_id);
+  const relationshipItems: readonly { value: FamilyMemberRelationship; label: string }[] =
+    savedAsPrimary || needsPrimary
+      ? [{ value: "primary", label: "Primary" }, ...JOIN_RELATIONSHIPS]
+      : JOIN_RELATIONSHIPS;
 
   return (
     <form onSubmit={handleSubmit} noValidate>
@@ -1336,7 +1337,7 @@ export function ProfileForm({
                   Manage households
                 </Link>
               </div>
-              {withoutAccount && state.family_id && (
+              {state.family_id && (
                 <div className="space-y-2">
                   <Label htmlFor="relationship" className="text-base" required>
                     Relationship

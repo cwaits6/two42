@@ -14,6 +14,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { resolveEmailBranding } from "@/lib/email/identity";
 import { sendMemberInviteEmail } from "@/lib/email/resend";
 import { siteConfig } from "@/lib/config";
+import type { JoinRelationship } from "@/lib/household";
 import { logError, stepOf } from "@/lib/log";
 
 const TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -74,7 +75,7 @@ export interface MemberInvite {
   /** Shown on /setup-account and split into first and last name at signup. */
   name: string;
   /** Lists the person in this household and links them to it at signup. */
-  household?: { id: string; firstName: string; lastName: string };
+  household?: { id: string; firstName: string; lastName: string; relationship: JoinRelationship };
 }
 
 /**
@@ -109,7 +110,8 @@ export async function sendMemberInvite(invite: MemberInvite): Promise<boolean> {
         family_id: invite.household.id,
         first_name: invite.household.firstName,
         last_name: invite.household.lastName,
-        relationship: "other",
+        relationship: invite.household.relationship,
+        listed_as_adult: true,
       })
       .select("id")
       .single();

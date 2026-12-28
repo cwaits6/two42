@@ -51,6 +51,33 @@ appId: app.two42.mobile
 - tapOn:
     id: "invite-last-name"
 - inputText: "Newcomb"
+# Into a household, the invite needs how they are related to it.
+- scrollUntilVisible:
+    element:
+      id: "household-choice"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-choice"
+- tapOn: "Dummyfield"
+- extendedWaitUntil:
+    visible: "Relationship, Choose a relationship"
+    timeout: 10000
+- tapOn: "Send invite"
+- scrollUntilVisible:
+    element: "Choose their relationship."
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-1b-invite-relationship
+- tapOn:
+    id: "relationship-choice"
+- tapOn: "Child"
+- extendedWaitUntil:
+    visible: "Relationship, Child"
+    timeout: 10000
 - tapOn: "Send invite"
 - extendedWaitUntil:
     visible: "Invite sent to sky.newcomb@example.test."

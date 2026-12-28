@@ -1,6 +1,7 @@
 import type { SetupPerson, SetupSave } from "@/data/setupWrites";
 import type { OwnProfile } from "@/data/types";
 import { anniversaryColumns, anniversaryErrors, birthdayColumns, birthdayErrors, type DateParts } from "@/shared/birthday";
+import type { JoinRelationship } from "@/shared/household";
 import { nameFieldError } from "@/shared/nameField";
 import { normalizePhone, titleCaseName } from "@/shared/sanitize";
 
@@ -79,9 +80,13 @@ export function contactErrors(fields: Pick<SetupFields, "phone_mobile" | "phone_
   return found;
 }
 
-/** `anniversary` is given only while a spouse is being added. */
-export function householdErrors(resolved: boolean, anniversary?: DateParts): SetupErrors {
+/**
+ * `anniversary` is given only while a spouse is being added. `relationship` is
+ * given only for a household joined here, and is null until one is chosen.
+ */
+export function householdErrors(resolved: boolean, anniversary?: DateParts, relationship?: JoinRelationship | null): SetupErrors {
   if (!resolved) return { household: "Find your household, or add a new one." };
+  if (relationship === null) return { relationship: "Choose your relationship." };
   return anniversary ? anniversaryErrors(parts(anniversary.month, anniversary.day, anniversary.year)) : {};
 }
 
@@ -158,7 +163,7 @@ export function setupSave(
   fields: SetupFields,
   original: Pick<OwnProfile, "birth_month">,
   locks: ProfileLocks,
-  householdId: string,
+  household: { id: string; joined: boolean; relationship: JoinRelationship | null },
   people: PendingPerson[],
   stored: ReadonlySet<string>,
   anniversary: DateParts,
@@ -178,7 +183,9 @@ export function setupSave(
       phone_work: phone(fields.phone_work),
       hide_email: fields.hide_email,
       ...(locks.gender ? {} : { gender: fields.gender }),
-      family_id: householdId,
+      family_id: household.id,
+      // Written with the household: a new account starts as Primary, which would give the person a Primary's rights in one they joined.
+      ...(household.joined && household.relationship ? { relationship: household.relationship } : {}),
       occupation: fields.occupation.trim() || null,
       employer: fields.employer.trim() || null,
     },

@@ -1,5 +1,5 @@
 # Signs in to the demo build as the member who has first-time setup still to
-# do, walks its five steps (finding and joining a household), takes a
+# do, walks its five steps (finding and joining a household as its spouse), takes a
 # screenshot of each, and ends on Home. SHOT (passed with -e) names the device
 # and text size. Nothing is typed after sign-in: the name comes filled in and
 # every other field is optional, and a number pad has no key to move on with.
@@ -86,10 +86,25 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-5-household-found
 - tapOn:
     id: "setup-join-f0000000-0000-0000-0000-000000000001"
+# The joined card is shorter than the list it replaces, so its top can be above the fold.
+- scrollUntilVisible:
+    element:
+      id: "relationship-choice"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-6a-relationship
+- tapOn:
+    id: "relationship-choice"
+- tapOn: "Spouse"
+- extendedWaitUntil:
+    visible: "Relationship, Spouse"
+    timeout: 10000
+# Only a spouse is offered this after joining.
 - scrollUntilVisible:
     element:
       text: "People in your household"
-    direction: UP
+    direction: DOWN
     timeout: 30000
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-6-household-joined

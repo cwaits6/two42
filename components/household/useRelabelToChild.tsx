@@ -9,7 +9,10 @@ import { createClient } from "@/lib/supabase/client";
 import type { FamilyMember, FamilyMemberRelationship } from "@/lib/types";
 import { logError } from "@/lib/log";
 
-type RelabelledMember = Pick<FamilyMember, "id" | "relationship" | "birth_year" | "claimed_profile_id">;
+type RelabelledMember = Pick<
+  FamilyMember,
+  "id" | "relationship" | "birth_year" | "claimed_profile_id" | "listed_as_adult"
+>;
 
 /**
  * What saving this relationship permanently deletes, in a sentence, or null when
@@ -23,8 +26,7 @@ async function relabelToChildLoss(
   name: string,
 ): Promise<string | null> {
   const becomesChild =
-    isChildWithoutAccount({ relationship, claimed_profile_id: member.claimed_profile_id }) &&
-    !isChildWithoutAccount(member);
+    isChildWithoutAccount({ ...member, relationship }) && !isChildWithoutAccount(member);
   if (!becomesChild) return null;
 
   const { data, error } = await createClient()

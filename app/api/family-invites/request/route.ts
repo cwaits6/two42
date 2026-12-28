@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/groups/active";
+import { isExpiredUnusedLink } from "@/lib/households/spentInvite";
 import { createServiceClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/log";
 
@@ -55,11 +56,10 @@ export async function POST(request: Request) {
 
   const { data: existing, error: existingError } = await service
     .from("access_requests")
-    .select("id")
+    .select("status, signup_token, token_expires_at")
     .eq("org_id", invite.org_id)
     .ilike("email", invite.invite_email.replace(/[\\%_]/g, "\\$&"))
-    .in("status", ["pending", "approved"])
-    .limit(1);
+    .in("status", ["pending", "approved"]);
   if (existingError) {
     logError(
       "family-invites/request: existing request lookup failed",
@@ -68,7 +68,10 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ error: "Failed to submit the request" }, { status: 500 });
   }
-  if (existing && existing.length > 0) {
+  // An approval whose setup link ran out admits nobody, so it doesn't stand in
+  // for the request a newer invite needs.
+  const now = new Date();
+  if ((existing ?? []).some((r) => !isExpiredUnusedLink(r, now))) {
     return NextResponse.json({ error: "A request for this email is already in." }, { status: 409 });
   }
 

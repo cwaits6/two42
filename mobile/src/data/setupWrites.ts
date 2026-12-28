@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
+import type { JoinRelationship } from "@/shared/household";
 
 import { callWeb, type WebAnswer } from "./householdWrites";
 import type { FamilyMemberRelationship, Gender, Viewer } from "./types";
@@ -44,6 +45,8 @@ export type SetupProfile = {
   hide_email: boolean;
   gender?: Gender | null;
   family_id: string;
+  /** Sent only for a household the member joined in this setup. */
+  relationship?: JoinRelationship;
   occupation: string | null;
   employer: string | null;
 };
@@ -60,12 +63,13 @@ export type SetupSave = {
 
 /**
  * `birthdayKept` says the household record still lists a birthday the member removed.
+ * `profileSaved` on a failure says the profile was stored before it, the household and relationship with it.
  * `peopleSaved` on a failure says the people were stored before it, so a retry need not send them again.
  * Sending them again is safe all the same: a person whose key is already stored is skipped.
  */
 export type SetupFinished =
   | { ok: true; birthdayKept: boolean }
-  | { ok: false; message: string; peopleSaved: boolean };
+  | { ok: false; message: string; profileSaved: boolean; peopleSaved: boolean };
 
 const SEARCH_FAILED = "Couldn't search for your household. Try again.";
 const SEARCH_SIGNED_OUT = "Couldn't search for your household. Sign in again, then try again.";
@@ -134,10 +138,11 @@ const NO_BIRTHDAY = { birth_month: null, birth_day: null, birth_year: null };
  * the flag that ends setup, so a failure part-way leaves the member in setup.
  */
 export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: SetupSave): Promise<SetupFinished> {
+  let profileSaved = false;
   let peopleSaved = false;
   const failed = (step: string, error: unknown): SetupFinished => {
     logError("Profile setup failed", error ?? { code: "no_rows" }, { route: ROUTE, step });
-    return { ok: false, message: FINISH_FAILED, peopleSaved };
+    return { ok: false, message: FINISH_FAILED, profileSaved, peopleSaved };
   };
 
   let birthdayKept = false;
@@ -168,6 +173,7 @@ export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: 
     .select("id");
   // A refused update matches no rows and reports no error.
   if (profileError || !saved || saved.length === 0) return failed("profiles", profileError);
+  profileSaved = true;
 
   if (save.anniversary) {
     const { data: unit, error } = await client

@@ -49,6 +49,7 @@ function record(
     birth_day: null,
     claimed_profile_id: null,
     graduation_year: null,
+    listed_as_adult: false,
     ...overrides,
   };
 }

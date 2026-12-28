@@ -22,7 +22,7 @@ const INVITE = {
 
 function makeClient(opts: {
   invite: typeof INVITE | null;
-  existing?: { id: string }[];
+  existing?: { status: string; signup_token: string | null; token_expires_at: string | null }[];
   insertSpy?: (payload: unknown) => void;
 }) {
   return {
@@ -41,9 +41,7 @@ function makeClient(opts: {
           select: () => ({
             eq: () => ({
               ilike: () => ({
-                in: () => ({
-                  limit: async () => ({ data: opts.existing ?? [], error: null }),
-                }),
+                in: async () => ({ data: opts.existing ?? [], error: null }),
               }),
             }),
           }),
@@ -91,11 +89,27 @@ describe("POST /api/family-invites/request", () => {
     });
   });
 
-  it("answers 409 and files nothing when the address is already pending or approved there", async () => {
+  it("files a request over an approval whose setup link ran out unused", async () => {
     const insertSpy = vi.fn();
     createServiceClient.mockResolvedValue(
-      makeClient({ invite: INVITE, existing: [{ id: "req-1" }], insertSpy }),
+      makeClient({
+        invite: INVITE,
+        existing: [{ status: "approved", signup_token: "t", token_expires_at: "2020-01-01T00:00:00Z" }],
+        insertSpy,
+      }),
     );
+
+    expect((await post({ token: TOKEN, name: "Sam" })).status).toBe(200);
+    expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({ invite_token: TOKEN, status: "pending" }));
+  });
+
+  it.each([
+    ["pending", { status: "pending", signup_token: null, token_expires_at: null }],
+    ["approved with a link that works", { status: "approved", signup_token: "t", token_expires_at: "2999-01-01T00:00:00Z" }],
+    ["approved with a link already used", { status: "approved", signup_token: null, token_expires_at: "2020-01-01T00:00:00Z" }],
+  ])("answers 409 and files nothing when the address is already %s there", async (_case, row) => {
+    const insertSpy = vi.fn();
+    createServiceClient.mockResolvedValue(makeClient({ invite: INVITE, existing: [row], insertSpy }));
 
     const res = await post({ token: TOKEN, name: "Sam" });
 

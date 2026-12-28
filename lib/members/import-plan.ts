@@ -627,12 +627,13 @@ export function planImport(
   }
 
   // Rows that differ only in a year name two children no stored field can tell
-  // apart, so neither row can be planned. A child with an account keeps a year,
-  // which does tell them apart.
+  // apart, so neither row can be planned. A child with an account, or one a church
+  // admin invited, keeps a year, which does tell them apart.
   const seenChildren = new Set<string>();
   for (const row of rows) {
     if (row.has_login || row.relationship !== "child") continue;
-    if (matchedFamilyMember.get(row)?.claimed_profile_id) continue;
+    const matched = matchedFamilyMember.get(row);
+    if (matched?.claimed_profile_id || matched?.listed_as_adult) continue;
     // The resolved household, since rows the file groups apart can land in one.
     const resolution = resolutions.get(groupKey(row))!;
     const household = resolution.familyId ?? resolution.householdName;
@@ -654,6 +655,7 @@ export function planImport(
     return isChildWithoutAccount({
       relationship: row.relationship ?? member?.relationship ?? null,
       claimed_profile_id: member?.claimed_profile_id,
+      listed_as_adult: member?.listed_as_adult,
     });
   };
 
@@ -1202,6 +1204,7 @@ export function planImport(
         isChildWithoutAccount({
           relationship: row.relationship,
           claimed_profile_id: member.claimed_profile_id,
+          listed_as_adult: member.listed_as_adult,
         })
       ) {
         result.warnings.push(

@@ -18,6 +18,7 @@ import { useInvalidFocus } from "@/screens/useInvalidFocus";
 import { becomesChild, editedHouseholdPerson, editPersonForm, relabelToChildLoss } from "@/screens/householdPersonForm";
 import { backend } from "@/services";
 import { GRADES, gradeLabel } from "@/shared/grade";
+import { isChildWithoutAccount } from "@/shared/household";
 import { dayKey } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -65,7 +66,7 @@ export function HouseholdPersonForm({
   const [busy, setBusy] = useState(false);
   const { inputRef, focusFirst } = useInvalidFocus(FIELD_ORDER);
   const surname = householdSurname(household);
-  const child = form.relationship === "child";
+  const child = isChildWithoutAccount({ relationship: form.relationship, listed_as_adult: person?.listed_as_adult });
   const set =
     <K extends keyof NewPersonForm>(key: K) =>
     (value: NewPersonForm[K]) =>

@@ -134,6 +134,7 @@ describe("BirthdaysTab", () => {
               birth_month: 11,
               birth_day: 4,
               claimed_profile_id: null,
+              listed_as_adult: false,
             },
           ],
         },

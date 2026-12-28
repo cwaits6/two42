@@ -93,6 +93,7 @@ const sam: ListedPerson = {
   birth_day: 14,
   birth_year: 1980,
   claimed_profile_id: null,
+  listed_as_adult: false,
 };
 
 const detail = (overrides: Partial<ChurchHouseholdDetail> = {}): ChurchHouseholdDetail => ({
@@ -351,6 +352,21 @@ describe("Someone listed without an account", () => {
       expect(alert).toHaveBeenCalledWith("Change Sam to Child?", "Saving deletes Sam's birth year. This can't be undone.", expect.any(Array)),
     );
     expect(b.saveListedPerson).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing for an adult a church admin invited, and keeps their birth year", async () => {
+    b.adminHousehold.mockResolvedValue(detail({ people: [{ ...sam, listed_as_adult: true }] }));
+    b.saveListedPerson.mockResolvedValue({ ok: true });
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<AdminHouseholdPersonForm householdId="h1" personId="f1" />);
+    await fireEvent.press(await screen.findByText("Child"));
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await waitFor(() => expect(b.saveListedPerson).toHaveBeenCalled());
+    expect(b.saveListedPerson.mock.calls[0]).toEqual(
+      expect.arrayContaining([expect.objectContaining({ relationship: "child", birth_year: 1980 })]),
+    );
+    expect(b.hasOpenInvite).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
   });
 });
 

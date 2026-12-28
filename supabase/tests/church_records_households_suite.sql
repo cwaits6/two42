@@ -14,7 +14,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(102);
+select plan(105);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.uid(_email text) returns uuid language sql stable as $$
@@ -319,12 +319,25 @@ select is(
       {"external_person_id": "205", "first_name": "Rose", "last_name": "Mockingham"},
       {"external_person_id": "206", "first_name": "Ada", "last_name": "Mockingham"}]'),
   1, 'one more child is suggested');
+insert into public.family_members (org_id, family_id, first_name, last_name, relationship, listed_as_adult)
+  values (pg_temp.fx('org'), pg_temp.fx('home'), 'Ivy', 'Mockingham', 'child', true);
+insert into public.records_child_suggestions (org_id, family_id, external_person_id, first_name, last_name)
+  values (pg_temp.fx('org'), pg_temp.fx('home'), '207', 'Ivy', 'Mockingham');
+select isnt(
+  pg_temp.call('henry.mockingham@example.test', format('select public.records_add_suggested_child(%L)::text',
+    (select id from public.records_child_suggestions where external_person_id = '207'))),
+  (select id::text from public.family_members where family_id = pg_temp.fx('home') and first_name = 'Ivy' and listed_as_adult),
+  'adding a child doesn''t settle on an adult a church admin invited and listed as Child');
+select is((select count(*)::int from public.family_members where family_id = pg_temp.fx('home') and first_name = 'Ivy' and not listed_as_adult), 1,
+  'the child gets their own entry');
+select is((select count(*)::int from public.family_members where family_id = pg_temp.fx('home') and first_name = 'Ivy'), 2,
+  'and the adult keeps theirs');
 select is(public.records_save_children_setting(pg_temp.fx('org'), false, pg_temp.fx('admin')), 'saved',
   'the church admin turns the switch off');
 select is(
   (select array_agg(state || ':' || coalesce(photo, '-') order by external_person_id)
      from public.records_child_suggestions where family_id = pg_temp.fx('home')),
-  array['added:-', 'dismissed:-', 'added:-', 'added:-', 'added:-'],
+  array['added:-', 'dismissed:-', 'added:-', 'added:-', 'added:-', 'added:-'],
   'turning it off removes the open suggestion and the waiting photo token, keeping the decisions');
 
 -- ── What members can't do ───────────────────────────────────────────────────

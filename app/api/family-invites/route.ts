@@ -1,13 +1,19 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { sendFamilyInviteEmail } from "@/lib/email/resend";
 import { resolveEmailBranding } from "@/lib/email/identity";
 import { NextResponse } from "next/server";
 import { siteConfig } from "@/lib/config";
 import { isMemberRole } from "@/lib/roles";
 import { CHILD_INVITE_REFUSED } from "@/lib/household";
+import { isSpentInvite } from "@/lib/households/spentInvite";
 import { logError } from "@/lib/log";
 import { normalizeEmail } from "@/lib/sanitize";
 import { displayName, hasName } from "@/lib/names";
+
+function checkFailed(error: unknown) {
+  logError("family-invites: open invite check failed", error, { route: "/api/family-invites" });
+  return NextResponse.json({ error: "Failed to create invite" }, { status: 500 });
+}
 
 /**
  * POST /api/family-invites
@@ -20,6 +26,9 @@ import { displayName, hasName } from "@/lib/names";
  *
  * A child without an account can't be invited: the
  * family_invites_refuse_child() trigger refuses the insert, which answers 403.
+ * An adult a church admin invited can be, even when they are listed as Child.
+ *
+ * An open invite blocks another until the setup link it led to has expired.
  *
  * RLS on family_members is the authorization: the row is visible to a church
  * admin and the person's own household, and anyone else gets the 404 below.
@@ -69,7 +78,7 @@ export async function POST(request: Request) {
   // Load the family_members record, under the caller's RLS
   const { data: familyMember, error: fmError } = await supabase
     .from("family_members")
-    .select("id, family_id, first_name, last_name, claimed_profile_id")
+    .select("id, org_id, family_id, first_name, last_name, claimed_profile_id")
     .eq("id", family_member_id)
     .single();
 
@@ -88,17 +97,31 @@ export async function POST(request: Request) {
     );
   }
 
-  // Check for an existing pending invite for this family member
-  const { data: existingInvite } = await supabase
+  const { data: openInvites, error: openError } = await supabase
     .from("family_invites")
-    .select("id, accepted_at")
+    .select("token")
     .eq("family_member_id", family_member_id)
-    .is("accepted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .is("accepted_at", null);
+  if (openError) return checkFailed(openError);
 
-  if (existingInvite) {
+  let blocked = false;
+  if (openInvites.length > 0) {
+    // Only a church admin can read access requests, and the household needs to
+    // know no more than whether each of its own invites still works.
+    const service = await createServiceClient();
+    const { data: requests, error: requestsError } = await service
+      .from("access_requests")
+      .select("invite_token, status, signup_token, token_expires_at")
+      .eq("org_id", familyMember.org_id)
+      .in("invite_token", openInvites.map((i) => i.token));
+    if (requestsError) return checkFailed(requestsError);
+    const now = new Date();
+    blocked = openInvites.some(
+      (i) => !isSpentInvite((requests ?? []).filter((r) => r.invite_token === i.token), now),
+    );
+  }
+
+  if (blocked) {
     return NextResponse.json(
       {
         error:

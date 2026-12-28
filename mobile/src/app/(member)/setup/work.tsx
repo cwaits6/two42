@@ -17,7 +17,7 @@ import { Screen } from "@/ui/Screen";
 const REREAD_WAIT_MS = 10_000;
 
 export default function Work() {
-  const { viewer, profile, fields, change, locks, household, people, stored, markStored, anniversary } = useSetup();
+  const { viewer, profile, fields, change, locks, household, people, stored, markStored, markJoinStored, anniversary } = useSetup();
   const { reload } = useMember();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -42,9 +42,10 @@ export default function Work() {
     if (!saved) {
       const result = await backend.finishSetup(
         viewer,
-        setupSave(fields, profile, locks, household.id, people, stored, anniversary),
+        setupSave(fields, profile, locks, household, people, stored, anniversary),
       );
       if (!result.ok) {
+        if (result.profileSaved) markJoinStored();
         if (result.peopleSaved) markStored(people.map((person) => person.key));
         setFailure(result.message);
         setBusy(false);
@@ -52,6 +53,7 @@ export default function Work() {
       }
       setSaved(true);
       // This screen's own record of the save is lost if the member goes back before the reread ends setup.
+      markJoinStored();
       markStored(people.map((person) => person.key));
       if (result.birthdayKept) Alert.alert("Profile set up.", CLAIMED_BIRTHDAY_KEPT);
     }

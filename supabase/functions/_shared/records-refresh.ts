@@ -1002,7 +1002,7 @@ async function householdStep(
       linkedIds,
       (chunk) =>
         db.from("family_members").select("id, family_id, first_name, last_name").eq("org_id", orgId).in("family_id", chunk)
-          .eq("relationship", "child").order("id"),
+          .eq("relationship", "child").eq("listed_as_adult", false).order("id"),
       "household members",
     )
     : [];

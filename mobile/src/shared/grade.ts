@@ -41,12 +41,12 @@ export function gradeLabel(grade: number): string {
   return grade === KINDERGARTEN ? "Kindergarten" : `${ordinal(grade)} grade`;
 }
 
-/** The grade shown beside a child, or null for anyone else or a year out of range. */
+/** The grade shown beside a child, or null for anyone else, an adult listed as Child included, or a year out of range. */
 export function childGradeLabel(
-  person: { relationship: string; graduation_year?: number | null },
+  person: { relationship: string; graduation_year?: number | null; listed_as_adult?: boolean | null },
   today: Date,
 ): string | null {
-  if (person.relationship !== "child") return null;
+  if (person.relationship !== "child" || person.listed_as_adult) return null;
   const grade = gradeFor(person.graduation_year, today);
   return grade === null ? null : gradeLabel(grade);
 }

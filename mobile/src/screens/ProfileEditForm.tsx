@@ -204,8 +204,10 @@ function PhotoCard({
 /** What a church admin's edit adds to the form: the person's email and household. */
 export type AdminEdit = {
   households: Household[];
-  /** Someone a leader added who can't sign in: no address is required, and going into a household they need a relationship. */
+  /** Someone a leader added who can't sign in: no address is required, and going into a household asks whether it already lists them. */
   withoutAccount: boolean;
+  /** Where someone else with an account is Primary; null for someone without an account. */
+  householdsWithPrimary: string[] | null;
   /** Everyone the household lists without an account; throws when it can't be read. */
   listings: (householdId: string) => Promise<HouseholdListing[]>;
   /** Scrolls the screen to a part of the form that has no text field to focus. */
@@ -351,7 +353,7 @@ export function ProfileEditForm({
     const result = profileUpdate(form, base.profile, base.household, locks);
     const emailPart = admin ? emailChange(emailDraft, base.email, admin.withoutAccount) : {};
     setEmailError("error" in emailPart ? emailPart.error : null);
-    const unrelated = !!admin?.withoutAccount && !!familyId && !relationship;
+    const unrelated = !!admin && !!familyId && !relationship;
     setRelationshipError(unrelated ? "Choose their relationship." : null);
     const moreResult = ownDetails ? moreDetailsUpdates(more) : null;
     setMoreErrors(moreResult?.errors ?? {});
@@ -383,7 +385,7 @@ export function ProfileEditForm({
       return;
     }
     const place = admin
-      ? householdChange({ familyId, relationship }, { familyId: base.profile.family_id, relationship: savedRelationship }, admin.withoutAccount)
+      ? householdChange({ familyId, relationship }, { familyId: base.profile.family_id, relationship: savedRelationship })
       : {};
     let update: Parameters<typeof write>[0] = admin
       ? { ...result.update, ...emailPart, ...place }
@@ -573,10 +575,13 @@ export function ProfileEditForm({
               }}
               disabled={busy}
             />
-            {admin.withoutAccount && familyId ? (
+            {familyId ? (
               <RelationshipChoice
                 value={relationship}
-                offerPrimary={savedRelationship === "primary" && familyId === base.profile.family_id}
+                offerPrimary={
+                  (savedRelationship === "primary" && familyId === base.profile.family_id) ||
+                  (admin.householdsWithPrimary !== null && !admin.householdsWithPrimary.includes(familyId))
+                }
                 error={relationshipError}
                 onChange={(next) => {
                   setRelationship(next);

@@ -119,8 +119,26 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
       accounts = (accountRows.data ?? []).map((row) => ({ id: row.id, name: displayName(row) }));
     }
   }
-  const records = await readProfileRecords([profile.id]);
-  if (!records.ok) {
+  const [records, primaries] = await Promise.all([
+    readProfileRecords([profile.id]),
+    hasLogin
+      ? fetchAll((from, to) =>
+          supabase
+            .from("profiles")
+            .select("family_id")
+            .eq("relationship", "primary")
+            .eq("has_login", true)
+            .not("family_id", "is", null)
+            .neq("id", profile.id)
+            .order("id")
+            .range(from, to),
+        )
+      : null,
+  ]);
+  if (primaries?.error) {
+    logError("Failed to load the households' primaries", primaries.error, { route: "/admin/members/[id]" });
+  }
+  if (!records.ok || primaries?.error) {
     return (
       <PageContainer>
         <PageHeader title="Edit member" backHref="/admin/members" backLabel="Back to Members" />
@@ -173,6 +191,7 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
         }}
         records={records.byProfile[profile.id]}
         withoutAccount={!hasLogin}
+        householdsWithPrimary={primaries?.data?.flatMap((p) => p.family_id ?? []) ?? null}
       />
     </PageContainer>
   );

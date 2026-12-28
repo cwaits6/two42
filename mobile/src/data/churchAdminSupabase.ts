@@ -280,6 +280,24 @@ export async function readChurchHouseholds(client: SupabaseClient, viewer: Viewe
   return (data ?? []) as HouseholdChoice[];
 }
 
+/** The households where someone other than `exceptMemberId`, with an account, is Primary. */
+export async function readHouseholdsWithPrimary(client: SupabaseClient, viewer: Viewer, exceptMemberId: string): Promise<string[]> {
+  const { data, error } = await fetchAll((from, to) =>
+    client
+      .from("profiles")
+      .select("family_id")
+      .eq("org_id", viewer.orgId)
+      .eq("relationship", "primary")
+      .eq("has_login", true)
+      .not("family_id", "is", null)
+      .neq("id", exceptMemberId)
+      .order("id")
+      .range(from, to),
+  );
+  if (error) fail("Household primaries read failed", error, MEMBER, "profiles");
+  return ((data ?? []) as { family_id: string }[]).map((p) => p.family_id);
+}
+
 export async function setChurchRole(client: SupabaseClient, viewer: Viewer, memberId: string, role: UserRole): Promise<WriteResult> {
   const { data, error } = await client
     .from("profiles")
@@ -331,7 +349,7 @@ export async function saveChurchMember(
   return { ok: true };
 }
 
-const INVITE_FIELDS = ["email", "firstName", "lastName", "householdId"] as const;
+const INVITE_FIELDS = ["email", "firstName", "lastName", "householdId", "relationship"] as const;
 
 /** Only the field messages the form knows, and only as text. */
 function fieldErrors(body: unknown): InvitePersonErrors | null {
@@ -371,6 +389,7 @@ export function createSupabaseChurchAdmin(client: SupabaseClient): ChurchAdminBa
     churchPeople: (viewer) => readChurchPeople(client, viewer),
     churchMember: (viewer, memberId) => readChurchMember(client, viewer, memberId),
     churchHouseholds: (viewer) => readChurchHouseholds(client, viewer),
+    householdsWithPrimary: (viewer, exceptMemberId) => readHouseholdsWithPrimary(client, viewer, exceptMemberId),
     setChurchRole: (viewer, memberId, role) => setChurchRole(client, viewer, memberId, role),
     saveChurchMember: (viewer, memberId, save, same) => saveChurchMember(client, viewer, memberId, save, same),
     invitePerson: (input) => invitePerson(client, input),

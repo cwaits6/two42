@@ -27,21 +27,17 @@ describe("emailChange", () => {
 describe("householdChange", () => {
   const at = (familyId: string | null, relationship: FamilyMemberRelationship | null = null) => ({ familyId, relationship });
 
-  it("sends the household only when it changed", () => {
-    expect(householdChange(at("f1"), at("f1"), false)).toEqual({});
-    expect(householdChange(at(null), at("f1"), false)).toEqual({ family_id: null });
-    expect(householdChange(at("f2"), at(null), false)).toEqual({ family_id: "f2" });
+  it("sends nothing when neither changed", () => {
+    expect(householdChange(at("f1", "child"), at("f1", "child"))).toEqual({});
   });
 
-  it("sends the relationship of someone without an account with a new household, or on its own when only it changed", () => {
-    expect(householdChange(at("f2", "child"), at(null), true)).toEqual({ family_id: "f2", relationship: "child" });
-    expect(householdChange(at("f1", "parent"), at("f1", "child"), true)).toEqual({ relationship: "parent" });
-    expect(householdChange(at("f1", "child"), at("f1", "child"), true)).toEqual({});
+  it("sends the relationship with a new household, or on its own when only it changed", () => {
+    expect(householdChange(at("f2", "child"), at(null))).toEqual({ family_id: "f2", relationship: "child" });
+    expect(householdChange(at("f1", "child"), at("f1", "primary"))).toEqual({ relationship: "child" });
   });
 
-  it("leaves the stored relationship when they are taken out, and never sends one for someone with an account", () => {
-    expect(householdChange(at(null), at("f1", "child"), true)).toEqual({ family_id: null });
-    expect(householdChange(at("f2", "child"), at("f1", "primary"), false)).toEqual({ family_id: "f2" });
+  it("leaves the stored relationship when they are taken out", () => {
+    expect(householdChange(at(null), at("f1", "child"))).toEqual({ family_id: null });
   });
 });
 

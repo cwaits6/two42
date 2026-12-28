@@ -55,6 +55,7 @@ function inviteRequest(body: Record<string, unknown>) {
   });
 }
 
+const HOUSEHOLD = "6f1c2b9e-3a4d-4c5e-8f60-718293a4b5c6";
 const person = { email: "Ana@Hillside.church ", firstName: "Ana", lastName: "Okafor" };
 
 beforeEach(() => {
@@ -128,6 +129,42 @@ describe("POST /api/admin/members/invite", () => {
     });
     expect(inserts[2].payload?.invite_token).toBe("family_invites-token");
   });
+
+  it.each(["child", "spouse", "parent", "sibling", "other"])(
+    "sends the invite and lists the person as %s, an adult whatever that says",
+    async (relationship) => {
+      const fake = fakeServiceClient();
+      createServiceClient.mockResolvedValue(fake.client);
+
+      const res = await POST(inviteRequest({ ...person, householdId: HOUSEHOLD, relationship }));
+
+      expect(res.status).toBe(200);
+      const listing = fake.calls.find((c) => c.table === "family_members" && c.op === "insert");
+      expect(listing?.payload).toMatchObject({ relationship, listed_as_adult: true });
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("stores Other for an app version that sends no relationship", async () => {
+    const fake = fakeServiceClient();
+    createServiceClient.mockResolvedValue(fake.client);
+
+    expect((await POST(inviteRequest({ ...person, householdId: HOUSEHOLD }))).status).toBe(200);
+    const listing = fake.calls.find((c) => c.table === "family_members" && c.op === "insert");
+    expect(listing?.payload).toMatchObject({ relationship: "other", listed_as_adult: true });
+  });
+
+  it.each([["primary"], [""], [null], ["cousin"], [["child"]]])(
+    "refuses %j as a relationship, and sends nothing",
+    async (relationship) => {
+      const res = await POST(inviteRequest({ ...person, householdId: HOUSEHOLD, relationship }));
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ fieldErrors: { relationship: "Choose their relationship." } });
+      expect(createServiceClient).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
 
   it("saves the names capitalized and the email lowercased, whatever was typed", async () => {
     const fake = fakeServiceClient();

@@ -62,6 +62,7 @@ function familyMember(
     relationship: "child",
     is_class_member: true,
     claimed_profile_id: null,
+    listed_as_adult: false,
     ...overrides,
   };
 }
@@ -2183,6 +2184,15 @@ describe("a child without an account", () => {
         );
         expect(plan.rows[0].warnings).toContain(INVITE_ENDS);
       }
+    });
+
+    it("keeps the invite and the year of an adult a church admin invited", () => {
+      const plan = planImport(
+        [childRow({ birth_year: 1970 })],
+        snapshotWith(child({ relationship: "other", birth_year: 1970, listed_as_adult: true }))
+      );
+      expect(plan.rows[0].warnings).toEqual([]);
+      expect(plan.rows[0].changes).toEqual({ relationship: ["other", "child"] });
     });
 
     it("leaves the invite out of it when no one becomes a child without an account", () => {

@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { JOIN_RELATIONSHIPS } from "@/lib/household";
 import {
   validateInvitePerson,
   type InvitePersonErrors,
@@ -30,6 +31,7 @@ const FIELD_IDS: Record<InvitePersonField, string> = {
   firstName: "invite-first-name",
   lastName: "invite-last-name",
   householdId: "invite-household",
+  relationship: "invite-relationship",
 };
 
 function focusFirstInvalid(found: InvitePersonErrors) {
@@ -38,7 +40,7 @@ function focusFirstInvalid(found: InvitePersonErrors) {
 }
 
 const NO_HOUSEHOLD = "none";
-const EMPTY_FORM = { email: "", firstName: "", lastName: "", householdId: NO_HOUSEHOLD };
+const EMPTY_FORM = { email: "", firstName: "", lastName: "", householdId: NO_HOUSEHOLD, relationship: "" };
 
 export function InvitePersonForm({
   households,
@@ -151,7 +153,10 @@ export function InvitePersonForm({
         <Select
           items={householdItems}
           value={form.householdId}
-          onValueChange={(v) => update("householdId", v ?? NO_HOUSEHOLD)}
+          onValueChange={(v) => {
+            update("householdId", v ?? NO_HOUSEHOLD);
+            if (!v || v === NO_HOUSEHOLD) update("relationship", "");
+          }}
           disabled={households === null}
         >
           <SelectTrigger
@@ -177,6 +182,39 @@ export function InvitePersonForm({
         )}
         <FieldError fieldId="invite-household" message={errors.householdId} />
       </div>
+
+      {form.householdId !== NO_HOUSEHOLD && (
+        <div className="space-y-2">
+          <Label htmlFor="invite-relationship" className="text-lg" required>
+            Relationship
+          </Label>
+          <Select
+            items={JOIN_RELATIONSHIPS}
+            value={form.relationship || null}
+            onValueChange={(v) => update("relationship", v ?? "")}
+          >
+            <SelectTrigger
+              id="invite-relationship"
+              className="h-12 w-full text-base"
+              aria-required="true"
+              {...invalidFieldProps("invite-relationship", errors.relationship, "invite-relationship-help")}
+            >
+              <SelectValue placeholder="Choose a relationship" />
+            </SelectTrigger>
+            <SelectContent>
+              {JOIN_RELATIONSHIPS.map((r) => (
+                <SelectItem key={r.value} value={r.value}>
+                  {r.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p id="invite-relationship-help" className="text-base text-muted-foreground">
+            Choose Child for someone who lives with their parents, whatever their age.
+          </p>
+          <FieldError fieldId="invite-relationship" message={errors.relationship} />
+        </div>
+      )}
 
       {formError && (
         <p role="alert" className="text-lg text-destructive">

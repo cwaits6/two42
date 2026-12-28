@@ -275,6 +275,13 @@ describe("a household's entry", () => {
     expect(screen.getByText("Parent")).toBeTruthy();
   });
 
+  it("shows an adult a church admin invited as Child, with no grade", async () => {
+    const people = household.family_members_list.map((fm) => (fm.id === "ben" ? { ...fm, listed_as_adult: true } : fm));
+    await render(<HouseholdDetail household={{ ...household, family_members_list: people }} {...props} />);
+    expect(screen.getByText("Child")).toBeTruthy();
+    expect(screen.queryByText("3rd grade")).toBeNull();
+  });
+
   it("moves a child's grade up in August", async () => {
     await render(<HouseholdDetail household={household} {...props} today={new Date(2027, 7, 1)} />);
     expect(screen.getByText("4th grade")).toBeTruthy();

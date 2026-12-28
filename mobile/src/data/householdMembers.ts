@@ -23,11 +23,13 @@ export interface HouseholdPersonRow {
   graduation_year: number | null;
   is_class_member: boolean;
   claimed_profile_id: string | null;
+  /** A church admin invited them, so they are an adult even when listed as Child. */
+  listed_as_adult: boolean;
   avatar_url: string | null;
 }
 
 const PERSON_COLUMNS =
-  "id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, graduation_year, is_class_member, claimed_profile_id, avatar_url";
+  "id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, graduation_year, is_class_member, claimed_profile_id, listed_as_adult, avatar_url";
 
 /**
  * Another member of the household, for its primary or spouse to edit. Their

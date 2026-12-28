@@ -10,6 +10,7 @@ import {
   readChurchMember,
   readChurchPeople,
   readChurchRequests,
+  readHouseholdsWithPrimary,
   readRequestsWaiting,
   saveChurchMember,
   setChurchRole,
@@ -286,6 +287,21 @@ describe("readChurchHouseholds", () => {
   });
 });
 
+describe("readHouseholdsWithPrimary", () => {
+  it("reads the church's other people with an account who are Primary", async () => {
+    const { client, statements } = pagingClient((s) => ok(s === statements[0] ? [{ family_id: "f1" }] : []));
+    expect(await readHouseholdsWithPrimary(client, viewer, "p1")).toEqual(["f1"]);
+    for (const [method, ...args] of [["eq", "org_id", "o1"], ["eq", "relationship", "primary"], ["eq", "has_login", true], ["neq", "id", "p1"]] as const) {
+      expect(has(statements[0], method, ...args)).toBe(true);
+    }
+  });
+
+  it("fails when the read fails", async () => {
+    const { client } = pagingClient(() => failed());
+    await expect(readHouseholdsWithPrimary(client, viewer, "p1")).rejects.toBeInstanceOf(ReadError);
+  });
+});
+
 describe("setChurchRole", () => {
   it("writes the role in the church and checks it landed", async () => {
     const { client, statements } = pagingClient(() => ok([{ id: "p1" }]));
@@ -367,7 +383,7 @@ describe("saveChurchMember", () => {
 });
 
 describe("invitePerson", () => {
-  const input = { email: "nora@example.test", firstName: "Nora", lastName: "Testwell", householdId: null };
+  const input = { email: "nora@example.test", firstName: "Nora", lastName: "Testwell", householdId: null, relationship: null };
 
   it("sends the invite through the web route, which emails it", async () => {
     const fetchMock = respond(200, JSON.stringify({ sent: true }));

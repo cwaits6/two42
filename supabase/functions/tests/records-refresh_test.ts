@@ -982,6 +982,20 @@ Deno.test("a household entry another child was added as doesn't hide a same-name
   assertEquals(await sync([{ id: "c1", family_member_id: MEMBER, external_person_id: "901", photo: null }]), ["900"]);
 });
 
+Deno.test("only children are read for same-named entries, never an adult a church admin invited", async () => {
+  const { db, calls } = fakeDb({
+    ...HOUSEHOLD_FIXTURE,
+    orgSettings: [{ suggest_children: true }],
+    householdLinks: [{ family_id: H1, external_family_id: "500" }],
+  });
+  await refreshOrg(db, options(householdSource().source));
+  const read = calls.find((c) =>
+    c.table === "family_members" && c.filters.some(([, column, value]) => column === "relationship" && value === "child")
+  )!;
+  assert(read.filters.some(([op, column, value]) => op === "eq" && column === "listed_as_adult" && value === false));
+  assert(read.filters.some(([op, column, value]) => op === "eq" && column === "org_id" && value === ORG));
+});
+
 Deno.test("a key that can't read families still copies people, releases its claim and says so", async () => {
   const { db, calls, fns } = fakeDb(HOUSEHOLD_FIXTURE);
   const { source } = householdSource({ familyOf: () => Promise.reject(new RecordsError("unauthorized", 401)) });

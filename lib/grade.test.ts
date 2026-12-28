@@ -62,6 +62,10 @@ describe("childGradeLabel", () => {
     expect(childGradeLabel({ relationship: "child", graduation_year: 2036 }, today)).toBe("3rd grade");
   });
 
+  it("shows nothing for an adult listed as Child", () => {
+    expect(childGradeLabel({ relationship: "child", graduation_year: 2036, listed_as_adult: true }, today)).toBeNull();
+  });
+
   it("shows nothing for anyone but a child, or without a grade in range", () => {
     expect(childGradeLabel({ relationship: "spouse", graduation_year: 2036 }, today)).toBeNull();
     expect(childGradeLabel({ relationship: "child", graduation_year: null }, today)).toBeNull();

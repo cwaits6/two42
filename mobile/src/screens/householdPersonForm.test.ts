@@ -16,6 +16,7 @@ const ben: HouseholdPersonRow = {
   graduation_year: 2036,
   is_class_member: true,
   claimed_profile_id: null,
+  listed_as_adult: false,
   avatar_url: null,
 };
 const ruth: HouseholdPersonRow = { ...ben, id: "p2", first_name: "Ruth", last_name: "Smith", relationship: "parent", birth_year: 1950, graduation_year: null };
@@ -68,6 +69,21 @@ describe("editedHouseholdPerson", () => {
     expect(editedHouseholdPerson({ ...form, first_name: " " }, ruth, household, today)).toEqual({
       errors: { first_name: "Enter a first name." },
     });
+  });
+});
+
+describe("an adult a church admin invited, listed as Child", () => {
+  const invited: HouseholdPersonRow = { ...ruth, relationship: "other", listed_as_adult: true };
+
+  it("keeps the birth year and has no grade", () => {
+    const form = { ...editPersonForm(invited, household, today), relationship: "child" as const, grade: "5" };
+    expect(editedHouseholdPerson(form, invited, household, today)).toMatchObject({
+      person: { relationship: "child", birth_year: 1950, graduation_year: null },
+    });
+  });
+
+  it("never becomes a child without an account, so nothing is asked", () => {
+    expect(becomesChild(invited, "child")).toBe(false);
   });
 });
 

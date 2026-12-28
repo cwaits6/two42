@@ -183,6 +183,12 @@ describe("finishSetup", () => {
     for (const call of calls) expect(call.filters).toContainEqual(["eq", "id", viewer.userId]);
   });
 
+  it("writes a joined household and the relationship in one update", async () => {
+    const { client, calls } = recordingClient();
+    await finishSetup(client, viewer, { ...save, profile: { ...save.profile, relationship: "child" } });
+    expect(calls[0].payload).toMatchObject({ family_id: HOUSEHOLD, relationship: "child" });
+  });
+
   it("stores the anniversary and the listed people before the flag, each in the member's church", async () => {
     const { client, calls } = recordingClient();
     const anniversary = { anniversary_month: 6, anniversary_day: 12, anniversary_year: null };
@@ -224,22 +230,23 @@ describe("finishSetup", () => {
     });
   });
 
-  const failed = (peopleSaved: boolean) => ({
+  const failed = (profileSaved: boolean, peopleSaved: boolean) => ({
     ok: false,
     message: "Couldn't finish setting up your profile. Try again.",
+    profileSaved,
     peopleSaved,
   });
 
   it.each([
-    ["the profile save errors", { "profiles.update": { error: { code: "42501" } } }],
-    ["the profile save matches no row", { "profiles.update": { data: [] } }],
-    ["the anniversary save errors", { "family_units.update": { error: { code: "42501" } } }],
-    ["the anniversary save matches no row", { "family_units.update": { data: [] } }],
-    ["the people save errors", { "family_members.upsert": { error: { code: "42501" } } }],
-  ])("never marks setup finished when %s", async (_name, answers) => {
+    ["the profile save errors", false, { "profiles.update": { error: { code: "42501" } } }],
+    ["the profile save matches no row", false, { "profiles.update": { data: [] } }],
+    ["the anniversary save errors", true, { "family_units.update": { error: { code: "42501" } } }],
+    ["the anniversary save matches no row", true, { "family_units.update": { data: [] } }],
+    ["the people save errors", true, { "family_members.upsert": { error: { code: "42501" } } }],
+  ])("never marks setup finished when %s, and says whether the profile was stored", async (_name, profileSaved, answers) => {
     const { client, calls } = recordingClient(answers);
     const anniversary = { anniversary_month: 6, anniversary_day: 12, anniversary_year: null };
-    await expect(finishSetup(client, viewer, { ...save, anniversary, people: [spouse] })).resolves.toEqual(failed(false));
+    await expect(finishSetup(client, viewer, { ...save, anniversary, people: [spouse] })).resolves.toEqual(failed(profileSaved, false));
     expect(calls.some((call) => call.payload && "setup_completed" in (call.payload as object))).toBe(false);
   });
 
@@ -269,7 +276,7 @@ describe("finishSetup", () => {
 
   it("stops before the profile when the claimed birthday can't be cleared", async () => {
     const { client, calls } = recordingClient({ "family_members.update": { error: { code: "42501" } } });
-    await expect(finishSetup(client, viewer, { ...save, removesBirthday: true })).resolves.toEqual(failed(false));
+    await expect(finishSetup(client, viewer, { ...save, removesBirthday: true })).resolves.toEqual(failed(false, false));
     expect(steps(calls)).toEqual(["family_members.update"]);
   });
 
@@ -278,6 +285,6 @@ describe("finishSetup", () => {
     ["matches no row", { data: [] }],
   ])("says the people were stored when the last write %s, so a retry leaves them out", async (_name, answer) => {
     const { client } = recordingClient({ "profiles.finish": answer });
-    await expect(finishSetup(client, viewer, { ...save, people: [spouse] })).resolves.toEqual(failed(true));
+    await expect(finishSetup(client, viewer, { ...save, people: [spouse] })).resolves.toEqual(failed(true, true));
   });
 });

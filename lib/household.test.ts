@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { HOUSEHOLD_SUMMARY_COLUMNS, isChildWithoutAccount } from "@/lib/household";
+import { HOUSEHOLD_SUMMARY_COLUMNS, JOIN_RELATIONSHIPS, isChildWithoutAccount, isJoinRelationship } from "@/lib/household";
 
 describe("isChildWithoutAccount", () => {
   it("is a person listed as a child with no account of their own", () => {
@@ -12,6 +12,10 @@ describe("isChildWithoutAccount", () => {
     expect(isChildWithoutAccount({ relationship: "child", claimed_profile_id: "p1" })).toBe(false);
   });
 
+  it("isn't an adult a church admin invited", () => {
+    expect(isChildWithoutAccount({ relationship: "child", claimed_profile_id: null, listed_as_adult: true })).toBe(false);
+  });
+
   it("isn't anyone else", () => {
     for (const relationship of ["primary", "spouse", "parent", "sibling", "other", null]) {
       expect(isChildWithoutAccount({ relationship, claimed_profile_id: null })).toBe(false);
@@ -19,19 +23,27 @@ describe("isChildWithoutAccount", () => {
   });
 });
 
+describe("the relationships someone joins a household with", () => {
+  it("are five, and Primary isn't one", () => {
+    expect(JOIN_RELATIONSHIPS.map((r) => r.label)).toEqual(["Child", "Spouse", "Parent", "Sibling", "Other"]);
+    for (const value of ["primary", "", null, undefined, "cousin"]) expect(isJoinRelationship(value)).toBe(false);
+  });
+});
+
 describe("isChildWithoutAccount and is_child_without_account()", () => {
   // The pgTAP suite asserts the SQL rule against these same rows.
   const suite = readFileSync("supabase/tests/household_rules_suite.sql", "utf8");
   const table = suite.split("-- child rule cases: begin")[1]?.split("-- child rule cases: end")[0] ?? "";
-  const cases = [...table.matchAll(/\((null|'(\w+)'), (null|'[0-9a-f-]+'), (true|false)\)/g)].map((m) => ({
+  const cases = [...table.matchAll(/\((null|'(\w+)'), (null|'[0-9a-f-]+'), (true|false), (true|false)\)/g)].map((m) => ({
     relationship: m[2] ?? null,
     claimed_profile_id: m[3] === "null" ? null : m[3].slice(1, -1),
-    expected: m[4] === "true",
+    listed_as_adult: m[4] === "true",
+    expected: m[5] === "true",
   }));
 
   it("reads every case in the shared table", () => {
     expect(cases).toHaveLength(table.trim().split("\n").length);
-    expect(cases.length).toBeGreaterThanOrEqual(13);
+    expect(cases.length).toBeGreaterThanOrEqual(26);
   });
 
   it("gives the SQL rule's answer for each case", () => {

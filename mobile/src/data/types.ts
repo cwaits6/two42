@@ -512,6 +512,8 @@ export interface HouseholdFamilyMember {
   birth_day: number | null;
   claimed_profile_id: string | null;
   graduation_year: number | null;
+  /** A church admin invited them, so they are an adult even when listed as Child. */
+  listed_as_adult: boolean;
 }
 
 /** A household with its anniversary and the people the view lists in it, for the celebration views. */

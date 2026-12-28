@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { ActionSheetIOS, Alert, type AlertButton } from "react-native";
+import { AccessibilityInfo, ActionSheetIOS, Alert, type AlertButton } from "react-native";
 
 import type { ChurchMemberDetail, ChurchPeople, ChurchRequests } from "@/data/churchAdminBackend";
 import type { ListedPerson } from "@/data/churchHouseholdsBackend";
@@ -70,6 +70,7 @@ jest.mock("@/services", () => ({
     churchPeople: jest.fn(),
     churchMember: jest.fn(),
     churchHouseholds: jest.fn(),
+    householdsWithPrimary: jest.fn(),
     setChurchRole: jest.fn(),
     saveChurchMember: jest.fn(),
     adminHousehold: jest.fn(),
@@ -116,6 +117,10 @@ const people = (): ChurchPeople => ({
   ],
   invited: [{ id: "i1", name: "Quinn Invitedson", email: "quinn@example.test" }],
 });
+
+/** Answers each menu by picking the choice with one of these labels. */
+const pickFrom = (...labels: string[]) =>
+  jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(({ options }, pick) => pick(options.findIndex((o) => labels.includes(o))));
 
 /** Answers each alert by pressing the button with this label. */
 function answerAlerts(label: string) {
@@ -426,16 +431,44 @@ describe("Invite member", () => {
 
   it("sends the invite with the household chosen, then clears the form", async () => {
     b.invitePerson.mockResolvedValue({ ok: true });
-    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    pickFrom("Sampleton", "Child");
     await render(<InvitePerson />);
+    expect(screen.queryByTestId("relationship-choice")).toBeNull();
     await fireEvent.changeText(screen.getByTestId("invite-email"), " Nora@Example.test ");
     await fireEvent.changeText(screen.getByTestId("invite-first-name"), "nora");
     await fireEvent.changeText(screen.getByTestId("invite-last-name"), "testwell");
     await fireEvent.press(await screen.findByLabelText("Household, No household"));
+    expect(screen.getByText("Choose Child for someone who lives with their parents, whatever their age.")).toBeTruthy();
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
     await fireEvent.press(screen.getByLabelText("Send invite"));
-    expect(b.invitePerson).toHaveBeenCalledWith({ email: "nora@example.test", firstName: "Nora", lastName: "Testwell", householdId: HOUSEHOLD });
+    expect(screen.getByText("Choose their relationship.")).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith("Choose their relationship.");
+    expect(b.invitePerson).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Relationship, Choose a relationship"));
+    await fireEvent.press(screen.getByLabelText("Send invite"));
+    expect(b.invitePerson).toHaveBeenCalledWith({
+      email: "nora@example.test",
+      firstName: "Nora",
+      lastName: "Testwell",
+      householdId: HOUSEHOLD,
+      relationship: "child",
+    });
     expect(await screen.findByText("Invite sent to nora@example.test.")).toBeTruthy();
     expect(screen.getByTestId("invite-email").props.value).toBe("");
+    expect(screen.queryByTestId("relationship-choice")).toBeNull();
+  });
+
+  it("clears the relationship when the household goes back to No household", async () => {
+    pickFrom("Sampleton", "Child");
+    await render(<InvitePerson />);
+    await fireEvent.press(await screen.findByLabelText("Household, No household"));
+    await fireEvent.press(screen.getByLabelText("Relationship, Choose a relationship"));
+    pickFrom("No household");
+    await fireEvent.press(screen.getByLabelText("Household, Sampleton"));
+    expect(screen.queryByTestId("relationship-choice")).toBeNull();
+    pickFrom("Sampleton");
+    await fireEvent.press(screen.getByLabelText("Household, No household"));
+    expect(screen.getByLabelText("Relationship, Choose a relationship")).toBeTruthy();
   });
 
   it("puts the route's messages under their fields, and the daily limit at the top", async () => {
@@ -463,6 +496,7 @@ describe("Edit member", () => {
   beforeEach(() => {
     b.churchHouseholds.mockResolvedValue([{ id: "f1", family_name: "Sampleton" }]);
     b.ownProfileRecords.mockResolvedValue(records);
+    b.householdsWithPrimary.mockResolvedValue([]);
   });
 
   it("requires an email of someone who can sign in", async () => {
@@ -477,13 +511,16 @@ describe("Edit member", () => {
   it("saves only what changed, the email and household included", async () => {
     b.churchMember.mockResolvedValue(detail());
     b.saveChurchMember.mockResolvedValue({ ok: true });
-    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(1));
+    pickFrom("Sampleton", "Spouse");
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await render(<EditMember memberId="p1" />);
     await fireEvent.changeText(await screen.findByTestId("profile-email"), "Ann.New@Example.test");
     await fireEvent.press(screen.getByLabelText("Household, No household"));
+    await fireEvent.press(screen.getByLabelText("Relationship, Choose a relationship"));
     await fireEvent.press(screen.getByText("Save profile"));
-    await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", { email: "ann.new@example.test", family_id: "f1" }));
+    await waitFor(() =>
+      expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", { email: "ann.new@example.test", family_id: "f1", relationship: "spouse" }),
+    );
     expect(alert).toHaveBeenCalledWith("Profile saved.");
     expect(mockBack).toHaveBeenCalled();
   });
@@ -533,11 +570,64 @@ describe("Edit member", () => {
     expect(b.saveChurchMember).not.toHaveBeenCalled();
   });
 
-  it("asks someone with an account for no relationship", async () => {
-    b.churchMember.mockResolvedValue(detail({ profile: { ...detail().profile, family_id: "f1" } }));
-    await render(<EditMember memberId="p1" />);
-    expect(await screen.findByLabelText("Household, Sampleton")).toBeTruthy();
-    expect(screen.queryByTestId("relationship-choice")).toBeNull();
+  describe("the relationship of a member with an account", () => {
+    const FIVE = ["Child", "Spouse", "Parent", "Sibling", "Other", "Cancel"];
+    const inHousehold = (relationship: string, family_id: string | null = "f1") =>
+      b.churchMember.mockResolvedValue(detail({ profile: { ...detail().profile, family_id, relationship } as OwnProfile }));
+    const save = () => fireEvent.press(screen.getByText("Save profile"));
+    beforeEach(() => {
+      b.saveChurchMember.mockResolvedValue({ ok: true });
+      jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    });
+
+    it("isn't asked for outside a household", async () => {
+      b.churchMember.mockResolvedValue(detail());
+      await render(<EditMember memberId="p1" />);
+      expect(await screen.findByLabelText("Household, No household")).toBeTruthy();
+      expect(screen.queryByTestId("relationship-choice")).toBeNull();
+    });
+
+    it("changes Primary to Child on its own, and never asks about a listed person", async () => {
+      inHousehold("primary");
+      const sheet = pickFrom("Child");
+      await render(<EditMember memberId="p1" />);
+      await fireEvent.press(await screen.findByLabelText("Relationship, Primary"));
+      expect(sheet.mock.calls[0][0].options).toEqual(["Primary", ...FIVE]);
+      await save();
+      await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", { relationship: "child" }));
+      expect(b.adminHousehold).not.toHaveBeenCalled();
+    });
+
+    it("clears for another household, and comes back with the saved one", async () => {
+      b.churchHouseholds.mockResolvedValue([
+        { id: "f1", family_name: "Sampleton" },
+        { id: "f2", family_name: "Okafor" },
+      ]);
+      inHousehold("sibling");
+      pickFrom("Okafor");
+      await render(<EditMember memberId="p1" />);
+      await fireEvent.press(await screen.findByLabelText("Household, Sampleton"));
+      expect(screen.getByLabelText("Relationship, Choose a relationship")).toBeTruthy();
+      await save();
+      expect(screen.getByText("Choose their relationship.")).toBeTruthy();
+      expect(b.saveChurchMember).not.toHaveBeenCalled();
+      pickFrom("Sampleton");
+      await fireEvent.press(screen.getByLabelText("Household, Okafor"));
+      expect(screen.getByLabelText("Relationship, Sibling")).toBeTruthy();
+    });
+
+    it.each([
+      ["offers Primary where nobody else with an account is", [], ["Primary", ...FIVE]],
+      ["offers the five where someone else is", ["f1"], FIVE],
+    ])("%s", async (_name, taken, options) => {
+      b.householdsWithPrimary.mockResolvedValue(taken);
+      inHousehold("child");
+      const sheet = pickFrom("Cancel");
+      await render(<EditMember memberId="p1" />);
+      await fireEvent.press(await screen.findByLabelText("Relationship, Child"));
+      expect(sheet.mock.calls[0][0].options).toEqual(options);
+      expect(b.householdsWithPrimary).toHaveBeenCalledWith(admin, "p1");
+    });
   });
 
   describe("a member without an account", () => {
@@ -551,13 +641,11 @@ describe("Edit member", () => {
       birth_day: 3,
       birth_year: null,
       claimed_profile_id: null,
+      listed_as_adult: false,
       ...over,
     });
     const listed = (...people: ListedPerson[]) => b.adminHousehold.mockResolvedValue({ household: {}, people } as never);
     const member = (over: object = {}) => detail({ hasLogin: false, email: null, profile: { ...detail().profile, ...over } });
-    /** Answers each menu by picking the choice with one of these labels. */
-    const pickFrom = (...labels: string[]) =>
-      jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(({ options }, pick) => pick(options.findIndex((o) => labels.includes(o))));
     async function choose() {
       pickFrom("Sampleton", "Child");
       await render(<EditMember memberId="p1" />);
@@ -612,6 +700,7 @@ describe("Edit member", () => {
       await render(<EditMember memberId="p1" />);
       await fireEvent.press(await screen.findByLabelText("Relationship, Primary"));
       expect(sheet.mock.calls[0][0].options[0]).toBe("Primary");
+      expect(b.householdsWithPrimary).not.toHaveBeenCalled();
       await save();
       // They stay in the household, so nothing is asked.
       await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", { relationship: "parent" }));

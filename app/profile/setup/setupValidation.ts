@@ -1,3 +1,4 @@
+import type { JoinRelationship } from "@/lib/household";
 import { nameFieldError } from "@/lib/nameField";
 import { normalizePhone, titleCaseName } from "@/lib/sanitize";
 import { anniversaryErrors, birthdayErrors, type DateParts } from "@/components/profile/birthday";
@@ -49,9 +50,18 @@ export function contactErrors(v: ContactFields): StepErrors {
   return found;
 }
 
-/** `anniversary` is the wizard's field set, present only while a spouse is being added. */
-export function householdErrors(resolved: boolean, anniversary?: DateParts): StepErrors {
+/**
+ * `anniversary` is the wizard's field set, present only while a spouse is being
+ * added. `relationship` is present only for a household joined here, and null
+ * until one is chosen.
+ */
+export function householdErrors(
+  resolved: boolean,
+  anniversary?: DateParts,
+  relationship?: JoinRelationship | null,
+): StepErrors {
   if (!resolved) return { household: "Find your household, or add a new one." };
+  if (relationship === null) return { relationship: "Choose your relationship." };
   return anniversary ? anniversaryErrors(anniversary) : {};
 }
 

@@ -219,6 +219,16 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
       return isAdmin(viewer) ? hooks.households() : [];
     },
 
+    async householdsWithPrimary(viewer, exceptMemberId) {
+      if (!isAdmin(viewer)) return [];
+      return members()
+        .filter((m) => m.has_login && m.id !== exceptMemberId)
+        .flatMap((m) => {
+          const { family_id, relationship } = hooks.profileOf(m.id);
+          return family_id && relationship === "primary" ? [family_id] : [];
+        });
+    },
+
     async setChurchRole(viewer, memberId, role): Promise<WriteResult> {
       if (!isAdmin(viewer) || !exists(memberId)) return { ok: false, message: failureMessage("change this role") };
       const admins = members().filter((m) => m.role === "admin").length;

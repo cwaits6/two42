@@ -4,6 +4,7 @@
  * route so both report the same message against the same field. Kept free
  * of server imports so the client component can use it.
  */
+import { isJoinRelationship, type JoinRelationship } from "@/shared/household";
 import { nameFieldError } from "@/shared/nameField";
 import { normalizeEmail as sanitizeEmail, titleCaseName } from "@/shared/sanitize";
 
@@ -12,9 +13,11 @@ export interface InvitePersonInput {
   firstName: string;
   lastName: string;
   householdId: string | null;
+  /** null with no household, or from an app version that doesn't ask. */
+  relationship: JoinRelationship | null;
 }
 
-export type InvitePersonField = "email" | "firstName" | "lastName" | "householdId";
+export type InvitePersonField = "email" | "firstName" | "lastName" | "householdId" | "relationship";
 
 export type InvitePersonErrors = Partial<Record<InvitePersonField, string>>;
 
@@ -32,7 +35,9 @@ function text(value: unknown): string {
 
 /**
  * Normalizes untrusted input and reports every invalid field at once. An
- * empty household means none was chosen.
+ * empty household means none was chosen, and leaves out the relationship. A
+ * household with no relationship key at all comes from an app version that
+ * doesn't ask for one.
  */
 export function validateInvitePerson(raw: unknown): {
   input: InvitePersonInput;
@@ -44,6 +49,7 @@ export function validateInvitePerson(raw: unknown): {
     firstName: titleCaseName(text(body.firstName)) ?? "",
     lastName: titleCaseName(text(body.lastName)) ?? "",
     householdId: text(body.householdId) || null,
+    relationship: null,
   };
 
   const errors: InvitePersonErrors = {};
@@ -58,6 +64,10 @@ export function validateInvitePerson(raw: unknown): {
   if (lastName) errors.lastName = lastName;
   if (input.householdId && !UUID_PATTERN.test(input.householdId)) {
     errors.householdId = "Choose a household from the list.";
+  }
+  if (input.householdId && "relationship" in body) {
+    if (isJoinRelationship(body.relationship)) input.relationship = body.relationship;
+    else errors.relationship = "Choose their relationship.";
   }
 
   return { input, errors };

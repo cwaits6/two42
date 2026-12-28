@@ -4,11 +4,10 @@ import { Alert, StyleSheet, View } from "react-native";
 
 import type { ChurchHouseholdDetail, ListedPerson, ListedPersonInput } from "@/data/churchHouseholdsBackend";
 import { useViewer } from "@/member/MemberContext";
-import { relabelToChildLoss } from "@/screens/householdPersonForm";
+import { becomesChild, relabelToChildLoss } from "@/screens/householdPersonForm";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
-import { isChildWithoutAccount } from "@/shared/household";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
@@ -86,9 +85,7 @@ function Form({ householdId, person }: { householdId: string; person: ListedPers
     setErrors({});
     setFailure(null);
     const { input } = result;
-    const becomesChild =
-      person && isChildWithoutAccount({ relationship: input.relationship, claimed_profile_id: person.claimed_profile_id }) && !isChildWithoutAccount(person);
-    if (person && becomesChild) {
+    if (person && becomesChild(person, input.relationship)) {
       // A save that might delete an invite can't go ahead unconfirmed, so a failed read stops it.
       setBusy(true);
       const loss = await backend.hasOpenInvite(viewer, person.id).then(

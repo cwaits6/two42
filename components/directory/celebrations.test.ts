@@ -76,6 +76,7 @@ function householdRecord(
     birth_month: null,
     birth_day: null,
     claimed_profile_id: null,
+    listed_as_adult: false,
     ...overrides,
   };
 }

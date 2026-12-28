@@ -1,6 +1,7 @@
 import type { FamilyMemberRelationship, HouseholdUpdate, NewHouseholdPerson, OwnHousehold, OwnProfile } from "@/data/types";
 import { birthdayColumns, birthdayErrors, type BirthdayErrors } from "@/shared/birthday";
 import { graduationYearFor } from "@/shared/grade";
+import { isChildWithoutAccount } from "@/shared/household";
 import { householdUpdates } from "@/shared/householdUpdates";
 import { nameFieldError, type MemberNameErrors } from "@/shared/nameField";
 import { formatPhone, normalizePhone, titleCaseName } from "@/shared/sanitize";
@@ -139,15 +140,17 @@ export function newPersonForm(household: Pick<OwnHousehold, "family_name">): New
  * The person to store, checked the way the web household page checks them.
  * A child has no birth year and their grade is kept as the graduation year
  * it implies, so it moves up on its own. `today` is the church's calendar
- * date as a local-midnight Date.
+ * date as a local-midnight Date. `listedAsAdult` is someone a church admin
+ * invited, who has an adult's birth year and no grade even as Child.
  */
 export function newHouseholdPerson(
   form: NewPersonForm,
   household: Pick<OwnHousehold, "family_name">,
   today: Date,
+  listedAsAdult = false,
 ): { person: NewHouseholdPerson } | { errors: NewPersonErrors } {
   const surname = householdSurname(household);
-  const child = form.relationship === "child";
+  const child = isChildWithoutAccount({ relationship: form.relationship, listed_as_adult: listedAsAdult });
   const first = titleCaseName(form.first_name);
   const last = surname && !form.different_last_name ? surname : titleCaseName(form.last_name);
   const preferred = titleCaseName(form.preferred_name);
