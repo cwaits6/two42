@@ -14,7 +14,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-import { markMessagesChanged } from "./messagesState";
+import { markMessagesChanged, useMessagesReady } from "./messagesState";
 import { nameInitials } from "./people";
 
 const NAME_MAX = 60;
@@ -24,7 +24,12 @@ const START_FAILED = "Couldn’t start it. Check your connection and try again."
 export function NewMessage() {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload } = useLoad(() => backend.messageablePeople(viewer), [viewer.userId], "/g/[groupId]/messages/new");
+  const ready = useMessagesReady(viewer, true, viewer.userId);
+  const { state, reload } = useLoad(
+    () => (ready ? backend.messageablePeople(viewer) : Promise.resolve(null)),
+    [viewer.userId, ready],
+    "/g/[groupId]/messages/new",
+  );
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const [name, setName] = useState("");
@@ -104,7 +109,7 @@ export function NewMessage() {
         <Text variant="callout" color={colors.muted}>
           Choose one person for a direct message, or several for a chat.
         </Text>
-        {state.status === "loading" ? <Loading label="Loading people" /> : null}
+        {state.status === "loading" || !ready ? <Loading label="Loading people" /> : null}
         {state.status === "failed" ? <Failed what="people" reference={state.reference} onRetry={reload} /> : null}
         {people && shown.length === 0 ? (
           <Empty message={wanted ? "No one matches your search." : "No one in your groups can be messaged yet."} />

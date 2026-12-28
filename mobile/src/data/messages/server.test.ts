@@ -1,5 +1,6 @@
 import { logWarn } from "@/log";
 
+import { ReadError } from "../backend";
 import { failed, has, ok, pagingClient, recordingClient, type Result, type Statement } from "../recordingClient";
 
 import type { HiddenPerson } from "../hiddenPeople";
@@ -25,14 +26,15 @@ function server(answer: (statement: Statement) => Result, hidden?: HiddenPerson[
 beforeEach(() => jest.clearAllMocks());
 
 describe("the Messages server calls", () => {
-  it("reads the church's switch by the viewer's own org, and reads off when it can't be read", async () => {
+  it("reads the church's switch by the viewer's own org, and throws when it can't be read", async () => {
     const on = server(() => ok({ messages_enabled: true }));
     await expect(on.server.enabled(ORG)).resolves.toBe(true);
     expect(on.statements[0]).toMatchObject({ table: "organizations", columns: "messages_enabled" });
     expect(has(on.statements[0], "eq", "id", ORG)).toBe(true);
 
     await expect(server(() => ok({ messages_enabled: false })).server.enabled(ORG)).resolves.toBe(false);
-    await expect(server(() => failed()).server.enabled(ORG)).resolves.toBe(false);
+    await expect(server(() => failed()).server.enabled(ORG)).rejects.toEqual(new ReadError("TESTREF1"));
+    await expect(server(() => ok(null)).server.enabled(ORG)).rejects.toBeInstanceOf(ReadError);
   });
 
   it("lists direct messages and chats with who started each, and each group's and team's chat with whose it is", async () => {

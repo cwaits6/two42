@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as MediaLibrary from "expo-media-library";
-import { Alert, Share, type AlertButton } from "react-native";
+import { Alert, AppState, Share, type AlertButton, type AppStateStatus } from "react-native";
 
 import type { ChatMessage, ChatPerson, ConversationRow, ConversationView, OpenConversation } from "@/data/messages/types";
 import type { GroupMembership, Viewer } from "@/data/types";
@@ -13,6 +13,7 @@ import { ChatDetails } from "./ChatDetails";
 import { Conversation, JOINED_LATE_LINE, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
 import { MessagesList } from "./MessagesList";
+import { resetMessagesState } from "./messagesState";
 import { NewMessage } from "./NewMessage";
 import { choosePhotos, discardPicked } from "./pickPhotos";
 
@@ -42,6 +43,12 @@ jest.mock("expo-router", () => {
   };
 });
 jest.mock("./pickPhotos", () => ({ choosePhotos: jest.fn(), takePhoto: jest.fn(), discardPicked: jest.fn() }));
+const mockItems = new Map<string, string>();
+jest.mock("expo-secure-store", () => ({
+  getItem: jest.fn((key: string) => mockItems.get(key) ?? null),
+  setItemAsync: jest.fn(async (key: string, value: string) => void mockItems.set(key, value)),
+  deleteItemAsync: jest.fn(async (key: string) => void mockItems.delete(key)),
+}));
 jest.mock("expo-blur", () => ({ BlurView: () => null }));
 jest.mock("expo-media-library", () => ({ requestPermissionsAsync: jest.fn(), Asset: { create: jest.fn() } }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -61,6 +68,7 @@ jest.mock("@/ui/reactions/reactionUsage", () => ({
 }));
 jest.mock("@/services", () => ({
   backend: {
+    messagesEnabled: jest.fn(),
     setUpMessages: jest.fn(),
     conversations: jest.fn(),
     messageablePeople: jest.fn(),
@@ -74,6 +82,7 @@ jest.mock("@/services", () => ({
   },
 }));
 
+const enabled = jest.mocked(backend.messagesEnabled);
 const setUp = jest.mocked(backend.setUpMessages);
 const conversations = jest.mocked(backend.conversations);
 const messageable = jest.mocked(backend.messageablePeople);
@@ -171,8 +180,17 @@ function open(initial: ConversationView) {
 
 const inGroup = (children: React.ReactNode) => <GroupContext.Provider value={{ viewer, group }}>{children}</GroupContext.Provider>;
 
+let changes: ((state: AppStateStatus) => void)[] = [];
+jest.spyOn(AppState, "addEventListener").mockImplementation((_, run) => {
+  changes.push(run as (state: AppStateStatus) => void);
+  return { remove: () => (changes = changes.filter((c) => c !== run)) } as unknown as ReturnType<typeof AppState.addEventListener>;
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
+  resetMessagesState();
+  mockItems.clear();
+  enabled.mockResolvedValue(true);
   setUp.mockResolvedValue({ ok: true });
 });
 
@@ -235,6 +253,45 @@ describe("the Messages list", () => {
     await fireEvent.press(screen.getByText("Try again"));
     expect(await screen.findByText("No messages yet.")).toBeTruthy();
     expect(setUp).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets nothing up and shows no error before the church's setting is known, nor once it is off", async () => {
+    let answer: (on: boolean) => void = () => {};
+    enabled.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await render(inGroup(<MessagesList />));
+    expect(screen.getByLabelText(/loading/i)).toBeTruthy();
+    expect(setUp).not.toHaveBeenCalled();
+    await act(async () => answer(false));
+    expect(setUp).not.toHaveBeenCalled();
+    expect(conversations).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("sets this phone up when the setting can't be read, and Try again asks for it first", async () => {
+    enabled.mockRejectedValueOnce(new Error("offline"));
+    setUp.mockResolvedValueOnce({ ok: false, message: "Couldn’t set up Messages on this phone." });
+    conversations.mockResolvedValue([]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("Couldn’t set up Messages on this phone.")).toBeTruthy();
+    let answer: (on: boolean) => void = () => {};
+    enabled.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(enabled).toHaveBeenCalledTimes(2);
+    expect(setUp).toHaveBeenCalledTimes(1);
+    await act(async () => answer(true));
+    expect(await screen.findByText("No messages yet.")).toBeTruthy();
+    expect(setUp).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays set up while the setting is read again as the app comes back to the front", async () => {
+    conversations.mockResolvedValue([row({})]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("Ann Lee")).toBeTruthy();
+    enabled.mockReturnValue(new Promise(() => {}));
+    await act(async () => changes.forEach((run) => run("active")));
+    expect(enabled).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Ann Lee")).toBeTruthy();
+    expect(setUp).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -843,6 +900,16 @@ describe("press and hold on a message", () => {
 
 describe("New message", () => {
   beforeEach(() => messageable.mockResolvedValue([ann, bo]));
+
+  it("reads nobody until the church's setting is known, nor once it is off", async () => {
+    let answer: (on: boolean) => void = () => {};
+    enabled.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await render(inGroup(<NewMessage />));
+    await waitFor(() => expect(screen.getByLabelText("Loading people")).toBeTruthy());
+    await act(async () => answer(false));
+    expect(messageable).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Loading people")).toBeTruthy();
+  });
 
   it("starts a direct message with the one person chosen", async () => {
     startDirect.mockResolvedValue({ ok: true, conversationId: "c9" });

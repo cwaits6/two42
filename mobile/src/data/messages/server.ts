@@ -5,6 +5,7 @@ import { byLastName } from "@/shared/coHosts";
 import { fetchAll } from "@/shared/fetchAll";
 import { displayName } from "@/shared/names";
 
+import { ReadError } from "../backend";
 import { fetchHiddenPeople, fillPeople, hiddenById } from "../hiddenPeople";
 import { fromBytea, toBytea } from "./identity";
 import type { ChatPerson, ConversationKind } from "./types";
@@ -63,6 +64,7 @@ export type Claimed = { deviceId: string; keyPackage: Uint8Array };
 
 /** Everything Messages asks of the server. Each call runs as the signed-in member. */
 export type MessagesServer = {
+  /** Throws ReadError, so a failed read is never taken for Messages being off. */
   enabled(orgId: string): Promise<boolean>;
   list(orgId: string): Promise<Listed[] | null>;
   /** Everyone in the conversation: the group's members, the team's, or the people the server lists for the other kinds. */
@@ -180,8 +182,8 @@ function why(error: Failure): "epoch" | "refused" | "invalid" | "failed" {
   return error?.code && REFUSALS.has(error.code) ? "refused" : "failed";
 }
 
-function warn(what: string, error: unknown, step: string): void {
-  logWarn(what, error, { route: MESSAGES_ROUTE, step });
+function warn(what: string, error: unknown, step: string): string {
+  return logWarn(what, error, { route: MESSAGES_ROUTE, step });
 }
 
 type NameRow = {
@@ -310,9 +312,11 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     },
 
     async enabled(orgId) {
-      const { data, error } = await client.from("organizations").select("messages_enabled").eq("id", orgId).maybeSingle();
-      if (error) warn("Messages setting read failed", error, "organizations");
-      return (data as { messages_enabled?: boolean } | null)?.messages_enabled === true;
+      const { data, error } = await bounded((signal) =>
+        client.from("organizations").select("messages_enabled").eq("id", orgId).abortSignal(signal).maybeSingle(),
+      );
+      if (error || !data) throw new ReadError(warn("Messages setting read failed", error ?? { code: "no_rows" }, "organizations"));
+      return (data as { messages_enabled: boolean }).messages_enabled === true;
     },
 
     async list(orgId) {

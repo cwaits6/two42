@@ -49,7 +49,7 @@ With Messages on, the app has five tabs, in this order, the same for everyone:
 | **Directory** | The chosen group's people, with **Show people from** for other groups, All my groups or Everyone | A phone number or address is looked up mid-week. |
 | **Group** | Everything else about the chosen group: its pages and, for leaders, Group settings | One place for the group's less frequent pages, so they never crowd the tabs. |
 
-Messages is off by default for a church. While it is off the Messages tab and the Directory's **Message** button are absent, and four tabs remain: Home, Calendar, Directory and Group.
+Messages is off by default for a church. While it is off the Messages tab and the Directory's **Message** button are absent, and four tabs remain: Home, Calendar, Directory and Group. The Messages tab is in place from the first moment the tab bar shows, so no tab moves as the app opens, and goes away only once the app knows Messages is off. The phone remembers an "off" for the person signed in, so the tab can show once on the first start after sign-in and not on later starts. A read that fails leaves the tab as it was. Everything else that needs Messages waits for the church's setting: a Messages tab opened before it is known shows the loading state, and goes to Home if Messages turns out to be off.
 
 A tab earns its place by being opened several times a week. Anything opened less often goes in the Group tab, the profile menu or the screen it belongs to.
 
