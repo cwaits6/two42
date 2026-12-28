@@ -89,6 +89,16 @@ appId: app.two42.mobile
       # The switch is in the upper half of the screen, so the rows it opens are below it and in view.
       - assertVisible:
           id: "event-frequency"
+      # The line is the last under Repeats, which Android's taller rows can leave behind the bottom bar.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element: "Repeats weekly"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
       - assertVisible: "Repeats weekly"
       # Scrolling down can carry the field under the header, which would take the tap.
       - scrollUntilVisible:
@@ -159,9 +169,21 @@ appId: app.two42.mobile
                 timeout: 15000
       - takeScreenshot: ${SHOT}-2-add-event-location
       # hideKeyboard swipes the middle of the page, where a field of several lines takes the swipe; a tap on a label closes the keyboard.
-      - tapOn:
-          text: "Parking"
-          index: 0
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                text: "Parking"
+                index: 0
+      # Android's keyboard can cover Parking. The label over the field being typed in is always above it.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                text: "Location"
+                index: 0
       - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
           element:
