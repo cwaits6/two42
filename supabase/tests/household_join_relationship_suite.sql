@@ -102,7 +102,7 @@ insert into fx values
   ('org', public.provision_organization('Joining Org', 'admin@joining.example.test')),
   ('org_b', public.provision_organization('Joining Org B', 'admin-b@joining.example.test'));
 insert into fx select k, gen_random_uuid() from unnest(array[
-  'admin', 'house', 'apart', 'house_b', 'group', 'team', 'sky', 'kit', 'early', 'own', 'late', 'slow', 'taken', 'apart_listing']) k;
+  'admin', 'house', 'apart', 'house_b', 'group', 'team', 'sky', 'kit', 'early', 'own', 'late', 'slow', 'quick', 'taken', 'apart_listing']) k;
 insert into auth.users (id, email) values (pg_temp.fx('admin'), 'admin@joining.example.test');
 insert into public.family_units (id, org_id, family_name)
   select pg_temp.fx(k), pg_temp.fx(case k when 'house_b' then 'org_b' else 'org' end), k
@@ -204,7 +204,7 @@ select is(pg_temp.entry('kit') -> 'listed_as_adult', 'false'::jsonb, 'and isn''t
 
 -- ── A household's own invite is still withdrawn ─────────────────────────────
 insert into public.family_members (id, org_id, family_id, first_name, relationship, birth_year)
-  select pg_temp.fx(k), pg_temp.fx('org'), pg_temp.fx('house'), k, 'other', 1990 from unnest(array['early', 'own', 'late', 'slow', 'taken']) k;
+  select pg_temp.fx(k), pg_temp.fx('org'), pg_temp.fx('house'), k, 'other', 1990 from unnest(array['early', 'own', 'late', 'slow', 'quick', 'taken']) k;
 select is(pg_temp.wrote('henry', format(
     'insert into public.family_invites (family_id, family_member_id, invite_email, created_by) values (%L, %L, ''own@invited.example.test'', %L)',
     pg_temp.fx('house'), pg_temp.fx('own'), pg_temp.fx('henry'))), '1', 'the household invites an adult they listed');
@@ -223,6 +223,12 @@ insert into public.access_requests (org_id, name, email, status, invite_token, r
 insert into public.access_requests (org_id, name, email, status, invite_token, reviewed_by, reviewed_at, created_at)
   select i.org_id, 'slow', i.invite_email, 'approved', i.token, pg_temp.fx('admin'), now() - interval '4 days', i.created_at + interval '30 seconds'
   from public.family_invites i where i.family_member_id = pg_temp.fx('slow');
+-- Quick: invited, asked for and approved by one church admin within a minute, with an approval's 7-day link.
+insert into public.family_invites (org_id, family_id, family_member_id, invite_email, token, created_by, created_at)
+  select pg_temp.fx('org'), pg_temp.fx('house'), pg_temp.fx('quick'), 'quick@invited.example.test', gen_random_uuid(), pg_temp.fx('admin'), now() - interval '40 seconds';
+insert into public.access_requests (org_id, name, email, status, invite_token, signup_token, token_expires_at, reviewed_by, reviewed_at, created_at)
+  select i.org_id, 'quick', i.invite_email, 'approved', i.token, 'quick-setup', now() + interval '168 hours', pg_temp.fx('admin'), now(), now() - interval '20 seconds'
+  from public.family_invites i where i.family_member_id = pg_temp.fx('quick');
 select public.mark_invited_listings_as_adult();
 select is(
   (select string_agg(x.key, ',' order by x.key) from public.family_members m join fx x on x.id = m.id where m.listed_as_adult),

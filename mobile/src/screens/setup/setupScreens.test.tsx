@@ -394,6 +394,31 @@ describe("joining a household", () => {
     expect(screen.getByTestId("relationship-choice").props.accessibilityState).toMatchObject({ disabled: true });
   });
 
+  it("saves nothing from Work for a joined household with no relationship", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [MATCH] });
+    const Steps = () => {
+      const [work, setWork] = useState(false);
+      return (
+        <>
+          <Pressable onPress={() => setWork(true)}>
+            <Text>Switch step</Text>
+          </Pressable>
+          {work ? <Work /> : <Household />}
+        </>
+      );
+    };
+    await render(
+      <SetupProvider start={start(null)}>
+        <Steps />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    await fireEvent.press(await screen.findByText("Join this household"));
+    await fireEvent.press(screen.getByText("Switch step"));
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup).not.toHaveBeenCalled();
+  });
+
   describe("after a finish whose answer never came", () => {
     const failure = { ok: false as const, message: "Couldn't finish.", peopleSaved: false };
     const held = () => screen.queryByText("Choose a different household") === null;

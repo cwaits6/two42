@@ -33,7 +33,7 @@ export default function Work() {
   );
 
   async function finish() {
-    if (!household) {
+    if (!household || (household.joined && !household.relationship)) {
       router.back();
       return;
     }

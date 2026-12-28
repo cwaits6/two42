@@ -600,9 +600,13 @@ export function planImport(
     if (row.has_login) continue;
     const resolution = resolutions.get(groupKey(row))!;
     if (resolution.error !== null || resolution.familyId === null) continue;
-    const candidates = (
+    let candidates = (
       familyMembersByFamily.get(resolution.familyId) ?? []
     ).filter((member) => matchesFamilyMember(row, member));
+    // An adult a church admin invited matches on the year, so the row names them,
+    // not a child of the same name and birthday stored without one.
+    const adults = candidates.filter((member) => member.listed_as_adult && member.birth_year !== null);
+    if (adults.length === 1) candidates = adults;
     if (candidates.length > 1) {
       fail(row, {
         code: "AMBIGUOUS_MATCH",

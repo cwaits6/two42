@@ -9,7 +9,7 @@ import type { ProfileRecords } from "@/lib/integrations/records/labels";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const writes: { table: string; values: Record<string, unknown>; column: string; id: string }[] = [];
-const failing: { table?: string; times: number } = { times: Infinity };
+const failing: { table?: string; column?: string; times: number } = { times: Infinity };
 /** A policy that filters the profile write out answers with no error and no row. */
 const noRow = { profile: false };
 /** What the profile reads as stored in; null when the read fails too. */
@@ -25,7 +25,7 @@ vi.mock("@/lib/supabase/client", () => ({
       update: (values: Record<string, unknown>) => ({
         eq: (column: string, id: string) => {
           writes.push({ table, values, column, id });
-          const error = table === failing.table ? { code: "XX000" } : null;
+          const error = table === failing.table || (failing.column ?? "") in values ? { code: "XX000" } : null;
           return Object.assign(Promise.resolve({ error }), {
             select: async () => ({ data: error ? null : noRow.profile ? [] : [{ id }], error }),
           });
@@ -109,6 +109,7 @@ async function type(id: string, value: string) {
 beforeEach(() => {
   writes.length = 0;
   failing.table = undefined;
+  failing.column = undefined;
   failing.times = Infinity;
   upserts.length = 0;
   noRow.profile = false;
@@ -378,6 +379,18 @@ describe("joining a household that was found", () => {
     failing.table = undefined;
     await click("Finish setup");
     expect(upserts.at(-1)!.rows).toEqual([expect.objectContaining({ first_name: "Lily" })]);
+  });
+
+  it("keeps the join held once people are stored, whatever the profile reads afterwards", async () => {
+    failing.column = "setup_completed";
+    stored.profile = { family_id: "f9" };
+    await joinAsSpouseWithLily();
+    await finish();
+    failing.column = undefined;
+    failing.table = "profiles";
+    await click("Finish setup");
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(false);
   });
 
   it.each([

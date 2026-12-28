@@ -590,7 +590,8 @@ export function SetupWizard({
         .eq("id", profile.id)
         .select("id");
       if (profileError || savedProfile.length === 0) {
-        if (joined) setJoinStored(await joinMayBeStored());
+        // People are stored only after the join, so once any are it stays held.
+        if (joined) setJoinStored(savedPeople.size > 0 || (await joinMayBeStored()));
         throw profileError ?? new Error("the profile update matched no row");
       }
       setJoinStored(joined);

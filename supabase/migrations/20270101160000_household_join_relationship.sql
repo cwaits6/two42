@@ -305,8 +305,9 @@ end;
 $$;
 
 -- Marks the listings earlier church admin invites wrote. Such an invite and its
--- approved request were written together by one person. A household's own invite
--- gets its request from the invitee and its review after that.
+-- approved request were written together by one person, with a 14-day setup link.
+-- A household's own invite gets its request from the invitee, and approving that
+-- gives a 7-day link.
 create or replace function public.mark_invited_listings_as_adult() returns integer
     language plpgsql
     set search_path = ''
@@ -330,6 +331,7 @@ begin
           and ar.reviewed_by is not distinct from fi.created_by
           and ar.created_at between fi.created_at and fi.created_at + interval '1 minute'
           and ar.reviewed_at between ar.created_at - interval '1 minute' and ar.created_at + interval '1 minute'
+          and ar.token_expires_at = ar.reviewed_at + interval '336 hours'
      );
   get diagnostics _marked = row_count;
   return _marked;
