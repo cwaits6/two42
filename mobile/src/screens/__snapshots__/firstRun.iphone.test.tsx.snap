@@ -1,0 +1,965 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`the iPhone's signed-out and first-run pages draws an emailed link opening, done and expired: done 1`] = `
+"View {"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"gap":16,"justifyContent":"center","padding":24}}
+  Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+    "Email changed"
+  Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+    "You now sign in with your new address."
+  View {"accessibilityLabel":"Go to sign in","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+    View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+        "Go to sign in""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws an emailed link opening, done and expired: expired 1`] = `
+"View {"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"gap":16,"justifyContent":"center","padding":24}}
+  Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+    "Link expired"
+  Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+    "This link has expired."
+  View {"accessibilityLabel":"Send a new link","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+    View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+        "Send a new link""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws an emailed link opening, done and expired: opening 1`] = `
+"View {"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"gap":16,"justifyContent":"center","padding":24}}
+  Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+    "Opening your link…""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: about you 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+        "Add what you want to share and who you live with, so people in your groups can find you."
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Step 1 of 5"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Your name and photo, as the directory shows them."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":16}}
+          View {"accessible":false,"importantForAccessibility":"no-hide-descendants","style":{"alignItems":"center","backgroundColor":"#F3D3C2|#3A231A","borderRadius":40,"height":80,"justifyContent":"center","overflow":"hidden","width":80}}
+            Text {"maxFontSizeMultiplier":1.2,"style":{"color":"#5E2A16|#F6D9C9","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+              "RS"
+          View {"style":{"alignItems":"flex-start","flexGrow":1,"flexShrink":1,"gap":8}}
+            View {"accessibilityLabel":"Add photo","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+              View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                  "Add photo"
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+              "A photo is optional."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "First name *"
+          TextInput {"accessibilityLabel":"First name *","autoComplete":"given-name","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-first_name","value":"Riley"}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Last name *"
+          TextInput {"accessibilityLabel":"Last name *","autoComplete":"family-name","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-last_name","value":"Sampleton"}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Preferred name"
+          TextInput {"accessibilityHint":"The name people call you, if it isn’t your first name.","accessibilityLabel":"Preferred name","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-preferred_name","value":""}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+            "The name people call you, if it isn’t your first name."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
+          "Birthday"
+        View {"style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Month"
+              TextInput {"accessibilityLabel":"Month","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-birth-month","value":"3"}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Day"
+              TextInput {"accessibilityLabel":"Day","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-birth-day","value":"4"}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Year"
+              TextInput {"accessibilityLabel":"Year","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":""}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "The year is optional."
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+        "* Required"
+      View {"accessibilityLabel":"Continue","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-continue"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Continue"
+      View {"accessibilityLabel":"Sign out","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Sign out""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: add a child 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+        "You don’t have to list a child. Anyone you leave out stays out of the directory. A child listed here can’t be invited to their own account, since accounts are for people signing up for themselves."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "First name *"
+          TextInput {"accessibilityLabel":"First name *","autoComplete":"off","autoFocus":true,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-person-first-name","value":""}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Last name"
+          TextInput {"accessibilityLabel":"Last name","autoComplete":"off","placeholder":"Sampleton","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":""}
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
+          "Birthday"
+        View {"style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Month"
+              TextInput {"accessibilityLabel":"Month","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-birth-month","value":""}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Day"
+              TextInput {"accessibilityLabel":"Day","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-birth-day","value":""}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+        "* Required""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: add a spouse 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "First name *"
+          TextInput {"accessibilityLabel":"First name *","autoComplete":"off","autoFocus":true,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-person-first-name","value":""}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Last name"
+          TextInput {"accessibilityLabel":"Last name","autoComplete":"off","placeholder":"Sampleton","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":""}
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
+          "Birthday"
+        View {"style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Month"
+              TextInput {"accessibilityLabel":"Month","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-birth-month","value":""}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Day"
+              TextInput {"accessibilityLabel":"Day","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-birth-day","value":""}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Year"
+              TextInput {"accessibilityLabel":"Year","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":""}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+        "* Required""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: contact 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Step 3 of 5"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Only signed-in members of your church can see these."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Mobile phone"
+          TextInput {"accessibilityLabel":"Mobile phone","autoComplete":"tel","keyboardType":"phone-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-phone_mobile","value":"5555550100"}
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Email"
+        Text {"maxFontSizeMultiplier":2,"selectable":true,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "riley.sampleton@example.test"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "You can change your email in Settings after you finish setup."
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":12,"minHeight":44}}
+          View {"style":{"flex":1,"gap":2}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+              "Hide my email from the directory"
+          RCTSwitch {"accessibilityLabel":"Hide my email from the directory","accessibilityRole":"switch","onTintColor":"#B85C38|#B85C38","style":{"alignSelf":"flex-start"},"value":false}
+      View {"accessibilityLabel":"Add home or work phone","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Add home or work phone"
+      View {"accessibilityLabel":"Continue","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-continue"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Continue""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: gender 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Step 2 of 5"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Lets people filter the directory by Male or Female. If your household lists you as a child, your entry says Son or Daughter."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
+          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+              "Male"
+          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+              "Female"
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+        View {"accessibilityLabel":"Skip","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"flexGrow":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Skip"
+        View {"accessibilityLabel":"Continue","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"flexGrow":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-continue"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Continue""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: household 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Step 4 of 5"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "The people you live with, listed together in the directory."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":12}}
+          View {"name":{"android":"check_circle","ios":"checkmark.circle.fill"},"size":24,"testID":"symbol","tintColor":"#8A4227|#F0A586"}
+          View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+              "Sampleton Family"
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+              "You’re in this household."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
+          "People in your household"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Optional. Add anyone who lives with you and doesn’t have their own account."
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8,"paddingVertical":4}}
+          View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+              "Jordan Sampleton"
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+              "Spouse"
+          View {"accessibilityLabel":"Remove Jordan","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Remove"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Anniversary"
+        View {"style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Month"
+              TextInput {"accessibilityLabel":"Month","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-anniversary-month","value":""}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Day"
+              TextInput {"accessibilityLabel":"Day","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-anniversary-day","value":""}
+          View {"style":{"flexBasis":90,"flexGrow":1}}
+            View {"style":{"gap":4}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+                "Year"
+              TextInput {"accessibilityLabel":"Year","keyboardType":"number-pad","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":""}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "The year is optional."
+        View {"style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
+          View {"accessibilityLabel":"Add child","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Add child"
+          View {"accessibilityLabel":"Add parent","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Add parent"
+          View {"accessibilityLabel":"Add someone else","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Add someone else"
+      View {"accessibilityLabel":"Continue","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-continue"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Continue""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: work 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Step 5 of 5"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Sharing what you do helps people in your groups find help from someone they know."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Occupation"
+          TextInput {"accessibilityLabel":"Occupation","editable":true,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-occupation","value":"Carpenter"}
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Employer"
+          TextInput {"accessibilityLabel":"Employer","editable":true,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":""}
+      View {"accessibilityLabel":"Finish setup","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-finish"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Finish setup""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws sign in, with and without an error 1`] = `
+"RNCSafeAreaView {"edges":{"bottom":"additive","left":"additive","right":"additive","top":"additive"},"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"paddingBottom":0}}
+    RCTScrollView {"contentContainerStyle":{"flexGrow":1,"justifyContent":"center","padding":24},"keyboardShouldPersistTaps":"handled"}
+      View {}
+        View {"style":{"alignSelf":"center","gap":16,"maxWidth":440,"width":"100%"}}
+          View {"accessibilityLabel":"two42","contentFit":"contain","source":{"testUri":"../../../assets/wordmark.svg"},"style":{"height":44,"width":132},"testID":"image"}
+          Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":32,"lineHeight":38}}
+            "Sign in"
+          View {"style":{"gap":4}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+              "Email"
+            TextInput {"accessibilityLabel":"Email","autoCapitalize":"none","autoComplete":"email","keyboardType":"email-address","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"next","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"submitBehavior":"submit","testID":"sign-in-email","textContentType":"username","value":""}
+          View {"style":{"gap":4}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+              "Password"
+            TextInput {"accessibilityLabel":"Password","autoComplete":"current-password","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"go","secureTextEntry":true,"style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"sign-in-password","textContentType":"password","value":""}
+          View {"accessibilityLabel":"Sign in","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"sign-in-submit"}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Sign in"
+          Text {"href":"/forgot-password","style":{"alignSelf":"center","minHeight":44,"paddingVertical":12}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+              "Forgot your password?"
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+            "No account yet? Use an invite link. Group invite: enter your name and email, and we’ll email you a link to set up your account. Household invite: ask for an account, and a church admin emails you that link once they approve it."
+          View {"style":{"flexDirection":"row","gap":12,"justifyContent":"center"}}
+            View {"accessibilityLabel":"Privacy","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+              View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                  "Privacy"
+            View {"accessibilityLabel":"Terms","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+              View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                  "Terms""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws sign in, with and without an error: error 1`] = `
+"RNCSafeAreaView {"edges":{"bottom":"additive","left":"additive","right":"additive","top":"additive"},"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"paddingBottom":0}}
+    RCTScrollView {"contentContainerStyle":{"flexGrow":1,"justifyContent":"center","padding":24},"keyboardShouldPersistTaps":"handled"}
+      View {}
+        View {"style":{"alignSelf":"center","gap":16,"maxWidth":440,"width":"100%"}}
+          View {"accessibilityLabel":"two42","contentFit":"contain","source":{"testUri":"../../../assets/wordmark.svg"},"style":{"height":44,"width":132},"testID":"image"}
+          Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":32,"lineHeight":38}}
+            "Sign in"
+          View {"style":{"gap":4}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+              "Email"
+            TextInput {"accessibilityLabel":"Email","autoCapitalize":"none","autoComplete":"email","keyboardType":"email-address","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"next","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"submitBehavior":"submit","testID":"sign-in-email","textContentType":"username","value":""}
+          View {"style":{"gap":4}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+              "Password"
+            TextInput {"accessibilityLabel":"Password","autoComplete":"current-password","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"go","secureTextEntry":true,"style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"sign-in-password","textContentType":"password","value":""}
+          Text {"accessibilityLiveRegion":"polite","accessibilityRole":"alert","maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+            "Enter your email and password."
+          View {"accessibilityLabel":"Sign in","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"sign-in-submit"}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Sign in"
+          Text {"href":"/forgot-password","style":{"alignSelf":"center","minHeight":44,"paddingVertical":12}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+              "Forgot your password?"
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+            "No account yet? Use an invite link. Group invite: enter your name and email, and we’ll email you a link to set up your account. Household invite: ask for an account, and a church admin emails you that link once they approve it."
+          View {"style":{"flexDirection":"row","gap":12,"justifyContent":"center"}}
+            View {"accessibilityLabel":"Privacy","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+              View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                  "Privacy"
+            View {"accessibilityLabel":"Terms","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+              View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                  "Terms""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the invite and account links: account 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+          "Set up your account"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Choose a password to sign in with from now on."
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Email"
+        TextInput {"accessibilityLabel":"Email","editable":false,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":"riley@example.test"}
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Password"
+        TextInput {"accessibilityLabel":"Password","autoComplete":"new-password","placeholder":"At least 8 characters","placeholderTextColor":"#5C5044|#A7A7AD","secureTextEntry":true,"style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-password","textContentType":"newPassword","value":""}
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Confirm password"
+        TextInput {"accessibilityLabel":"Confirm password","autoComplete":"new-password","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"done","secureTextEntry":true,"style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-confirm","textContentType":"newPassword","value":""}
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":12,"minHeight":44}}
+        View {"style":{"flex":1,"gap":2}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+            "Share my details with Sample Organization's office"
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+            "Sends your name, email and phone to the church office once, so they can add you to the church's records."
+        RCTSwitch {"accessibilityHint":"Sends your name, email and phone to the church office once, so they can add you to the church's records.","accessibilityLabel":"Share my details with Sample Organization's office","accessibilityRole":"switch","onTintColor":"#B85C38|#B85C38","style":{"alignSelf":"flex-start"},"value":false}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+        "You must be 13 or older to have an account."
+      View {"style":{"alignItems":"center","columnGap":4,"flexDirection":"row","flexWrap":"wrap"},"testID":"setup-agree"}
+        Text {"accessibilityElementsHidden":false,"accessibilityLabel":"By creating an account, you agree to the","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "By"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "creating"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "an"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "account,"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "you"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "agree"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "to"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "the"
+        View {"accessibilityLabel":"Terms","accessibilityRole":"link","accessibilityState":{},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","justifyContent":"center","minHeight":44,"minWidth":44},"testID":"setup-terms"}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":16,"lineHeight":22,"textDecorationLine":"underline"}}
+            "Terms"
+        Text {"accessibilityElementsHidden":false,"accessibilityLabel":"and","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "and"
+        View {"style":{"alignItems":"center","flexDirection":"row"}}
+          View {"accessibilityLabel":"Privacy Policy","accessibilityRole":"link","accessibilityState":{},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","justifyContent":"center","minHeight":44,"minWidth":44},"testID":"setup-privacy"}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":16,"lineHeight":22,"textDecorationLine":"underline"}}
+              "Privacy Policy"
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+            "."
+      View {"accessibilityLabel":"Create account","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-create"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Create account""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the invite and account links: account errors 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+          "Set up your account"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Choose a password to sign in with from now on."
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Email"
+        TextInput {"accessibilityLabel":"Email","editable":false,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":"riley@example.test"}
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Password"
+        TextInput {"accessibilityHint":"Enter a password of at least 8 characters.","accessibilityLabel":"Password","autoComplete":"new-password","placeholder":"At least 8 characters","placeholderTextColor":"#5C5044|#A7A7AD","secureTextEntry":true,"style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#B42318|#FF8F85","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-password","textContentType":"newPassword","value":""}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Enter a password of at least 8 characters."
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Confirm password"
+        TextInput {"accessibilityLabel":"Confirm password","autoComplete":"new-password","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"done","secureTextEntry":true,"style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"setup-confirm","textContentType":"newPassword","value":""}
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":12,"minHeight":44}}
+        View {"style":{"flex":1,"gap":2}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+            "Share my details with Sample Organization's office"
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+            "Sends your name, email and phone to the church office once, so they can add you to the church's records."
+        RCTSwitch {"accessibilityHint":"Sends your name, email and phone to the church office once, so they can add you to the church's records.","accessibilityLabel":"Share my details with Sample Organization's office","accessibilityRole":"switch","onTintColor":"#B85C38|#B85C38","style":{"alignSelf":"flex-start"},"value":false}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+        "You must be 13 or older to have an account."
+      View {"style":{"alignItems":"center","columnGap":4,"flexDirection":"row","flexWrap":"wrap"},"testID":"setup-agree"}
+        Text {"accessibilityElementsHidden":false,"accessibilityLabel":"By creating an account, you agree to the","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "By"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "creating"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "an"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "account,"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "you"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "agree"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "to"
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no-hide-descendants","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "the"
+        View {"accessibilityLabel":"Terms","accessibilityRole":"link","accessibilityState":{},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","justifyContent":"center","minHeight":44,"minWidth":44},"testID":"setup-terms"}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":16,"lineHeight":22,"textDecorationLine":"underline"}}
+            "Terms"
+        Text {"accessibilityElementsHidden":false,"accessibilityLabel":"and","maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "and"
+        View {"style":{"alignItems":"center","flexDirection":"row"}}
+          View {"accessibilityLabel":"Privacy Policy","accessibilityRole":"link","accessibilityState":{},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","justifyContent":"center","minHeight":44,"minWidth":44},"testID":"setup-privacy"}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":16,"lineHeight":22,"textDecorationLine":"underline"}}
+              "Privacy Policy"
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+            "."
+      View {"accessibilityLabel":"Create account","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-create"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Create account""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the invite and account links: failed 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#F7DEDB|#3D1C1A","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+          "Couldn’t load this invite."
+        View {"accessibilityLabel":"Try again","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Try again"
+        Text {"maxFontSizeMultiplier":2,"selectable":true,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Reference: ABCD2345""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the invite and account links: group 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+          "Join Group A"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Group A is a group at Sample Organization. Enter your name and email, and we'll email you a link to set up your account."
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Name"
+        TextInput {"accessibilityLabel":"Name","autoComplete":"name","placeholder":"Your name","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"invite-name","textContentType":"name","value":""}
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Email"
+        TextInput {"accessibilityLabel":"Email","autoCapitalize":"none","autoComplete":"email","keyboardType":"email-address","placeholder":"your@email.com","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"send","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"invite-email","textContentType":"emailAddress","value":""}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+        "You must be 13 or older to have an account."
+      View {"accessibilityLabel":"Continue","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"invite-continue"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Continue"
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Already have an account?"
+        View {"accessibilityLabel":"Sign in","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"link-sign-in"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Sign in""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the invite and account links: household 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+          "Join your household"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "You're listed in the Sampleton household. Ask for your own account to sign in and appear in your church's directory."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":4,"padding":16}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Invited as"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+          "Riley Sampleton"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Sampleton household"
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+        "A church admin reviews each request, then emails you a link to set up your account."
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Name"
+        TextInput {"accessibilityLabel":"Name","autoComplete":"name","placeholder":"Your name","placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"household-name","textContentType":"name","value":""}
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Email"
+        TextInput {"accessibilityLabel":"Email","editable":false,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":"riley@example.test"}
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Message"
+        TextInput {"accessibilityLabel":"Message","maxLength":2000,"multiline":true,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":120,"paddingHorizontal":12,"paddingVertical":8,"textAlignVertical":"top"},"value":""}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+        "You must be 13 or older to have an account."
+      View {"accessibilityLabel":"Request access","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"household-request"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Request access"
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Already have an account?"
+        View {"accessibilityLabel":"Sign in","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"link-sign-in"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Sign in""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the invite and account links: invalid 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+          "This link isn't valid anymore"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Ask a leader of the group for a new one."
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Already have an account?"
+        View {"accessibilityLabel":"Sign in","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"link-sign-in"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Sign in""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the invite and account links: loading 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"accessibilityLabel":"Loading this invite","accessibilityState":{"busy":true},"accessible":true,"style":{"gap":12}}
+        View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16}}
+          View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"40%"}}
+          View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":18,"width":"85%"}}
+          View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"65%"}}"
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the invite and account links: serving 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+        "Opening your link…""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the pages before setup: groups failed 1`] = `
+"View {"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"gap":16,"justifyContent":"center","padding":24}}
+  View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#F7DEDB|#3D1C1A","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+    Text {"maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+      "Couldn’t load your groups."
+    View {"accessibilityLabel":"Try again","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+          "Try again"
+    Text {"maxFontSizeMultiplier":2,"selectable":true,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+      "Reference: ABCD2345"
+  View {"accessibilityLabel":"Sign out","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+    View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+        "Sign out""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the pages before setup: loading groups 1`] = `
+"View {"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"gap":16,"justifyContent":"center","padding":24}}
+  View {"accessibilityLabel":"Loading your groups","accessibilityState":{"busy":true},"accessible":true,"style":{"gap":12}}
+    View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"40%"}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":18,"width":"85%"}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"65%"}}
+    View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"40%"}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":18,"width":"85%"}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"65%"}}
+    View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"40%"}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":18,"width":"85%"}}
+      View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"65%"}}"
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the pages before setup: profile failed 1`] = `
+"View {"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"gap":16,"justifyContent":"center","padding":24}}
+  View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#F7DEDB|#3D1C1A","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+    Text {"maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+      "Couldn’t load your profile."
+    View {"accessibilityLabel":"Try again","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+          "Try again"
+    Text {"maxFontSizeMultiplier":2,"selectable":true,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+      "Reference: ABCD2345"
+  View {"accessibilityLabel":"Sign out","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+    View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+        "Sign out""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the password pages: choose 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+        "Pick something you’ll remember."
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "New password"
+        TextInput {"accessibilityHint":"At least 8 characters","accessibilityLabel":"New password","autoComplete":"new-password","placeholderTextColor":"#5C5044|#A7A7AD","secureTextEntry":true,"style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"textContentType":"newPassword","value":""}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "At least 8 characters"
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Confirm password"
+        TextInput {"accessibilityLabel":"Confirm password","autoComplete":"new-password","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"done","secureTextEntry":true,"style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"textContentType":"newPassword","value":""}
+      View {"accessibilityLabel":"Save password","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Save password""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the password pages: forgot 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+        "Enter your email and we’ll send you a link to choose a new password."
+      View {"style":{"gap":4}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+          "Email"
+        TextInput {"accessibilityLabel":"Email","autoCapitalize":"none","autoComplete":"email","keyboardType":"email-address","placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"send","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"value":""}
+      View {"style":{"gap":8}}
+        View {"accessibilityLabel":"Send link","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Send link"
+        View {"accessibilityLabel":"Remembered it? Sign in","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Remembered it? Sign in""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the password pages: sent 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+        "Check your email"
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+        "If an account uses riley@example.test, a link to choose a new password is on its way. It can take a few minutes, and may land in spam. Open the link on this phone."
+      View {"accessibilityLabel":"Send again","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Send again"
+      View {"accessibilityLabel":"Back to sign in","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Back to sign in""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the pending pages, the page with no group and the notifications introduction: no group 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","refreshControl":{"refreshing":false,"tintColor":"#B85C38|#B85C38"},"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  RCTRefreshControl {}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+          "You are not in a group yet"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Find a group, or ask a leader to add you."
+        View {"accessibilityLabel":"Find a group","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Find a group"
+      View {"accessibilityLabel":"Sign out","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Sign out""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the pending pages, the page with no group and the notifications introduction: notifications introduction 1`] = `
+"RNCSafeAreaView {"edges":{"bottom":"additive","left":"additive","right":"additive","top":"additive"},"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1,"justifyContent":"space-between","padding":24}}
+  View {"style":{"alignItems":"center","alignSelf":"center","flex":1,"gap":16,"justifyContent":"center","maxWidth":520}}
+    View {"name":{"android":"notifications_unread","ios":"bell.badge"},"size":56,"testID":"symbol","tintColor":"#B85C38|#B85C38"}
+    Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":32,"lineHeight":38,"textAlign":"center"}}
+      "Stay in the loop"
+    Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+      "two42 can remind you before your group’s events, and tell you when your group posts an announcement or someone sends you a message. You can change this any time: tap your photo, then Notifications."
+  View {"style":{"alignSelf":"center","gap":8,"maxWidth":440,"width":"100%"}}
+    View {"accessibilityLabel":"Turn on notifications","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+          "Turn on notifications"
+    View {"accessibilityLabel":"Not now","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"transparent","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":8,"paddingVertical":12}}
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+          "Not now""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the pending pages, the page with no group and the notifications introduction: pending 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","refreshControl":{"refreshing":false,"tintColor":"#B85C38|#B85C38"},"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  RCTRefreshControl {}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+        "A church admin reviews your account. Once you are approved, your groups appear here."
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#7A5411|#F0B95E","fontFamily":"Inter_600SemiBold","fontSize":13,"letterSpacing":0.6,"lineHeight":17,"paddingHorizontal":4}}
+          "WHILE YOU WAIT"
+        View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":22,"borderWidth":0.5,"overflow":"hidden"}}
+          View {"accessibilityLabel":"My profile","accessibilityRole":"button","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+              View {"name":{"android":"account_circle","ios":"person.crop.circle"},"size":22,"testID":"symbol","tintColor":"#8A4227|#F0A586"}
+              View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                  "My profile"
+            View {"name":{"android":"chevron_right","ios":"chevron.right"},"size":14,"testID":"symbol","tintColor":"#5C5044|#A7A7AD"}
+          View {"accessibilityLabel":"Help","accessibilityRole":"button","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+              View {"name":{"android":"help","ios":"questionmark.circle"},"size":22,"testID":"symbol","tintColor":"#8A4227|#F0A586"}
+              View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                  "Help"
+            View {"name":{"android":"chevron_right","ios":"chevron.right"},"size":14,"testID":"symbol","tintColor":"#5C5044|#A7A7AD"}
+          View {"accessibilityLabel":"Sign out","accessibilityRole":"button","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+              View {"name":{"android":"logout","ios":"rectangle.portrait.and.arrow.right"},"size":22,"testID":"symbol","tintColor":"#B42318|#FF8F85"}
+              View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                  "Sign out"
+            View {"name":{"android":"chevron_right","ios":"chevron.right"},"size":14,"testID":"symbol","tintColor":"#5C5044|#A7A7AD"}
+      View {"accessibilityLabel":"Check again","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Check again""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the pending pages, the page with no group and the notifications introduction: pending profile 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","refreshControl":{"refreshing":false,"tintColor":"#B85C38|#B85C38"},"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  RCTRefreshControl {}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"alignItems":"center","gap":8}}
+        View {"accessible":false,"importantForAccessibility":"no-hide-descendants","style":{"alignItems":"center","backgroundColor":"#F3D3C2|#3A231A","borderRadius":36,"height":72,"justifyContent":"center","overflow":"hidden","width":72}}
+          Text {"maxFontSizeMultiplier":1.2,"style":{"color":"#5E2A16|#F6D9C9","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "RS"
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+          "Riley Sampleton"
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#7A5411|#F0B95E","fontFamily":"Inter_600SemiBold","fontSize":13,"letterSpacing":0.6,"lineHeight":17,"paddingHorizontal":4}}
+          "YOUR DETAILS"
+        View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":22,"borderWidth":0.5,"overflow":"hidden"}}
+          View {"accessible":false,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+              View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                  "riley@example.test"
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+                  "email"
+          View {"accessible":false,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+              View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                  "5555550100"
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+                  "mobile"
+          View {"accessible":false,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+              View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                  "March 4"
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+                  "birthday"
+          View {"accessible":false,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+              View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                  "Carpenter"
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+                  "occupation"
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+        "Once a church admin approves your account, the app takes you through setting up the rest of your profile.""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the shared controls these pages do not show 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","refreshControl":{"refreshing":false,"tintColor":"#B85C38|#B85C38"},"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  RCTRefreshControl {}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"width":"100%"}}
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Card"
+      View {"accessibilityRole":"button","accessibilityState":{"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#B85C38|#B85C38","borderRadius":24,"borderWidth":2,"gap":8,"padding":16}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Chosen"
+      View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+          "Nothing yet"
+        View {"accessibilityLabel":"Add","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Add"
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":12,"minHeight":44}}
+        View {"style":{"flex":1,"gap":2}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+            "Remind me"
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+            "An hour before"
+        RCTSwitch {"accessibilityHint":"An hour before","accessibilityLabel":"Remind me","accessibilityRole":"switch","onTintColor":"#B85C38|#B85C38","style":{"alignSelf":"flex-start"},"value":true}
+      View {"style":{"alignItems":"center","flexDirection":"row","gap":8,"justifyContent":"space-between","minHeight":48}}
+        Text {"accessibilityElementsHidden":true,"importantForAccessibility":"no","maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","flexShrink":1,"fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Guests"
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          View {"accessibilityLabel":"Decrease Guests","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"height":48,"justifyContent":"center","opacity":0.6,"width":48}}
+            View {"name":{"android":"remove","ios":"minus"},"size":20,"testID":"symbol","tintColor":"#8A4227|#F0A586"}
+          View {"accessibilityActions":[{"name":"increment"},{"name":"decrement"}],"accessibilityLabel":"Guests","accessibilityRole":"adjustable","accessibilityState":{"disabled":false},"accessibilityValue":{"text":"1"},"accessible":true,"style":{"alignItems":"center","justifyContent":"center","minHeight":48,"minWidth":40}}
+            Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
+              "1"
+          View {"accessibilityLabel":"Increase Guests","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"height":48,"justifyContent":"center","width":48}}
+            View {"name":{"android":"add","ios":"plus"},"size":20,"testID":"symbol","tintColor":"#8A4227|#F0A586"}"
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws the update screen 1`] = `
+"RNCSafeAreaView {"edges":{"bottom":"additive","left":"additive","right":"additive","top":"additive"},"style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1},"testID":"update-screen"}
+  RCTScrollView {"contentContainerStyle":{"flexGrow":1,"justifyContent":"center","padding":16}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"accessibilityLabel":"two42","contentFit":"contain","source":{"testUri":"../../../assets/wordmark.svg"},"style":{"height":44,"width":132},"testID":"image"}
+        Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+          "To keep using two42, update to the latest version"
+        View {"accessibilityLabel":"Update in the App Store","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"update-open-store"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Update in the App Store"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Turn on automatic updates in your phone's settings to always have the latest version.""
+`;
