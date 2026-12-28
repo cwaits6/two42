@@ -14,7 +14,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-import { markMessagesChanged, useMessagesReady } from "./messagesState";
+import { markMessagesChanged, useMessagesOpened, useMessagesReady } from "./messagesState";
 import { nameInitials } from "./people";
 
 const NAME_MAX = 60;
@@ -24,7 +24,7 @@ const START_FAILED = "Couldn’t start it. Check your connection and try again."
 export function NewMessage() {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const ready = useMessagesReady(viewer, true, viewer.userId);
+  const ready = useMessagesReady(viewer, useMessagesOpened(viewer), viewer.userId);
   const { state, reload } = useLoad(
     () => (ready ? backend.messageablePeople(viewer) : Promise.resolve(null)),
     [viewer.userId, ready],

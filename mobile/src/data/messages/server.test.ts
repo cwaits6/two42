@@ -31,6 +31,7 @@ describe("the Messages server calls", () => {
     await expect(on.server.enabled(ORG)).resolves.toBe(true);
     expect(on.statements[0]).toMatchObject({ table: "organizations", columns: "messages_enabled" });
     expect(has(on.statements[0], "eq", "id", ORG)).toBe(true);
+    expect(on.statements[0].filters.some(([method]) => method === "abortSignal")).toBe(true);
 
     await expect(server(() => ok({ messages_enabled: false })).server.enabled(ORG)).resolves.toBe(false);
     await expect(server(() => failed()).server.enabled(ORG)).rejects.toEqual(new ReadError("TESTREF1"));

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 
 import type { ChatPerson } from "@/data/messages/types";
@@ -85,6 +86,27 @@ export function useMessagesTab(viewer: Viewer | null): boolean {
   return useStore({ subscribe: messagesAnswer.subscribe, get: () => answerFor(viewerId)?.on ?? !off });
 }
 
+/** Asks for the setting again if the last read of it failed. */
+export function retryMessagesSetting(viewer: Viewer): void {
+  askEnabled(viewer);
+}
+
+/**
+ * Whether a Messages screen has been in front yet. Each time it comes to the front, a setting
+ * that couldn't be read is asked for again: the live connection starts only from an answer.
+ */
+export function useMessagesOpened(viewer: Viewer): boolean {
+  const [opened, setOpened] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      // Asked first, so a screen's work waits for this read and doesn't start on the failed one.
+      retryMessagesSetting(viewer);
+      setOpened(true);
+    }, [viewer]),
+  );
+  return opened;
+}
+
 /**
  * Whether a Messages screen that is `opened` may start its work. The tab shows before the setting
  * is known, so the work waits for an "on", or for a failed read with nothing saying "off". Once
@@ -103,11 +125,6 @@ export function useMessagesReady(viewer: Viewer, opened: boolean, key: string): 
   const [started, setStarted] = useState<string | null>(null);
   if (opened && ready && started !== key) setStarted(key);
   return started === key;
-}
-
-/** Asks for the setting again if the last read of it failed. */
-export function retryMessagesSetting(viewer: Viewer): void {
-  askEnabled(viewer);
 }
 
 const messageableFor = createStore<{ viewerId: string; ids: ReadonlySet<string> } | null>(null);

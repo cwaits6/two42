@@ -7,6 +7,7 @@ import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 
+import { messagesAnswer } from "./messagesAnswer";
 import { resetMessagesState } from "./messagesState";
 import { useMessagePerson } from "./useMessagePerson";
 
@@ -20,10 +21,15 @@ jest.mock("expo-router", () => ({
   // The screen is in front for as long as it is mounted.
   useFocusEffect: (run: () => void | (() => void)) => jest.requireActual("react").useEffect(run, [run]),
 }));
+// Each time the Messages tab is drawn, whether it was hidden, so a single frame without it counts.
+let mockHiddenFrames: boolean[] = [];
 jest.mock("expo-router/native-tabs", () => {
   const { Text, View } = jest.requireActual("react-native");
   const Trigger = Object.assign(
-    ({ name, hidden, testID }: { name: string; hidden?: boolean; testID?: string }) => (hidden ? null : <Text testID={testID}>{name}</Text>),
+    ({ name, hidden, testID }: { name: string; hidden?: boolean; testID?: string }) => {
+      if (name === "messages") mockHiddenFrames.push(hidden === true);
+      return hidden ? null : <Text testID={testID}>{name}</Text>;
+    },
     { Icon: () => null, Label: () => null },
   );
   const NativeTabs = Object.assign(
@@ -82,6 +88,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   resetMessagesState();
   mockItems.clear();
+  mockHiddenFrames = [];
   mockSegments = ["(member)", "g", "[groupId]", "(home)"];
   watch.mockReturnValue(() => {});
 });
@@ -198,6 +205,25 @@ describe("the tab bar", () => {
     await waitFor(() => expect(watch).toHaveBeenCalled());
     await act(async () => answerFirst(false));
     expect(tabs()).toContain("tab-messages");
+  });
+
+  it("keeps the newest read's off when an older read fails after it", async () => {
+    let failFirst: (error: Error) => void = () => {};
+    enabled.mockReturnValueOnce(new Promise((_, reject) => (failFirst = reject))).mockResolvedValueOnce(false);
+    await render(<GroupTabs />);
+    await toFront();
+    await waitFor(() => expect(tabs()).toEqual(WITHOUT));
+    await act(async () => failFirst(new Error("offline")));
+    expect(tabs()).toEqual(WITHOUT);
+  });
+
+  it.each([false, true])("takes nothing from another person's answer of %s in the same launch", async (on) => {
+    messagesAnswer.set({ viewerId: "someone-else", on, phase: "answered" });
+    enabled.mockReturnValue(unanswered());
+    await render(<GroupTabs />);
+    expect(tabs()).toEqual(ALL);
+    expect(mockHiddenFrames).not.toContain(true);
+    expect(watch).not.toHaveBeenCalled();
   });
 
   it("is hidden while a conversation is open", async () => {

@@ -91,6 +91,15 @@ describe("the kept Messages answer", () => {
     expect(mockItems.size).toBe(0);
   });
 
+  it("drops a read that fails after sign-out", async () => {
+    let fail: (error: Error) => void = () => {};
+    askMessages(ann, () => new Promise((_, reject) => (fail = reject)));
+    await forgetMessagesAnswer();
+    fail(new Error("offline"));
+    await settle();
+    expect(messagesAnswer.get()).toBeNull();
+  });
+
   it("removes a save still being written at sign-out", async () => {
     let finish: () => void = () => {};
     jest.mocked(SecureStore.setItemAsync).mockImplementationOnce(async (key, value) => {

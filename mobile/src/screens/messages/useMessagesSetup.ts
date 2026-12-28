@@ -25,6 +25,8 @@ export function useMessagesSetup(viewer: Viewer, opened: boolean): { state: Setu
     let live = true;
     backend.setUpMessages(viewer).then(
       (done) => {
+        // Set up on a failed read of the setting: the server can be reached now, so it is asked again.
+        if (live && done.ok) retryMessagesSetting(viewer);
         if (live) setResult({ key, state: done.ok ? { status: "ready" } : { status: "failed", message: done.message } });
       },
       () => {

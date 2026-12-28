@@ -13,6 +13,7 @@ import { ChatDetails } from "./ChatDetails";
 import { Conversation, JOINED_LATE_LINE, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
 import { MessagesList } from "./MessagesList";
+import { messagesAnswer } from "./messagesAnswer";
 import { resetMessagesState } from "./messagesState";
 import { NewMessage } from "./NewMessage";
 import { choosePhotos, discardPicked } from "./pickPhotos";
@@ -281,6 +282,16 @@ describe("the Messages list", () => {
     await act(async () => answer(true));
     expect(await screen.findByText("No messages yet.")).toBeTruthy();
     expect(setUp).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets nothing up when the setting can't be read and the phone remembers Messages is off", async () => {
+    mockItems.set("two42.messagesOff", viewer.userId);
+    enabled.mockRejectedValue(new Error("offline"));
+    await render(inGroup(<MessagesList />));
+    await act(async () => {});
+    expect(enabled).toHaveBeenCalled();
+    expect(setUp).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("stays set up while the setting is read again as the app comes back to the front", async () => {
@@ -909,6 +920,17 @@ describe("New message", () => {
     await act(async () => answer(false));
     expect(messageable).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Loading people")).toBeTruthy();
+  });
+
+  it("asks again when opened after a failed read, and reads nobody until that answer", async () => {
+    messagesAnswer.set({ viewerId: viewer.userId, on: null, phase: "failed" });
+    let answer: (on: boolean) => void = () => {};
+    enabled.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await render(inGroup(<NewMessage />));
+    expect(enabled).toHaveBeenCalledTimes(1);
+    expect(messageable).not.toHaveBeenCalled();
+    await act(async () => answer(true));
+    expect(messageable).toHaveBeenCalledTimes(1);
   });
 
   it("starts a direct message with the one person chosen", async () => {
