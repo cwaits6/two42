@@ -377,6 +377,11 @@ check "touched: a shared file alone runs Home, the directory and events" \
 check "touched: a dependency change still runs every group" \
   "$("$PIN/run-devices.sh" --groups all --dry-run 2>/dev/null)" \
   "$(touched_for "mobile/package.json")"
+for path in "mobile/src/app/(member)/brand-new.tsx" mobile/src/screens/BrandNew.tsx mobile/src/theme/tokens.ios.ts; do
+  check "touched: $path with a prayer screen still runs every group" \
+    "$("$PIN/run-devices.sh" --groups all --dry-run 2>/dev/null)" \
+    "$(touched_for "$path" "mobile/src/screens/PrayerCard.tsx")"
+done
 check "touched: a patch still runs every group" \
   "$("$PIN/run-devices.sh" --groups all --dry-run 2>/dev/null)" \
   "$(touched_for "mobile/patches/some-package.patch")"

@@ -20,10 +20,11 @@
 #   roles runs only as a leader; its member and church admin runs wait for the
 #   nightly --all run. The tabs, setup and directory flows still run as a
 #   member.
-#   With --touched as well (npm run ios:check with no group named), a path under
-#   mobile/src/ that would run every group counts as "with" instead, and a
-#   change that names no group runs $wide_groups. The full run on main covers
-#   the screens this leaves out.
+#   With --touched as well (npm run ios:check with no group named), a shared
+#   path under mobile/src/ that would run every group counts as "with" instead,
+#   and a change that names no group runs $wide_groups. A screen, route or
+#   platform file the table does not name still runs every group. The nightly
+#   run of every group on main covers the screens this leaves out.
 # - With --groups "NAME ...", the tab flow and the named groups, by the same
 #   rules as a pull request; "all" names every group but reduce-transparency,
 #   which runs only when named, and "tabs" adds nothing. An unknown name is
@@ -358,7 +359,7 @@ is_added() {
 choose() {
   chosen=
   why=
-  local path group
+  local path group narrows
   if $all; then
     chosen=$every_group
     why="--all"
@@ -401,6 +402,14 @@ choose() {
   while IFS= read -r path || [ -n "$path" ]; do
     [ -n "$path" ] || continue
     groups_for "$path"
+    # A screen, a route or a platform file no row names still runs every group:
+    # nothing says which flow would show it.
+    narrows=false
+    case "$path" in
+      *.ios.ts | *.ios.tsx | *.native.ts | *.native.tsx) ;;
+      mobile/src/app/* | mobile/src/screens/*) [ "$found" = unlisted ] || narrows=$touched ;;
+      mobile/src/*) narrows=$touched ;;
+    esac
     if [ "$found" = unlisted ]; then
       found=all
       case "$path" in
@@ -414,9 +423,7 @@ choose() {
         *) found=none ;;
       esac
     fi
-    if $touched && [ "$found" = all ]; then
-      case "$path" in mobile/src/*) found=with ;; esac
-    fi
+    if $narrows && [ "$found" = all ]; then found=with; fi
     case "$found" in
       all)
         chosen=$pr_every_group

@@ -330,8 +330,11 @@ nightly run too:
 difference (`--touched`): a shared path under `src/` that would run every group
 adds whatever the rest of the change calls for, or roles, directory and events
 when it calls for none. `package.json`, `app.config.ts`, `patches/` and the
-rest outside `src/` still run every group. A run of every group on `main` each
-night (`npm run ios:check -- all`) covers the screens this leaves out.
+rest outside `src/` still run every group, and so does a screen, route or
+platform file the table doesn't name. The maintainer's Mac runs every group on
+`main` each night (`npm run ios:check -- all`), which covers the screens this
+leaves out. That run is a leader's, on one iPhone, in light mode; the other
+roles, sizes and dark mode stay with GitHub's nightly run.
 
 The `ios-screenshots` label on a pull request that changes only web files
 therefore runs the tabs flow only, plus licenses when one of the two license

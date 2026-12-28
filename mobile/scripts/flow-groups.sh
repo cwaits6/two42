@@ -2,7 +2,8 @@
 # Prints the flow groups that make the named flow runs, for npm run ios:check.
 # A name is a run's label, as devices.txt and CI's log give it before
 # ": flow failed", such as iphone-standard-event-cover-leader.
-# Fails on a label no group makes.
+# Knows only the runs a pull request makes: ios:check cannot repeat the nightly
+# job's other roles, shapes, text sizes and dark mode. Fails on any other label.
 # Usage: flow-groups.sh LABEL...
 set -euo pipefail
 
