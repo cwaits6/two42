@@ -4,6 +4,7 @@ import { Alert, type AlertButton } from "react-native";
 import type { ChatMessage, ChatPerson, ConversationView, OpenConversation } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
+import { pageMemory } from "@/shared/pageMemory";
 import { createStore } from "@/shared/store";
 import { showActionSheet } from "@/ui/actionSheet";
 
@@ -431,6 +432,16 @@ describe("a person's Directory page", () => {
     expect(result.current(named("cy", "Cy"))).toMatchObject({ firstName: "Cy", blocked: false });
     expect(result.current({ ...named("dee", "Dee"), has_login: false })).toBeUndefined();
     expect(result.current(named("me", "Henry"))).toBeUndefined();
+  });
+
+  it("empties the page memory once a block lands, and not when it is refused", async () => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    pageMemory.set("prayerBoard", "their posts", pageMemory.generation());
+    jest.mocked(backend.blockPerson).mockResolvedValueOnce({ ok: false, message: "Couldn't block that person. Try again." });
+    await act(async () => void (await setBlocked(viewer, { id: "ann", firstName: "Ann" }, true)));
+    expect(pageMemory.size()).toBe(1);
+    await act(async () => void (await setBlocked(viewer, { id: "ann", firstName: "Ann" }, true)));
+    expect(pageMemory.size()).toBe(0);
   });
 
   it("offers Block while Messages is off, and its confirm leaves out what Messages does", async () => {

@@ -388,6 +388,29 @@ describe("a conversation opened again", () => {
     expect(benSide.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "While it was closed", "Live again"]);
   });
 
+  it("says it is catching up until what came while the app was in the background is here, and where it starts", async () => {
+    const { annSide, benSide } = await talking();
+    benSide.markRead();
+    await settled();
+    benSide.close();
+    annSide.send("In the background", []);
+    await settled();
+    const resumed = benSide.resume();
+    expect(benSide.get()).toMatchObject({ catchingUp: true, firstUnreadId: null });
+    await resumed;
+    const view = benSide.get();
+    expect(view.messages.map((m) => m.text)).toEqual(["Hello Ben", "In the background"]);
+    expect(view).toMatchObject({ catchingUp: false, firstUnreadId: view.messages[1].id });
+  });
+
+  it("stops catching up when the server can't be asked", async () => {
+    const { ben, benSide } = await talking();
+    benSide.close();
+    ben.online.value = false;
+    await benSide.resume().catch(() => undefined);
+    expect(benSide.get().catchingUp).toBe(false);
+  });
+
   it("keeps what is shown with no connection, and is refused once the viewer isn't in it", async () => {
     const { c, benSide, ben, b, id } = await talking();
     benSide.close();

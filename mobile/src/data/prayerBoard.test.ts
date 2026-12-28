@@ -66,6 +66,15 @@ describe("readPrayerBoard", () => {
     await expect(readPrayerBoard(client(), "g1")).rejects.toBeInstanceOf(ReadError);
   });
 
+  it.each([
+    [403, true],
+    [404, true],
+    [500, false],
+  ])("says whether the server refused it: status %s", async (status, refused) => {
+    respond(status, JSON.stringify({ error: "No" }));
+    await expect(readPrayerBoard(client(), "g1")).rejects.toMatchObject({ refused });
+  });
+
   it("fails without a session, and sends nothing", async () => {
     respond(200, JSON.stringify(wall));
     await expect(readPrayerBoard(client(null), "g1")).rejects.toBeInstanceOf(ReadError);

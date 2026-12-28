@@ -1231,11 +1231,15 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       let canRemove = false;
       let roleRead = false;
       let roleReading = false;
-      const store = createStore(buildView(s, row, file, people, shown, canRemove));
+      // Counts resumes, so only the latest one's catch-up ends it; null while none runs.
+      let resumes = 0;
+      let catchingUp: number | null = null;
+      const viewNow = () => ({ ...buildView(s, row, file, people, shown, canRemove), catchingUp: catchingUp !== null });
+      const store = createStore(viewNow());
       const rebuild = () => {
         shown = Math.max(shown, reach());
         people = people.map((p) => names.get(p.id) ?? p);
-        store.set(buildView(s, row, file, people, shown, canRemove));
+        store.set(viewNow());
       };
       const readRole = () => {
         if (!isShared(row.kind) || roleReading) return;
@@ -1407,15 +1411,24 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           if (session !== s) throw ended("Messages session changed");
           listeners.add(onChange);
           shown = WINDOW;
+          const mine = (resumes += 1);
+          catchingUp = mine;
           rebuild();
           if (isShared(row.kind)) wait();
-          const still = (await list(s, "conversation")).find((r) => r.id === row.id);
-          if (!still) throw ended("Conversation not found");
-          row = still;
-          s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event);
-          roleRead = false;
-          readRole();
-          await s.engine.sync(row.id, row.kind).catch(() => undefined);
+          try {
+            const still = (await list(s, "conversation")).find((r) => r.id === row.id);
+            if (!still) throw ended("Conversation not found");
+            row = still;
+            s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event);
+            roleRead = false;
+            readRole();
+            await s.engine.sync(row.id, row.kind).catch(() => undefined);
+          } finally {
+            if (catchingUp === mine) {
+              catchingUp = null;
+              rebuild();
+            }
+          }
           onChange();
           void refreshNames(s, [...new Set([...people.map((p) => p.id), ...file.messages.map((m) => m.sender)])]);
         },

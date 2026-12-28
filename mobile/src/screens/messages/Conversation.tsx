@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View, type FlatListInstance } from "react-native";
 import { useReducedMotion, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -105,7 +105,14 @@ export function Conversation({
   const insets = useSafeAreaInsets();
   const list = useRef<FlatListInstance>(null);
   // Held from when the conversation opened, so the line stays while the person reads past it.
-  const [openedUnread] = useState(view.firstUnreadId);
+  const [openedUnread, setOpenedUnread] = useState(view.firstUnreadId);
+  // One opened again shows what this phone holds first; what was written since comes a moment later,
+  // and the line goes above the first of it as if the conversation had opened with it.
+  const [caughtUp, setCaughtUp] = useState(!view.catchingUp);
+  if (!caughtUp && !view.catchingUp) {
+    setCaughtUp(true);
+    if (!openedUnread) setOpenedUnread(view.firstUnreadId);
+  }
   const [now] = useState(() => new Date());
   const [heldId, setHeldId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -160,8 +167,22 @@ export function Conversation({
   // closing them changes this callback, so the effects below read what arrived meanwhile.
   const covered = !!openedId || !!photoUri || seenOpen;
   const readIfAtEnd = useCallback(() => {
-    if (atEnd.current && focused.current && !covered) conversation.markRead();
-  }, [conversation, covered]);
+    if (atEnd.current && focused.current && !covered && caughtUp) conversation.markRead();
+  }, [conversation, covered, caughtUp]);
+
+  const unreadIndex = openedUnread ? items.findIndex((item) => item.kind === "new") : -1;
+  const scrolledToUnread = useRef(false);
+  const showCaughtUp = useEffectEvent(() => {
+    // Someone reading further up stays where they are.
+    if (unreadIndex < 0 || !scrolledToUnread.current || !atEnd.current) return;
+    atEnd.current = unreadIndex < 3;
+    list.current?.scrollToIndex({ index: unreadIndex, viewPosition: 0.5, animated: false });
+  });
+  // Before the effects that mark the conversation read, which ask whether its end is on screen.
+  const openedCaughtUp = useRef(caughtUp);
+  useEffect(() => {
+    if (caughtUp && !openedCaughtUp.current) showCaughtUp();
+  }, [caughtUp]);
 
   useFocusEffect(
     useCallback(() => {
@@ -188,8 +209,6 @@ export function Conversation({
     [conversation],
   );
 
-  const unreadIndex = openedUnread ? items.findIndex((item) => item.kind === "new") : -1;
-  const scrolledToUnread = useRef(false);
   function showUnread(height: number) {
     listHeight.current = height;
     if (scrolledToUnread.current) return;
@@ -332,6 +351,7 @@ export function Conversation({
       <FlatList
         ref={list}
         inverted
+        testID="conversation-list"
         style={styles.list}
         contentContainerStyle={styles.content}
         data={items}

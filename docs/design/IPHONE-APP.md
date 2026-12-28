@@ -287,6 +287,7 @@ The token names `espresso`, `paper` and `white` describe their light value. The 
 - Loading, empty and error states use the words and layout in DESIGN.md's Page states.
 - An ordinary page loads with `useKeptLoad`: opened again, it shows what it held last time in its first frame, and each return reads it again with no spinner. Only a pull down shows one.
 - An edit form, or an Add or Send page, loads with `useLoad`, which shows the loading state until a fresh read lands. A form never uses the kept one: starting from an old value, it could save that value over another person's change. A form inside an ordinary page, such as **Change answer**, reads when it opens.
+- A page about one thing inside a longer list, such as one prayer request, passes its read through `untilRead`. A list kept from before can't say that something is missing, so the page stays on its loading state until it has read again.
 - `mobile/src/shared/pageLoads.test.ts` holds the list of forms, with the reason for each, and fails for a new `useLoad` that is not in it.
 
 ## Review before a PR is ready

@@ -134,6 +134,8 @@ export type ConversationView = {
   closed: boolean;
   /** First names of the people typing now. */
   typing: string[];
+  /** Opened again, and the server hasn't yet said what was written since: `firstUnreadId` may still come. */
+  catchingUp?: boolean;
 };
 
 /** A conversation that is open on screen. Every write shows at once and settles later. */

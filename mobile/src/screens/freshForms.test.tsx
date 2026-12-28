@@ -5,7 +5,7 @@ import { AppState } from "react-native";
 import PrayerForm from "@/app/(member)/g/[groupId]/group/prayer/new";
 import EditHousehold from "@/app/(member)/profile/household-edit";
 import { backend } from "@/services";
-import { formTitle } from "@/shared/hostMessages";
+import { formTitle, MESSAGE_LABEL } from "@/shared/hostMessages";
 
 import { EventFormScreen } from "./calendar/EventForm";
 import { ItemForm } from "./calendar/ItemForm";
@@ -150,22 +150,29 @@ describe.each(forms)("%s", (_name, form) => {
     const TYPED = "What is being typed";
     await fireEvent.changeText(screen.getByDisplayValue(OLD), TYPED);
     world.reads[form.read] = form.stored(NEW);
-    await act(async () => {
-      for (const [event, listener] of appState.mock.calls) if (event === "change") for (const state of ["background", "active"] as const) listener(state);
-    });
-    await act(async () => world.focus.forEach((effect) => effect()));
-    world.viewer = { ...world.viewer };
-    world.groups = world.groups.map((group) => ({ ...group }));
-    await screen.rerender(inGroup(Page));
-    await settle();
+    await leaveAndComeBack(Page);
     expect(fields()).toContain(TYPED);
     expect(fields()).not.toContain(NEW);
   });
 });
 
+/** What a person sees when they leave the app or the page and come back, with the member read again. */
+async function leaveAndComeBack(Page: ComponentType) {
+  await act(async () => {
+    for (const [event, listener] of appState.mock.calls) if (event === "change") for (const state of ["background", "active"] as const) listener(state);
+  });
+  await act(async () => world.focus.forEach((effect) => effect()));
+  world.viewer = { ...world.viewer };
+  world.groups = world.groups.map((group) => ({ ...group }));
+  await screen.rerender(inGroup(Page));
+  await settle();
+}
+
 type Adding = {
   page: () => ComponentType;
   read: string;
+  /** The label of a field the person types in, or null where they pick from the choices. */
+  field: string | null;
   /** What the read answers before and after another person's change, and what the page shows for each. */
   before: [answer: (real: () => Promise<never>) => Promise<unknown>, shows: string];
   after: [answer: (real: () => Promise<never>) => Promise<unknown>, shows: string];
@@ -186,6 +193,7 @@ const adding: [string, Adding][] = [
     {
       page: () => PrayerForm,
       read: "prayerTeam",
+      field: "Request",
       before: [async () => ({ id: "t1", name: "Care Team" }), "Care Team"],
       after: [async () => ({ id: "t1", name: "Prayer Team" }), "Prayer Team"],
     },
@@ -195,16 +203,18 @@ const adding: [string, Adding][] = [
     {
       page: () => EmailTeamForm,
       read: "servingTeam",
+      field: "Add a personal note",
       before: [part({ today: "2026-11-04", dates: ["2026-11-08"], signups: [] }), "• Sun, Nov 8"],
       after: [part({ today: "2026-11-04", dates: ["2026-11-15"], signups: [] }), "• Sun, Nov 15"],
     },
   ],
-  ["New message", { page: () => NewMessage, read: "messageablePeople", before: [personNamed("Ann Lee"), "Ann Lee"], after: [personNamed("Bo Reyes"), "Bo Reyes"] }],
+  ["New message", { page: () => NewMessage, read: "messageablePeople", field: null, before: [personNamed("Ann Lee"), "Ann Lee"], after: [personNamed("Bo Reyes"), "Bo Reyes"] }],
   [
     "Add event",
     {
       page: () => () => <EventFormScreen groupId={world.groups[0].groupId} />,
       read: "eventFormSettings",
+      field: "Title",
       before: [async () => ({ sharing: null, reminders: { enabled: false, days: 1 } }), "Event reminders are off for this group."],
       after: [part({}), "Send a reminder"],
     },
@@ -214,13 +224,29 @@ const adding: [string, Adding][] = [
     {
       page: () => () => <SendMessageForm groupId={world.groups[0].groupId} eventId={eventId} occurrence={null} />,
       read: "event",
+      field: MESSAGE_LABEL,
       before: [hostedEvent("Potluck"), formTitle("Potluck")],
       after: [hostedEvent("Picnic"), formTitle("Picnic")],
     },
   ],
 ];
 
-describe.each(adding)("%s", (_name, { page, read, before, after }) => {
+describe.each(adding)("%s", (_name, { page, read, field, before, after }) => {
+  it("keeps what was typed or picked when the app or the page comes back, and when the member is read again", async () => {
+    const Page = page();
+    world.params = { teamId };
+    world.reads[read] = before[0];
+    await show(Page);
+    await settle();
+    const picked = () => screen.getByLabelText(before[1]).props.accessibilityState.selected;
+    if (field) await fireEvent.changeText(screen.getByLabelText(field), "What is being typed");
+    else await fireEvent.press(screen.getByLabelText(before[1]));
+    world.reads[read] = after[0];
+    await leaveAndComeBack(Page);
+    if (field) expect(fields()).toContain("What is being typed");
+    else expect(picked()).toBe(true);
+  });
+
   it("shows the choices as they are now at each opening, and an error with no old choice when it can't", async () => {
     const Page = page();
     world.params = { teamId };

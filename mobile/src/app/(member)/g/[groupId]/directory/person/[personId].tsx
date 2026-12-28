@@ -10,6 +10,7 @@ import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { PersonDetail } from "@/screens/PersonDetail";
 import { PROFILE_WHERE, useOpenReport } from "@/screens/reportTarget";
 import { displayName } from "@/shared/names";
+import { untilRead } from "@/shared/untilRead";
 import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useGroupDates } from "@/screens/useGroupDates";
 import { useToolbarIcon } from "@/ui/Icon";
@@ -33,7 +34,8 @@ export default function PersonScreen() {
   const blockPerson = useBlockPerson();
   const openReport = useOpenReport();
   const toolbarIcon = useToolbarIcon();
-  const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
+  const { controls, reload, refresh, refreshing, ...read } = useDirectory("/g/[groupId]/directory/person/[id]");
+  const state = untilRead(read, ({ people }) => !people.some((p) => p.id === personId));
   const directory = state.status === "ready" ? state.data : null;
   const person = directory?.people.find((p) => p.id === personId);
   // `scope` is the one group the directory showed when this person was opened; without it no dates show.

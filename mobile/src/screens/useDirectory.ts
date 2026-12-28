@@ -79,6 +79,9 @@ export function useDirectory(route: string) {
     : null;
 
   return {
+    /** As useKeptLoad's, for a page about one entry: only a read of this opening can say it is missing. */
+    confirmed: base.confirmed,
+    stale: base.stale,
     state: data ? ({ status: "ready", data } as const) : (base.state as Exclude<typeof base.state, { status: "ready" }>),
     controls,
     refreshing: base.refreshing,

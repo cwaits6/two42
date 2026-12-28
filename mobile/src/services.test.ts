@@ -2,6 +2,7 @@ import { AppState, type AppStateStatus } from "react-native";
 
 import type { AuthEvent } from "@/auth/session";
 import { backend, session, signInId } from "@/services";
+import { pageMemory } from "@/shared/pageMemory";
 
 type Listener = (event: AuthEvent, session: { user: { id: string } } | null) => void;
 const mockAuth = { listener: null as Listener | null };
@@ -119,4 +120,11 @@ describe("a person's messages, as the app wires them", () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(signInId.get()).toBe("s2");
   });
+});
+
+it("empties the page memory when the app's own session signs out, so the next person finds nothing", () => {
+  pageMemory.set("signInEmail []", "maya@example.test", pageMemory.generation());
+  expect(pageMemory.size()).toBe(1);
+  mockAuth.listener!("SIGNED_OUT", null);
+  expect(pageMemory.size()).toBe(0);
 });

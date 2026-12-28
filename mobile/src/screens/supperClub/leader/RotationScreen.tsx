@@ -10,6 +10,7 @@ import { backend } from "@/services";
 import { rotationDeleteText, type RotationDeleteRows } from "@/shared/rotationDelete";
 import { useStore } from "@/shared/store";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
+import { untilRead } from "@/shared/untilRead";
 import { useKeptLoad } from "@/shared/useKeptLoad";
 import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, space } from "@/theme/tokens";
@@ -52,12 +53,13 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesSupperClub(group);
-  const { state, reload, refresh, refreshing, reread } = useKeptLoad(
+  const { reload, refresh, refreshing, reread, ...load } = useKeptLoad(
     "supperRotation",
     () => backend.supperRotation(viewer, group, rotationId),
     [group.groupId, rotationId],
     ROUTE,
   );
+  const state = untilRead(load, (found) => !found.rotation || !found.data);
   const session = useStore(supperSession);
   useWhenChanged(session.writes, reread);
   const [busy, setBusy] = useState(false);

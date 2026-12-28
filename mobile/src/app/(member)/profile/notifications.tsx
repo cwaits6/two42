@@ -79,10 +79,8 @@ export default function Notifications() {
     setSaving(true);
     const result = await pushDevices.saveSettings(token, { messages });
     setSaving(false);
-    if (!result.ok) {
-      show(!messages);
-      Alert.alert("Not saved", result.message);
-    }
+    show(result.ok ? messages : !messages);
+    if (!result.ok) Alert.alert("Not saved", result.message);
   }
 
   // The switches are disabled while a save is pending, so saves can't overlap and a late answer can't undo a newer choice.

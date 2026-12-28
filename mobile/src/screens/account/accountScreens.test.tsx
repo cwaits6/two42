@@ -550,6 +550,26 @@ describe("Notifications", () => {
     expect(mocked.saveNoticeChoice).not.toHaveBeenCalled();
     expect(value("Messages")).toBe(false);
   });
+
+  it("keeps the saved Messages switch when a read from before the save lands during it", async () => {
+    jest.mocked(permission).mockResolvedValue("granted" as never);
+    jest.mocked(syncRegistration).mockResolvedValue("ok");
+    jest.mocked(registeredToken).mockResolvedValue("t");
+    phone.settings.mockResolvedValue({ messages: true });
+    await (await render(<Notifications />)).unmount();
+    let land: (settings: { messages: boolean }) => void = () => {};
+    phone.settings.mockImplementation(() => new Promise((resolve) => (land = resolve)));
+    let saved: (result: { ok: true }) => void = () => {};
+    phone.saveSettings.mockReturnValue(new Promise((resolve) => (saved = resolve)));
+    await render(<Notifications />);
+    await act(async () => {
+      void fireEvent(screen.getByLabelText("Messages"), "valueChange", false);
+    });
+    await act(async () => land({ messages: true }));
+    expect(value("Messages")).toBe(true);
+    await act(async () => saved({ ok: true }));
+    expect(value("Messages")).toBe(false);
+  });
 });
 
 it("opens the web Settings page from nowhere in the app", () => {
