@@ -248,10 +248,12 @@ begin
       where c.org_id = _org_id and c.bucket = 'team-files' and c.object_key = _key) then
     raise exception 'no such team or file' using errcode = 'TP001';
   end if;
-  -- A repeated request for a file that is listed already.
-  if exists (
-    select 1 from public.team_page_items i
-    where i.id = _item_id and i.org_id = _org_id and i.team_id = _team_id and i.kind = 'pdf') then
+  -- Sent again for a file that is listed already: its editor got no answer the
+  -- first time and may have changed the title since.
+  update public.team_page_items i
+     set title = pg_catalog.btrim(_title)
+   where i.id = _item_id and i.org_id = _org_id and i.team_id = _team_id and i.kind = 'pdf';
+  if found then
     return;
   end if;
   select count(*), coalesce(max(i.position), 0) into _count, _last
@@ -544,7 +546,7 @@ comment on function public.team_items_reorder(uuid, uuid[]) is
 comment on function public.team_item_delete(uuid) is
   'Deletes a link or a PDF; its file is queued by the trigger. One that is gone, or of another church, is no error and changes nothing. TP001 when the caller cannot change its team''s page. Tenant anchor: team_page_lock(); the item must be in that org.';
 comment on function public.team_pdf_add(uuid, uuid, uuid, text) is
-  'Lists a stored PDF at the end of the team''s list, after the web app''s server has read the file and checked its content. TP001 when there is no such team or file, or the file waits to be removed; TP002 when the team has 10 items. A repeat is no error. Tenant anchor: _org_id, matched on every row and in the file''s key. service_role only; the caller checks can_edit_team_page() first.';
+  'Lists a stored PDF at the end of the team''s list, after the web app''s server has read the file and checked its content. TP001 when there is no such team or file, or the file waits to be removed; TP002 when the team has 10 items. A repeat lists nothing twice and sets the title it was sent with. Tenant anchor: _org_id, matched on every row and in the file''s key. service_role only; the caller checks can_edit_team_page() first.';
 comment on function public.can_read_team_file(text) is
   'The read policy''s rule for the team-files bucket: an item lists a PDF under exactly this key, and the caller can read its team''s page. Org resolved from auth.uid().';
 comment on function public.can_add_team_file(text) is

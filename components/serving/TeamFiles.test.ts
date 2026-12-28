@@ -186,6 +186,18 @@ describe("TeamFiles for an editor", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it("says the team is full when Storage refuses the file because another editor took the last place", async () => {
+    uploadTeamPdf.mockResolvedValueOnce(false);
+    fetched.mockResolvedValueOnce(new Response(JSON.stringify({ error: "Full" }), { status: 409 }));
+    await mount();
+    await press(container, "Add PDF");
+    await fill("team-item-title", "Handout 2");
+    await choose(pdfFile());
+    await submit("Add PDF");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("A team can have up to 10 files and links. Delete one to add another.");
+    expect((document.getElementById("team-item-title") as HTMLInputElement).value).toBe("Handout 2");
+  });
+
   it.each([
     ["no file", null, "Choose a PDF."],
     ["a text file named .pdf", pdfFile("Hello"), "Choose a PDF."],

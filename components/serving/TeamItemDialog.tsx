@@ -36,9 +36,8 @@ export function TeamItemDialog({ teamId, form, onClose, onSaved, finalFocus }: T
   async function send(): Promise<string | null> {
     if (form.kind === "pdf") {
       if (!file) return COPY.notPdf;
-      const again = sent.current?.file === file;
-      if (!again) sent.current = { file, id: crypto.randomUUID() };
-      return addTeamPdf(teamId, { id: sent.current!.id, title: title.trim(), file, again });
+      if (sent.current?.file !== file) sent.current = { file, id: crypto.randomUUID() };
+      return addTeamPdf(teamId, { id: sent.current.id, title: title.trim(), file });
     }
     const supabase = createClient();
     if (form.kind === "title") {

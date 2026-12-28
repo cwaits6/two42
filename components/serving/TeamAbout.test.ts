@@ -106,6 +106,17 @@ describe("TeamAbout", () => {
     expect(container.querySelector("p")!.textContent).toBe("Old");
   });
 
+  it("asks before a link takes someone away from words they typed", async () => {
+    await mount({ text: "Old" });
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/elsewhere";
+    await click("Edit About");
+    await type("Half a sent");
+    await act(async () => link.click());
+    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')!.textContent).toContain("Leave without saving?");
+    expect(container.querySelector("textarea")!.value).toBe("Half a sent");
+  });
+
   it("says it couldn't load, with an editor's button dimmed", async () => {
     await mount({ failed: true });
     expect(container.querySelector('[role="status"]')!.textContent).toBe("Couldn't load About. Try again.");

@@ -52,18 +52,15 @@ async function teamReading(client: SupabaseClient, viewer: Viewer, teamId: strin
   };
 }
 
-async function addPdf(client: SupabaseClient, teamId: string, { id, title, pdf, again }: NewTeamPdf): Promise<WriteResult> {
+async function addPdf(client: SupabaseClient, teamId: string, { id, title, pdf }: NewTeamPdf): Promise<WriteResult> {
   const ids = { team: teamId, item: id };
   const key = await pdfKey(client, teamId, id);
   if (!key) return refused(COPY.pdfNotAdded);
   const { error } = await client.storage
     .from(TEAM_FILES_BUCKET)
     .upload(key, pdf, { contentType: "application/pdf", upsert: false, cacheControl: "0" });
-  if (error) {
-    logError("Team PDF upload failed", error, { route: ROUTE, step: "team_files", ids });
-    // The server says what became of a file sent before, which can't be stored twice.
-    if (!again) return refused(COPY.pdfNotAdded);
-  }
+  // Storage gives no reason: the file may be stored or listed already, or the team may be full. The server says which.
+  if (error) logError("Team PDF upload failed", error, { route: ROUTE, step: "team_files", ids });
   try {
     const answer = await callWeb(client, `/api/teams/${teamId}/files`, { method: "POST", body: JSON.stringify({ id, title }) }, LIST_TIMEOUT_MS);
     const status = answer === "signedOut" ? 401 : answer.status;

@@ -52,7 +52,7 @@ export function TeamReading({
 }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh } = useLoad(() => backend.teamReading(viewer, teamId), [group.groupId, teamId], ROUTE);
+  const { state, reload, refresh, updateData } = useLoad(() => backend.teamReading(viewer, teamId), [group.groupId, teamId], ROUTE);
   const pulled = useRef(reread);
   useEffect(() => {
     if (pulled.current === reread) return;
@@ -84,9 +84,11 @@ export function TeamReading({
     await openLink(item.title, await backend.teamPdfAddress(teamId, item.id).catch(() => null));
   }
 
-  async function change(write: Promise<WriteResult>, failed: string) {
+  /** `apply` shows the change at once, so the next one never starts from the list as it was. */
+  async function change(write: Promise<WriteResult>, failed: string, apply: (items: TeamPageItem[]) => TeamPageItem[]) {
     setBusy(true);
     const result = await write.catch((): WriteResult => ({ ok: false, message: failed }));
+    if (result.ok) updateData((shown) => (shown.items ? { ...shown, items: apply(shown.items) } : shown));
     setBusy(false);
     if (!result.ok) {
       say(result.message);
@@ -101,7 +103,12 @@ export function TeamReading({
   function remove(item: TeamPageItem) {
     Alert.alert(deleteQuestion(item.title), undefined, [
       { text: COPY.cancel, style: "cancel" },
-      { text: COPY.delete, style: "destructive", onPress: () => void change(backend.teamDeleteItem(item), notDeleted(item.title)) },
+      {
+        text: COPY.delete,
+        style: "destructive",
+        onPress: () =>
+          void change(backend.teamDeleteItem(item), notDeleted(item.title), (shown) => shown.filter((i) => i.id !== item.id)),
+      },
     ]);
   }
 
@@ -109,7 +116,11 @@ export function TeamReading({
     if (busy) return;
     const move = (by: -1 | 1) => {
       const order = movedOrder(list.map((i) => i.id), item.id, by);
-      void change(backend.teamReorderItems(teamId, order), COPY.orderNotSaved);
+      // An item another editor just added is in no order sent from here: it stays last, as on the server.
+      const place = ({ id }: TeamPageItem) => (order.includes(id) ? order.indexOf(id) : order.length);
+      void change(backend.teamReorderItems(teamId, order), COPY.orderNotSaved, (shown) =>
+        [...shown].sort((a, b) => place(a) - place(b)),
+      );
     };
     const actions = [
       { label: COPY.editTitle, run: () => itemForm({ kind: "title", itemId: item.id, title: item.title }) },

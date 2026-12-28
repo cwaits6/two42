@@ -68,7 +68,9 @@ export function createDemoTeamPages(seededTeam: string): DemoTeamPages {
         return add(teamId, { id: `7b000000-0000-0000-0000-${String(++next).padStart(12, "0")}`, kind: "link", title, url }, COPY.linkNotAdded);
       },
       async teamAddPdf(teamId, { id, title }) {
-        return find(id) ? { ok: true } : add(teamId, { id, kind: "pdf", title, url: null }, COPY.pdfNotAdded);
+        const listed = find(id);
+        if (listed) listed.title = title;
+        return listed ? { ok: true } : add(teamId, { id, kind: "pdf", title, url: null }, COPY.pdfNotAdded);
       },
       async teamRenameItem(itemId, title) {
         const item = find(itemId);

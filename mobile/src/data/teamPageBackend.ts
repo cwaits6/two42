@@ -11,13 +11,8 @@ export type TeamReading = {
   items: TeamPageItem[] | null;
 };
 
-export type NewTeamPdf = {
-  id: string;
-  title: string;
-  pdf: ArrayBuffer;
-  /** The same file was sent before under this id, so it may be stored, or even listed, already. */
-  again: boolean;
-};
+/** A PDF sent again keeps its `id`, for it may be stored, or even listed, already. */
+export type NewTeamPdf = { id: string; title: string; pdf: ArrayBuffer };
 
 /** A team's About, links and PDFs. The server decides who may read and change them. */
 export type TeamPageBackend = {

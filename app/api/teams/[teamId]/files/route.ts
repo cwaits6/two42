@@ -3,7 +3,7 @@ import { isUuid } from "@/lib/groups/active";
 import { logError } from "@/lib/log";
 import { resolveRequestOrgId } from "@/lib/org";
 import { isPdf } from "@/lib/serving/pdfContent";
-import { PDF_MAX_BYTES, TEAM_FILES_BUCKET, titleProblem } from "@/lib/serving/teamPage";
+import { ITEMS_MAX, PDF_MAX_BYTES, TEAM_FILES_BUCKET, titleProblem } from "@/lib/serving/teamPage";
 import { removeTeamFile } from "@/lib/storage/delete";
 import { orgObjectPath, relObjectPath } from "@/lib/storage/paths";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
@@ -52,6 +52,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ tea
   // org-anchor: storage.objects has no org_id; the key is built from the org and team checked above
   const { data: file, error: fileError } = await service.storage.from(TEAM_FILES_BUCKET).download(key);
   if (fileError || !file) {
+    // Storage takes no file for a full team, and tells the client only that it refused.
+    const { count, error: countError } = await supabase
+      .from("team_page_items")
+      .select("id", { count: "exact", head: true })
+      .eq("org_id", orgId)
+      .eq("team_id", teamId)
+      .neq("id", itemId);
+    if (countError) logError("team item count failed", countError, context);
+    if ((count ?? 0) >= ITEMS_MAX) return refused(409, "Full");
     logError("team file read failed", fileError ?? undefined, context);
     return refused(500, "Unavailable");
   }

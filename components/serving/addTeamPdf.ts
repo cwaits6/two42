@@ -13,18 +13,17 @@ export async function pdfProblem(file: File): Promise<string | null> {
 }
 
 /**
- * Uploads a PDF, then has the server check and list it. On a try again the
- * file may be stored, or even listed, already, so a refused upload does not
- * stop it: the server says what became of that id.
+ * Uploads a PDF, then has the server check and list it. A refused upload does
+ * not stop it, because Storage gives no reason: the file may be stored or
+ * listed already, or the team may be full. The server says which.
  *
  * @returns the sentence to show, or null when it is on the page
  */
 export async function addTeamPdf(
   teamId: string,
-  item: { id: string; title: string; file: File; again: boolean },
+  item: { id: string; title: string; file: File },
 ): Promise<string | null> {
-  const stored = await uploadTeamPdf(teamId, item.id, item.file);
-  if (!stored && !item.again) return TEAM_PAGE_COPY.pdfNotAdded;
+  await uploadTeamPdf(teamId, item.id, item.file);
   try {
     const response = await fetch(`/api/teams/${teamId}/files`, {
       method: "POST",

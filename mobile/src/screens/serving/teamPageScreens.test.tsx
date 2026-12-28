@@ -16,6 +16,7 @@ import { TeamReading } from "./TeamReading";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+const mockScreen = jest.fn();
 let mockParams: Record<string, string> = {};
 jest.mock("expo-router", () => {
   const Toolbar = Object.assign(({ children }: { children?: unknown }) => children ?? null, {
@@ -29,7 +30,7 @@ jest.mock("expo-router", () => {
     },
   });
   return {
-    Stack: { Screen: () => null, Toolbar },
+    Stack: { Screen: ({ options }: { options: unknown }) => (mockScreen(options), null), Toolbar },
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useLocalSearchParams: () => mockParams,
   };
@@ -168,6 +169,18 @@ describe("a team's About, links and PDFs", () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
+  it("starts a second move from the order the first one saved, before the list is read again", async () => {
+    const third: TeamPageItem = { ...LINK, id: "i3", title: "Songs" };
+    await section(true, { ...filled, items: [LINK, PDF, third] });
+    b.teamReading.mockReturnValue(new Promise(() => undefined));
+    await choose(1, FIRST, "Move down");
+    await choose(2, ["Edit title", "Move up", "Move down", "Delete", "Cancel"], "Move down");
+    expect(b.teamReorderItems.mock.calls.map(([, ids]) => ids)).toEqual([
+      ["i2", "i1", "i3"],
+      ["i2", "i3", "i1"],
+    ]);
+  });
+
   it("asks before it deletes, and says when it couldn't", async () => {
     await section(true);
     await choose(1, FIRST, "Delete");
@@ -225,6 +238,29 @@ describe("Edit About", () => {
     expect(await screen.findByText("Couldn’t load About. Try again.")).toBeTruthy();
     await press("Save");
     expect(b.teamSaveAbout).not.toHaveBeenCalled();
+  });
+});
+
+describe("leaving a form", () => {
+  it.each([
+    ["About", { teamId: "t1" }, <TeamAboutForm key="about" />, "team-about-text"],
+    ["a title", { teamId: "t1", kind: "title", itemId: "i1", title: "Slides" }, <TeamItemForm key="item" />, "team-item-title"],
+  ])("closes at once with nothing typed, and asks before it drops %s", async (_what, params, form, field) => {
+    mockParams = params;
+    await within(form);
+    await screen.findByTestId(field);
+    expect(mockScreen).toHaveBeenLastCalledWith(expect.objectContaining({ gestureEnabled: true }));
+    await press("Cancel");
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(alert).not.toHaveBeenCalled();
+    await type(field, "Half a sent");
+    expect(mockScreen).toHaveBeenLastCalledWith(expect.objectContaining({ gestureEnabled: false }));
+    await press("Cancel");
+    const [title, , buttons] = alert.mock.calls[0];
+    expect(title).toBe("Leave without saving?");
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    await act(async () => buttons[1].onPress());
+    expect(mockBack).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -297,8 +333,8 @@ describe("the link, PDF and title forms", () => {
     expect(screen.getByText("Couldn’t add the PDF. Try again.")).toBeTruthy();
     await press("Add PDF");
     expect(b.teamAddPdf.mock.calls).toEqual([
-      ["t1", { id: "new-id", title: "Guide", pdf, again: false }],
-      ["t1", { id: "new-id", title: "Guide", pdf, again: true }],
+      ["t1", { id: "new-id", title: "Guide", pdf }],
+      ["t1", { id: "new-id", title: "Guide", pdf }],
     ]);
     expect(mockBack).toHaveBeenCalledTimes(1);
   });

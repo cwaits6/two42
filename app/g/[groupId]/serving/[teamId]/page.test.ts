@@ -532,6 +532,7 @@ describe("ServingSchedulePage and what the team's page holds to read", () => {
       expect(calls).toContainEqual(["eq", "org_id", "org"]);
       expect(calls).toContainEqual(["eq", "team_id", "team"]);
     }
+    expect(orderOf(fake.readsOf("team_page_items")[0])).toEqual(["position", "created_at", "id"]);
   });
 
   it("leaves an empty section out for a member, and gives the other the full width", async () => {

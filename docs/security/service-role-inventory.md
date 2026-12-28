@@ -2704,7 +2704,8 @@ the first; every write asks the second.
 **`team_pdf_add(_org_id, _team_id, _item_id, _title)`** — EXECUTE:
 `service_role` only, `SECURITY INVOKER`. Org anchor: `_org_id`, matched on every
 row. Lists a PDF that is stored under the team's own key and is not queued for
-removal, under the same lock and limit. Its one caller,
+removal, under the same lock and limit. Sent again for a PDF it already lists, it
+changes only that item's title. Its one caller,
 `POST /api/teams/[teamId]/files`, first reads the stored bytes and refuses a
 file that is not a PDF, so no client can list an unchecked file.
 

@@ -15,7 +15,7 @@ const ITEM = "cccccccc-0000-4000-8000-000000000001";
 const KEY = `${ORG}/teams/${TEAM}/${ITEM}.pdf`;
 const viewer = { userId: "u1", orgId: ORG } as Viewer;
 const link = { id: "i1", kind: "link" as const, title: "Slides", url: "https://slides.test" };
-const pdf = { id: ITEM, title: "Guide", pdf: new ArrayBuffer(4), again: false };
+const pdf = { id: ITEM, title: "Guide", pdf: new ArrayBuffer(4) };
 const FULL = "A team can have up to 10 files and links. Delete one to add another.";
 
 function setup({ tables = {}, rpc = {}, uploadError = null }: { tables?: Record<string, Answer>; rpc?: Record<string, Answer>; uploadError?: unknown } = {}) {
@@ -105,11 +105,14 @@ describe("adding a PDF", () => {
     expect(JSON.parse(String(web.mock.calls[0][1]?.body))).toEqual({ id: ITEM, title: "Guide" });
   });
 
-  it("stops at a refused upload, unless the file was sent before", async () => {
-    const { page } = setup({ uploadError: { message: "exists" } });
-    expect(await page.teamAddPdf(TEAM, pdf)).toEqual({ ok: false, message: "Couldn't add the PDF. Try again." });
-    expect(web).not.toHaveBeenCalled();
-    expect(await page.teamAddPdf(TEAM, { ...pdf, again: true })).toEqual({ ok: true });
+  it.each([
+    ["the team is full", 409, { ok: false, message: FULL }],
+    ["nothing was stored", 500, { ok: false, message: "Couldn't add the PDF. Try again." }],
+    ["the file was stored before", 200, { ok: true }],
+  ])("has the web app say why an upload was refused: %s", async (_why, status, result) => {
+    web = respond(status, { ok: status === 200 });
+    expect(await setup({ uploadError: { message: "refused" } }).page.teamAddPdf(TEAM, pdf)).toEqual(result);
+    expect(web).toHaveBeenCalledTimes(1);
   });
 
   it.each([

@@ -20,7 +20,7 @@ const FAILED = { link: COPY.linkNotAdded, pdf: COPY.pdfNotAdded, title: COPY.tit
 const PICK_PROBLEMS = { picked: null, tooLarge: COPY.pdfTooLarge, notPdf: COPY.notPdf, failed: COPY.pdfNotAdded } as const;
 
 /** `id` is the one the file is sent under, so trying again never lists it twice. */
-type Chosen = { id: string; name: string; pdf: ArrayBuffer; sent: boolean };
+type Chosen = { id: string; name: string; pdf: ArrayBuffer };
 
 /** Adds a link or a PDF, or changes an item's title. An item's address or file never changes. */
 export function TeamItemForm() {
@@ -39,7 +39,7 @@ export function TeamItemForm() {
     const picked = await pickPdf();
     choosing.current = false;
     if (picked.kind === "cancelled") return;
-    setChosen(picked.kind === "picked" ? { id: randomUUID(), name: picked.name, pdf: picked.pdf, sent: false } : null);
+    setChosen(picked.kind === "picked" ? { id: randomUUID(), name: picked.name, pdf: picked.pdf } : null);
     setProblems((p) => ({ ...p, target: PICK_PROBLEMS[picked.kind] }));
   }
 
@@ -52,9 +52,8 @@ export function TeamItemForm() {
     if (found.title || found.target) return null;
     if (kind === "link") return backend.teamAddLink(teamId, { title: title.trim(), url: url.trim() });
     if (kind === "title") return backend.teamRenameItem(params.itemId ?? "", title.trim());
-    const { id, pdf, sent } = chosen!;
-    setChosen({ ...chosen!, sent: true });
-    return backend.teamAddPdf(teamId, { id, title: title.trim(), pdf, again: sent });
+    const { id, pdf } = chosen!;
+    return backend.teamAddPdf(teamId, { id, title: title.trim(), pdf });
   }
 
   return (

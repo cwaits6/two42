@@ -161,6 +161,32 @@ select ok(not has_function_privilege('anon', f, 'execute') and not has_function_
 from unnest(array['public.team_page_lock(uuid)', 'public.team_file_queue_cleanup()', 'public.team_has_reading(uuid, uuid)',
   'public.team_pdf_add(uuid, uuid, uuid, text)']) f;
 
+-- ── Two editors at once ─────────────────────────────────────────────────────
+-- Two sessions can't meet inside one transaction, so this proves that adding an
+-- item holds its team's row until the transaction ends. The lock lasts as long
+-- as the transaction, so each function gets a team nothing has changed yet.
+-- Other locks on the row make nobody wait, so the mode is what counts.
+create extension if not exists pgrowlocks with schema extensions;
+create function pg_temp.holds(_team text) returns boolean language sql as $$
+  select exists (
+    select 1
+    from public.teams t
+    join extensions.pgrowlocks('public.teams') l on l.locked_row = t.ctid
+    where t.id = pg_temp.id(_team) and 'For No Key Update' = any(l.modes));
+$$;
+savepoint locks;
+insert into ids select n, gen_random_uuid() from unnest(array['team_link', 'team_pdf', 'held_pdf']) n;
+insert into public.teams (id, org_id, group_id, name)
+  select pg_temp.id(n), pg_temp.id('org_a'), pg_temp.id('grp_h'), n from unnest(array['team_link', 'team_pdf']) n;
+select ok(not pg_temp.holds('team_link'), 'a team nobody changes is not held');
+select is(pg_temp.link('oth', 'Held', 'https://a.test', 'team_link'), 'ok', 'adding a link');
+select ok(pg_temp.holds('team_link'), 'holds the team, so a second add at the same time waits and then counts the first');
+select is(pg_temp.upload('oth', pg_temp.key(pg_temp.id('held_pdf'), 'team_pdf')), 'ok', 'a file is stored');
+select ok(not pg_temp.holds('team_pdf'), 'which does not hold its team');
+select is(pg_temp.list_pdf(pg_temp.id('held_pdf'), 'Held', 'team_pdf'), 'ok', 'listing the PDF');
+select ok(pg_temp.holds('team_pdf'), 'does');
+rollback to locks;
+
 -- ── With nothing to read ────────────────────────────────────────────────────
 select is(pg_temp.opens(who), 'true', who || ' can open an empty page of a team with sign-ups off')
 from unnest(array['ava', 'mem', 'lea', 'mgr']) who;
@@ -241,6 +267,12 @@ select is(pg_temp.rename('ava', pg_temp.id('l_lea'), repeat('a', 81)), '23514', 
 select is(pg_temp.rename('ava', pg_temp.id('l_lea'), ' '), '23514', 'nor does an empty one');
 select is(pg_temp.rename('ava', gen_random_uuid(), 'x'), 'TP001', 'an item that is gone says so');
 select is(pg_temp.rename('ava', pg_temp.id('l_lea'), 'L-lea'), 'ok', 'named back');
+-- An item deleted while the rename waited for the team is one its update no
+-- longer finds. A trigger that skips the row gives the same here.
+create function pg_temp.skip_row() returns trigger language plpgsql as $$ begin return null; end $$;
+create trigger gone_meanwhile before update on public.team_page_items for each row execute function pg_temp.skip_row();
+select is(pg_temp.rename('ava', pg_temp.id('l_lea'), 'x'), 'TP001', 'so does one deleted while the rename waited');
+drop trigger gone_meanwhile on public.team_page_items;
 
 -- ── Order ───────────────────────────────────────────────────────────────────
 create function pg_temp.reorder(_who text, _ids uuid[]) returns text language sql as $$
@@ -275,9 +307,9 @@ select is(pg_temp.files(who), '0', who || ' cannot open a file nobody has checke
 select is(pg_temp.list_pdf(pg_temp.id('pdf4'), 'No file'), 'TP001', 'a PDF with no stored file is not listed');
 select is(pg_temp.list_pdf(pg_temp.id('pdf1'), 'Slides', 'team', 'org_b'), 'TP001', 'nor one of a team in another church');
 select is(pg_temp.list_pdf(pg_temp.id('pdf1'), t), '23514', 'nor one with a title that is empty or too long') from unnest(array[' ', repeat('a', 81)]) t;
-select is(pg_temp.list_pdf(pg_temp.id('pdf1'), 'Slides'), 'ok', 'a checked file is listed');
+select is(pg_temp.list_pdf(pg_temp.id('pdf1'), 'Slids'), 'ok', 'a checked file is listed');
 select is(pg_temp.list_pdf(pg_temp.id('pdf1'), 'Slides'), 'ok', 'a repeat is no error');
-select is(pg_temp.titles(), 'L-lea,L-mgr,L-ava,Slides', 'once, at the end');
+select is(pg_temp.titles(), 'L-lea,L-mgr,L-ava,Slides', 'once, at the end, with the title sent last');
 
 -- ── Who opens the file ──────────────────────────────────────────────────────
 select is(pg_temp.files(who), '1', who || ' opens the listed PDF') from unnest(array['ava', 'mem', 'lea', 'mgr', 'adm', 'out']) who;

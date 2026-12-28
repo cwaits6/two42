@@ -12,6 +12,8 @@ let org: Answer;
 let canEdit: Answer;
 let stored: { data: Blob | null; error: { message: string } | null };
 let listed: Answer;
+let items: { count: number | null; error: { code: string } | null };
+const counted: unknown[][] = [];
 const requestRpc = vi.fn(async (fn: string, args?: unknown) => {
   void args;
   return fn === "app_request_org_id" ? org : canEdit;
@@ -25,10 +27,19 @@ const download = vi.fn(async (key: string) => {
   void key;
   return stored;
 });
+const from = (table: string) => {
+  const query = {
+    select: (...args: unknown[]) => (counted.push([table, ...args]), query),
+    eq: (...args: unknown[]) => (counted.push(args), query),
+    neq: (...args: unknown[]) => (counted.push(["not", ...args]), query),
+    then: (done: (result: typeof items) => unknown) => Promise.resolve(items).then(done),
+  };
+  return query;
+};
 const removeTeamFile = vi.hoisted(() => vi.fn(async () => [] as string[]));
 vi.mock("@/lib/storage/delete", () => ({ removeTeamFile }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) }, rpc: requestRpc }),
+  createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) }, rpc: requestRpc, from }),
   createServiceClient: async () => ({ storage: { from: () => ({ download }) }, rpc: serviceRpc }),
 }));
 const logged = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -42,6 +53,8 @@ beforeEach(() => {
   canEdit = { data: true, error: null };
   stored = { data: new Blob([PDF]), error: null };
   listed = { error: null };
+  items = { count: 9, error: null };
+  counted.length = 0;
 });
 
 const post = (body: unknown = { id: ITEM, title: "Slides" }, teamId = TEAM) =>
@@ -97,6 +110,21 @@ describe("POST /api/teams/[teamId]/files", () => {
     listed = { error: { code: "TP002" } };
     expect((await post()).status).toBe(409);
     expect(removeTeamFile).toHaveBeenCalledExactlyOnceWith(ORG, KEY);
+  });
+
+  it("says a team is full when Storage took no file for it", async () => {
+    stored = { data: null, error: { message: "Object not found" } };
+    items = { count: 10, error: null };
+    expect((await post()).status).toBe(409);
+    expect(counted).toEqual([
+      ["team_page_items", "id", { count: "exact", head: true }],
+      ["org_id", ORG],
+      ["team_id", TEAM],
+      ["not", "id", ITEM],
+    ]);
+    items = { count: null, error: { code: "57014" } };
+    expect((await post()).status).toBe(500);
+    expect(serviceRpc).not.toHaveBeenCalled();
   });
 
   it("keeps the file for another try when it could not be read or listed, and logs no title or key", async () => {
