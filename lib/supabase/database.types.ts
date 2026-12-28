@@ -5560,6 +5560,9 @@ isOneToOne: false
 "conversation_start_direct":
 { Args: { "_other": string }; Returns: string
                            },
+"correct_household_primaries":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "create_own_household":
 { Args: { "_family_name": string }; Returns: string
                            },
@@ -6756,6 +6759,11 @@ isOneToOne: false
                            },
 "team_chat_set":
 { Args: { "_on": boolean,"_team_id": string }; Returns: undefined
+                           },
+"team_couple_households":
+{ Args: { "_team_id": string }; Returns: {
+              "family_id": string
+            }[]
                            },
 "team_join_notices_claim":
 { Args: { "_limit": number,"_org_id": string,"_skip"?: (string)[] }; Returns: Json

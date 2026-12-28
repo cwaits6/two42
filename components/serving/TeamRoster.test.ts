@@ -23,7 +23,7 @@ vi.mock("@/lib/supabase/client", () => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const { TeamRoster } = await import("./TeamRoster");
+const { TeamRoster, spouseAmong } = await import("./TeamRoster");
 
 const henry: TeamRosterPerson = {
   id: "p-henry",
@@ -49,7 +49,12 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-async function mount(candidates: TeamRosterPerson[] = [zoe], isPrayerTeam = false, hiddenCount = 0) {
+async function mount(
+  candidates: TeamRosterPerson[] = [zoe],
+  isPrayerTeam = false,
+  hiddenCount = 0,
+  coupleHouseholds: string[] = [],
+) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -61,6 +66,7 @@ async function mount(candidates: TeamRosterPerson[] = [zoe], isPrayerTeam = fals
         groupName: "Group B",
         members: [{ ...henry, is_leader: false }],
         candidates,
+        coupleHouseholds,
         isPrayerTeam,
         hiddenCount,
       }),
@@ -136,7 +142,7 @@ describe("TeamRoster add-people search", () => {
     const marcus = { ...henry, id: "p-marcus", first_name: "Marcus", last_name: "Bell", family_id: "f-bell", relationship: "primary" };
     const dana = { ...henry, id: "p-dana", first_name: "Dana", last_name: "Bell", family_id: "f-bell", relationship: "spouse" };
     const kid = { ...henry, id: "p-kid", first_name: "Sam", last_name: "Bell", family_id: "f-bell", relationship: "child" };
-    await mount([zoe, marcus, dana, kid]);
+    await mount([zoe, marcus, dana, kid], false, 0, ["f-bell"]);
     await click("Add person");
     await click("Add Marcus Bell to Greeters");
     expect(document.body.textContent).toContain("Also add Dana Bell?");
@@ -152,11 +158,22 @@ describe("TeamRoster add-people search", () => {
     result = { data: [{ profile_id: "x" }], error: null, status: 201 };
     const marcus = { ...henry, id: "p-marcus", first_name: "Marcus", last_name: "Bell", family_id: "f-bell", relationship: "primary" };
     const dana = { ...henry, id: "p-dana", first_name: "Dana", last_name: "Bell", family_id: "f-bell", relationship: "spouse" };
-    await mount([marcus, dana]);
+    await mount([marcus, dana], false, 0, ["f-bell"]);
     await click("Add person");
     await click("Add Marcus Bell to Greeters");
     await click("Just Marcus");
     expect(toast.success).toHaveBeenCalledWith("Added Marcus Bell to Greeters.");
+  });
+
+  it("asks nothing in a household that isn't known to have exactly two, and adds only that person", async () => {
+    result = { data: [{ profile_id: "x" }], error: null, status: 201 };
+    const marcus = { ...henry, id: "p-marcus", first_name: "Marcus", last_name: "Bell", family_id: "f-bell", relationship: "primary" };
+    const dana = { ...henry, id: "p-dana", first_name: "Dana", last_name: "Bell", family_id: "f-bell", relationship: "spouse" };
+    await mount([marcus, dana], false, 0, ["f-other"]);
+    await click("Add person");
+    await click("Add Marcus Bell to Greeters");
+    expect(document.body.textContent).not.toContain("Also add");
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Added Marcus Bell to Greeters.");
   });
 
   it("still finds people by name", async () => {
@@ -165,6 +182,35 @@ describe("TeamRoster add-people search", () => {
     await search("dummy");
 
     expect(addButtons()).toEqual(["Add Zoe Dummyfield to Greeters"]);
+  });
+});
+
+describe("spouseAmong", () => {
+  const inHousehold = (id: string, relationship: string) => ({ ...henry, id, family_id: "f-bell", relationship });
+  const primary = inHousehold("p-primary", "primary");
+  const spouse = inHousehold("p-spouse", "spouse");
+  const child = inHousehold("p-child", "child");
+
+  it("names the spouse, never the adult child listed first", () => {
+    expect(spouseAmong(primary, [child, primary, spouse], ["f-bell"])).toBe(spouse);
+    expect(spouseAmong(spouse, [child, primary, spouse], ["f-bell"])).toBe(primary);
+  });
+
+  it.each(["child", "parent", "sibling", "other"])("names nobody for a person stored as %s", (relationship) => {
+    expect(spouseAmong(inHousehold("p-x", relationship), [primary, spouse], ["f-bell"])).toBeNull();
+  });
+
+  it("names nobody in a household with more than two, even when only two can be added", () => {
+    expect(spouseAmong(primary, [primary, spouse], [])).toBeNull();
+  });
+
+  it("names nobody when the spouse can't be added", () => {
+    expect(spouseAmong(primary, [primary, child], ["f-bell"])).toBeNull();
+  });
+
+  it("names an adult child still stored as Primary in a household of exactly two", () => {
+    const stillPrimary = inHousehold("p-grown", "primary");
+    expect(spouseAmong(primary, [primary, stillPrimary], ["f-bell"])).toBe(stillPrimary);
   });
 });
 

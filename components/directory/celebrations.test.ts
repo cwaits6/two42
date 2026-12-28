@@ -269,6 +269,13 @@ describe("anniversaryEntries", () => {
     expect(anniversaryEntries([family], NOV_3)).toHaveLength(1);
   });
 
+  it("names the couple, not a grown child stored as Child, whatever the order", () => {
+    const members = [asMember("c", "child", "Eli"), ...couple.members];
+    expect(anniversaryEntries([household({ ...couple, members })], NOV_3)[0].coupleName).toBe("Frank & Susan Miller");
+    const childOnly = [asMember("c", "child", "Eli"), asMember("a", "primary", "Frank")];
+    expect(anniversaryEntries([household({ ...couple, members: childOnly })], NOV_3)).toEqual([]);
+  });
+
   it("leaves out a household with no anniversary on record or no spouse", () => {
     const families = [
       household({ ...couple, anniversary_month: null, anniversary_day: null, anniversary_year: null }),

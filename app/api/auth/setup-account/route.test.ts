@@ -107,7 +107,7 @@ function fakeService(opts: {
       return { data: opts.invite ?? null, error: null };
     }
     if (call.table === "family_members" && call.op === "select") {
-      const member = opts.member === undefined ? { id: "member-1", family_id: opts.invite?.family_id } : opts.member;
+      const member = opts.member === undefined ? { id: "member-1", family_id: opts.invite?.family_id, relationship: "spouse", claimed_profile_id: null } : opts.member;
       return { data: member, error: null };
     }
     return { data: [{ id: "x" }], error: null };
@@ -250,7 +250,7 @@ describe("POST /api/auth/setup-account — each invite kind", () => {
     ]);
     const writes = householdWrites(calls);
     expect(writes.map((c) => c.table)).toEqual(["profiles", "family_members", "family_invites"]);
-    expect(writes[0].payload).toEqual({ family_id: "family-1" });
+    expect(writes[0].payload).toEqual({ family_id: "family-1", relationship: "spouse" });
     expect(writes[0].eqs).toEqual([
       ["id", USER_ID],
       ["org_id", ORG],
@@ -269,6 +269,75 @@ describe("POST /api/auth/setup-account — each invite kind", () => {
     ]);
     // The link is consumed only after the household is linked.
     expect(calls.indexOf(consumeCalls(calls)[0])).toBeGreaterThan(calls.indexOf(writes[0]));
+  });
+
+  const HOUSEHOLD_INVITE = {
+    id: INVITE,
+    family_id: "family-1",
+    family_member_id: "member-1",
+    invite_email: "ada@example.com",
+    accepted_at: null,
+  };
+  const LISTING = { id: "member-1", family_id: "family-1", relationship: "child", claimed_profile_id: null };
+
+  it.each([
+    ["a Child listing's relationship", LISTING, "child"],
+    ["a Spouse listing's relationship", { ...LISTING, relationship: "spouse" }, "spouse"],
+    ["Other from a church admin's invite", { ...LISTING, relationship: "other" }, "other"],
+    ["Other when the listing says Primary", { ...LISTING, relationship: "primary" }, "other"],
+    ["Other when the listing is gone", null, "other"],
+    ["Other when another account claimed the listing", { ...LISTING, claimed_profile_id: "someone-else" }, "other"],
+    ["the listing's relationship again on a retry", { ...LISTING, claimed_profile_id: USER_ID }, "child"],
+  ])("stores %s with the household, in one write", async (_label, member, relationship) => {
+    const { calls } = fakeService({
+      row: { ...BASE_ROW, invite_token: INVITE_TOKEN },
+      invite: HOUSEHOLD_INVITE,
+      member,
+    });
+    expect((await post({ token: TOKEN, password: PASSWORD })).status).toBe(200);
+    const profileWrites = householdWrites(calls).filter((c) => c.table === "profiles");
+    expect(profileWrites.map((c) => c.payload)).toEqual([{ family_id: "family-1", relationship }]);
+    const lookup = calls.find((c) => c.table === "family_members" && c.op === "select")!;
+    expect(lookup.columns).toBe("id, family_id, relationship, claimed_profile_id");
+  });
+
+  const lostClaim = (call: Call) =>
+    call.table === "family_members" && call.op === "update" ? { data: [], error: null } : undefined;
+
+  it("takes the listing's relationship back when the claim matches nothing", async () => {
+    const { calls } = fakeService({
+      row: { ...BASE_ROW, invite_token: INVITE_TOKEN },
+      invite: HOUSEHOLD_INVITE,
+      member: { ...LISTING, relationship: "spouse" },
+      respond: lostClaim,
+    });
+    expect((await post({ token: TOKEN, password: PASSWORD })).status).toBe(200);
+    const profileWrites = householdWrites(calls).filter((c) => c.table === "profiles");
+    expect(profileWrites.map((c) => c.payload)).toEqual([
+      { family_id: "family-1", relationship: "spouse" },
+      { relationship: "other" },
+    ]);
+    expect(profileWrites[1].eqs).toEqual([
+      ["id", USER_ID],
+      ["org_id", ORG],
+    ]);
+  });
+
+  it("leaves the link live when that relationship cannot be taken back", async () => {
+    const { calls } = fakeService({
+      row: { ...BASE_ROW, invite_token: INVITE_TOKEN },
+      invite: HOUSEHOLD_INVITE,
+      member: { ...LISTING, relationship: "spouse" },
+      respond: (call) => {
+        const payload = call.payload as Record<string, unknown> | undefined;
+        if (call.table === "profiles" && payload && !("family_id" in payload)) {
+          return { data: null, error: { message: "boom" } };
+        }
+        return lostClaim(call);
+      },
+    });
+    expect((await post({ token: TOKEN, password: PASSWORD })).status).toBe(500);
+    expect(consumeCalls(calls)).toEqual([]);
   });
 
   it("skips an invite for another address and still finishes setup", async () => {

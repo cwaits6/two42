@@ -149,6 +149,33 @@ describe("POST /api/family-invites/join", () => {
     ]);
   });
 
+  it.each(["child", "parent", "sibling", "other"])("stores a %s listing's relationship", async (relationship) => {
+    given({ member: { ...MEMBER, relationship } });
+
+    expect((await post()).status).toBe(200);
+    expect(updates()[0].payload).toEqual({ family_id: "fam-1", relationship });
+  });
+
+  it("stores Other, never Primary, when the listing says Primary", async () => {
+    given({ member: { ...MEMBER, relationship: "primary" } });
+
+    expect((await post()).status).toBe(200);
+    expect(updates()[0].payload).toEqual({ family_id: "fam-1", relationship: "other" });
+  });
+
+  it.each(["primary", "other"])(
+    "leaves someone already in the household as %s when the listing says Primary",
+    async (relationship) => {
+      given({
+        profile: { ...PROFILE, family_id: "fam-1", relationship },
+        member: { ...MEMBER, relationship: "primary" },
+      });
+
+      expect((await post()).status).toBe(200);
+      expect(updates()[0].payload).toEqual({ family_id: "fam-1" });
+    },
+  );
+
   it("answers a malformed, unknown and used link identically", async () => {
     const malformed = await post({ token: "nope" });
     given({ invite: null });

@@ -155,7 +155,7 @@ describe("Teams", () => {
 
   it("opens a team's members beside the list, and its menu with Team settings only for a serving role and no Move up for the first", async () => {
     b.servingTeamsAdmin.mockResolvedValue(admin());
-    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [], hiddenCount: 0 });
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [], coupleHouseholds: [], hiddenCount: 0 });
     const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(() => {});
     await withGroup(<TeamsAdmin />);
     await fireEvent.press(await screen.findByTestId("teams-team-t1"));
@@ -651,7 +651,7 @@ describe("Add person", () => {
 
   it("asks about the spouse on the team page, and adds both", async () => {
     mockParams = { teamId: "t1", name: "Serving Team", ask: "1" };
-    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [person("p1", "Ava"), person("p2", "Noah", { relationship: "spouse" })], hiddenCount: 0 });
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [person("p1", "Ava"), person("p2", "Noah", { relationship: "spouse" })], coupleHouseholds: ["f1"], hiddenCount: 0 });
     b.servingSetMember.mockResolvedValue({ ok: true, message: "" });
     const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(0));
     await withGroup(<RosterAdd />);
@@ -662,9 +662,48 @@ describe("Add person", () => {
     sheet.mockRestore();
   });
 
+  it("asks about the spouse, not the adult child listed first, and adds the child alone", async () => {
+    mockParams = { teamId: "t1", name: "Serving Team", ask: "1" };
+    const people = [person("p3", "Eli", { relationship: "child" }), person("p1", "Ava"), person("p2", "Noah", { relationship: "spouse" })];
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: people, coupleHouseholds: ["f1"], hiddenCount: 0 });
+    b.servingSetMember.mockResolvedValue({ ok: true, message: "" });
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(2));
+    await withGroup(<RosterAdd />);
+    await fireEvent.press(await screen.findByLabelText("Add Ava Sampleton to Serving Team"));
+    expect(sheet.mock.calls[0][0]).toMatchObject({ title: "Also add Noah Sampleton?" });
+    await fireEvent.press(await screen.findByLabelText("Add Eli Sampleton to Serving Team"));
+    expect(await screen.findByText("Added Eli Sampleton to Serving Team.")).toBeTruthy();
+    expect(sheet).toHaveBeenCalledTimes(1);
+    expect(b.servingSetMember).toHaveBeenCalledTimes(1);
+    sheet.mockRestore();
+  });
+
+  it("asks nothing in a household with more than two, and adds only that person", async () => {
+    mockParams = { teamId: "t1", name: "Serving Team", ask: "1" };
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [person("p1", "Ava"), person("p2", "Noah", { relationship: "spouse" })], coupleHouseholds: [], hiddenCount: 0 });
+    b.servingSetMember.mockResolvedValue({ ok: true, message: "" });
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(() => {});
+    await withGroup(<RosterAdd />);
+    await fireEvent.press(await screen.findByLabelText("Add Ava Sampleton to Serving Team"));
+    expect(await screen.findByText("Added Ava Sampleton to Serving Team.")).toBeTruthy();
+    expect(sheet).not.toHaveBeenCalled();
+    expect(b.servingSetMember).toHaveBeenCalledTimes(1);
+    sheet.mockRestore();
+  });
+
+  it("names an adult child still stored as Primary in a household of exactly two", async () => {
+    mockParams = { teamId: "t1", name: "Serving Team", ask: "1" };
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [person("p1", "Ava"), person("p3", "Eli")], coupleHouseholds: ["f1"], hiddenCount: 0 });
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(() => {});
+    await withGroup(<RosterAdd />);
+    await fireEvent.press(await screen.findByLabelText("Add Ava Sampleton to Serving Team"));
+    expect(sheet.mock.calls[0][0]).toMatchObject({ title: "Also add Eli Sampleton?" });
+    sheet.mockRestore();
+  });
+
   it("says when everyone is already on the team", async () => {
     mockParams = { teamId: "t1", name: "Serving Team", ask: "0" };
-    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [], hiddenCount: 0 });
+    b.servingTeamRoster.mockResolvedValue({ members: [], candidates: [], coupleHouseholds: [], hiddenCount: 0 });
     await withGroup(<RosterAdd />);
     expect(await screen.findByText("Everyone in Group A is already on Serving Team.")).toBeTruthy();
   });

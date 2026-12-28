@@ -158,6 +158,7 @@ beforeEach(() => {
       { ...rosterPerson("u3", "Noah", "Sampleton"), is_leader: false },
     ],
     candidates: [],
+    coupleHouseholds: [],
     hiddenCount: 0,
   });
   setMember.mockResolvedValue({ ok: true, message: "Removed Noah Sampleton from Serving Team." });
