@@ -3,7 +3,7 @@
 
 export interface TextPart {
   text: string;
-  /** Where the part links to, always http or https; null for plain text. */
+  /** Where the part links to, always http:// or https:// in lower case, or the iPhone won't open it; null for plain text. */
   href: string | null;
 }
 
@@ -28,7 +28,8 @@ export function webLinks(text: string): TextPart[] {
     // The scheme or "www." alone is no address.
     if (!/^(?:https?:\/\/|www\.)[^\s/?#.]/i.test(address)) continue;
     if (match.index > read) parts.push({ text: text.slice(read, match.index), href: null });
-    parts.push({ text: address, href: /^www\./i.test(address) ? `https://${address}` : address });
+    const href = /^www\./i.test(address) ? `https://${address}` : address.replace(/^https?/i, (scheme) => scheme.toLowerCase());
+    parts.push({ text: address, href });
     read = match.index + address.length;
   }
   if (read < text.length) parts.push({ text: text.slice(read), href: null });

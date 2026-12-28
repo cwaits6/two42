@@ -11,7 +11,8 @@ describe("webLinks", () => {
     ["(https://a.test/x), “https://b.test”!", ["https://a.test/x", "https://b.test"]],
     ["https://en.example.test/wiki/Acts_(book)", ["https://en.example.test/wiki/Acts_(book)"]],
     ["(see https://en.example.test/Acts_(book))", ["https://en.example.test/Acts_(book)"]],
-    ["HTTPS://A.test", ["HTTPS://A.test"]],
+    ["HTTPS://A.test/X", ["https://A.test/X"]],
+    ["Http://a.test", ["http://a.test"]],
   ])("finds the addresses in %s", (text, found) => {
     expect(hrefs(text)).toEqual(found);
   });
@@ -22,6 +23,10 @@ describe("webLinks", () => {
       expect(hrefs(text)).toEqual([]);
     },
   );
+
+  it("shows an address as it was typed", () => {
+    expect(webLinks("Https://A.test")).toEqual([{ text: "Https://A.test", href: "https://A.test" }]);
+  });
 
   it("loses no character, paragraphs included", () => {
     const text = "One https://a.test.\n\nTwo (www.b.test)\n";

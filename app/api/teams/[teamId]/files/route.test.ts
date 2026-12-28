@@ -106,6 +106,17 @@ describe("POST /api/teams/[teamId]/files", () => {
     expect(serviceRpc).not.toHaveBeenCalled();
   });
 
+  it("refuses a PDF over 10 MB and removes it", async () => {
+    const pdfOf = (size: number) => new Blob(["%PDF-1.4\n", new Uint8Array(size - PDF.length), PDF.slice(9)]);
+    stored = { data: pdfOf(10 * 1024 * 1024), error: null };
+    expect((await post()).status).toBe(200);
+    serviceRpc.mockClear();
+    stored = { data: pdfOf(10 * 1024 * 1024 + 1), error: null };
+    expect((await post()).status).toBe(422);
+    expect(removeTeamFile).toHaveBeenCalledExactlyOnceWith(ORG, KEY);
+    expect(serviceRpc).not.toHaveBeenCalled();
+  });
+
   it("removes the file of an 11th item", async () => {
     listed = { error: { code: "TP002" } };
     expect((await post()).status).toBe(409);

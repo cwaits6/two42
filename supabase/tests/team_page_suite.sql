@@ -284,6 +284,18 @@ select is(pg_temp.titles(), 'L-mgr,L-ava,L-lea', 'to the order given');
 select is(pg_temp.reorder('mgr', array[pg_temp.id('l_lea'), gen_random_uuid()]), 'ok', 'an order that misses items and names one that is gone saves');
 select is(pg_temp.titles(), 'L-lea,L-mgr,L-ava', 'and loses none');
 
+-- A team of the same church that ava can't change.
+insert into ids select n, gen_random_uuid() from unnest(array['team_h', 'h_first', 'h_second']) n;
+insert into public.teams (id, org_id, group_id, name) values (pg_temp.id('team_h'), pg_temp.id('org_a'), pg_temp.id('grp_h'), 'Group H team');
+insert into public.team_page_items (id, org_id, team_id, kind, title, url, position) values
+  (pg_temp.id('h_first'), pg_temp.id('org_a'), pg_temp.id('team_h'), 'link', 'First', 'https://a.test', 1),
+  (pg_temp.id('h_second'), pg_temp.id('org_a'), pg_temp.id('team_h'), 'link', 'Second', 'https://b.test', 2);
+select is(pg_temp.reorder('ava', array[pg_temp.id('h_second'), pg_temp.id('l_lea'), pg_temp.id('l_mgr'), pg_temp.id('l_ava')]), 'ok',
+  'an order that names another team''s item saves');
+select is((select string_agg(title || ' ' || position, ',' order by title) from public.team_page_items where team_id = pg_temp.id('team_h')),
+  'First 1,Second 2', 'and leaves the other team''s order alone');
+select is(pg_temp.titles(), 'L-lea,L-mgr,L-ava', 'with the caller''s own as given');
+
 -- ── The bucket and an upload ────────────────────────────────────────────────
 select is((select concat_ws(' ', public, file_size_limit, allowed_mime_types) from storage.buckets where id = 'team-files'),
   'f 10485760 {application/pdf}', 'team-files is private and takes PDFs of 10 MB at most');
