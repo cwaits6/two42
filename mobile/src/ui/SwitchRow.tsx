@@ -1,6 +1,7 @@
-import { StyleSheet, Switch, View } from "react-native";
+import { Platform, StyleSheet, Switch, View } from "react-native";
 
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { Text } from "./Text";
 
@@ -19,6 +20,7 @@ export function SwitchRow({
   disabled?: boolean;
   testID?: string;
 }) {
+  const colors = useColors();
   return (
     <View style={styles.row}>
       <View style={styles.text}>
@@ -33,6 +35,7 @@ export function SwitchRow({
         value={value}
         onValueChange={onChange}
         disabled={disabled}
+        style={Platform.OS === "android" && styles.target}
         trackColor={{ true: colors.clay }}
         accessibilityLabel={label}
         accessibilityHint={detail}
@@ -45,4 +48,6 @@ export function SwitchRow({
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
   text: { flex: 1, gap: 2 },
+  // Android draws the switch smaller than a touch target; the space around it takes the touch too.
+  target: { minWidth: MIN_TARGET, minHeight: MIN_TARGET },
 });

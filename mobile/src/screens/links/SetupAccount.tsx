@@ -6,7 +6,8 @@ import { backend, session } from "@/services";
 import { MIN_PASSWORD_LENGTH, passwordFieldErrors, type PasswordFieldErrors } from "@/shared/passwordRules";
 import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, type } from "@/theme/tokens";
+import { MIN_TARGET, type } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Failed, Loading } from "@/ui/States";
@@ -210,6 +211,7 @@ const MAX_SCALE = 2;
  * that are 44pt targets; VoiceOver reads each run of plain words once, on its first word.
  */
 function AgreeToTerms() {
+  const colors = useColors();
   const { fontScale } = useWindowDimensions();
   const gap = Math.round(type.callout.fontSize * SPACE_EM * Math.min(fontScale, MAX_SCALE));
   return (
@@ -228,6 +230,7 @@ function AgreeToTerms() {
 }
 
 function Words({ text }: { text: string }) {
+  const colors = useColors();
   return text.split(" ").map((word, i) => (
     <Text
       key={i}
@@ -243,6 +246,7 @@ function Words({ text }: { text: string }) {
 }
 
 function TermsLink({ label, path, testID }: { label: string; path: string; testID: string }) {
+  const colors = useColors();
   return (
     <Pressable
       accessibilityRole="link"

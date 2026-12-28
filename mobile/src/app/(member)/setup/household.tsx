@@ -17,7 +17,8 @@ import {
 } from "@/screens/setupForm";
 import { backend } from "@/services";
 import { canChangeHousehold, isJoinRelationship } from "@/shared/household";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -27,6 +28,7 @@ import { Text } from "@/ui/Text";
 const OWN_HOUSEHOLD_HELP = "For a home of your own. You can add the people you live with next.";
 
 export default function Household() {
+  const colors = useColors();
   const {
     viewer,
     profile,

@@ -5,7 +5,7 @@ import { useSetup } from "@/screens/setup/SetupContext";
 import { StepIntro } from "@/screens/setup/parts";
 import { contactErrors, type SetupErrors } from "@/screens/setupForm";
 import { formatPhoneAsYouType } from "@/shared/sanitize";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -16,6 +16,7 @@ import { Text } from "@/ui/Text";
 type PhoneField = "phone_mobile" | "phone_home" | "phone_work";
 
 export default function Contact() {
+  const colors = useColors();
   const { fields, change, email } = useSetup();
   const router = useRouter();
   const [errors, setErrors] = useState<SetupErrors>({});

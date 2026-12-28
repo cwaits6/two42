@@ -1,7 +1,8 @@
+import type { MaterialColors } from "@expo/ui/jetpack-compose";
+
 import type { ColorToken } from "@/theme/palette";
 
-/** Material's smallest touch target, larger than the iPhone's. */
-export const ANDROID_TARGET = 48;
+export { ANDROID_TARGET } from "@/theme/tokens";
 
 /** The height of a navigation drawer item and of a floating action button. */
 export const MATERIAL_ITEM = 56;
@@ -27,4 +28,37 @@ export function materialRoles(values: Record<ColorToken, string>) {
     outlineVariant: values.hairline,
     scrim: values.scrim,
   };
+}
+
+/**
+ * The same palette as the color roles Compose draws with, for the sheets and
+ * pickers. A role left out of Compose's scheme takes its color from the
+ * phone's wallpaper, so this names every role they read.
+ */
+export function composeColors(values: Record<ColorToken, string>): Partial<MaterialColors> {
+  const roles = {
+    primary: values.clayText,
+    onPrimary: values.onEspresso,
+    primaryContainer: values.clayTint,
+    onPrimaryContainer: values.clayDeep,
+    secondaryContainer: values.clayTint,
+    onSecondaryContainer: values.clayDeep,
+    tertiaryContainer: values.clayTint,
+    onTertiaryContainer: values.clayDeep,
+    background: values.paper,
+    onBackground: values.espresso,
+    surface: values.card,
+    onSurface: values.espresso,
+    surfaceVariant: values.panel,
+    onSurfaceVariant: values.muted,
+    surfaceContainerLow: values.card,
+    surfaceContainer: values.card,
+    surfaceContainerHigh: values.card,
+    surfaceContainerHighest: values.panel,
+    outline: values.hairline,
+    outlineVariant: values.hairline,
+    error: values.danger,
+    onError: values.onEspresso,
+  };
+  return roles as Partial<MaterialColors>;
 }

@@ -1,7 +1,8 @@
-import type { ReactNode, Ref } from "react";
+import { useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { Platform, RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
 import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { KeyboardSpace } from "./KeyboardSpace";
 import { MATERIAL_ITEM } from "./material";
@@ -27,12 +28,15 @@ export function Screen({
   /** Lets `scrollTo` reach the iPhone's real top, a negative offset under its floating header. */
   scrollToOverflowEnabled?: boolean;
 }) {
+  const { clay, paper } = useColors();
+  const scroll = useRef<ScrollViewInstance>(null);
+  useImperativeHandle(scrollRef, () => scroll.current!, []);
   return (
-    <KeyboardSpace>
+    <KeyboardSpace scroll={scroll}>
       <ScrollView
-        ref={scrollRef}
+        ref={scroll}
         scrollToOverflowEnabled={scrollToOverflowEnabled}
-        style={styles.page}
+        style={[styles.page, { backgroundColor: paper }]}
         contentInsetAdjustmentBehavior="automatic"
         // Without the keyboard's inset, a field or control below it can't be scrolled into view.
         automaticallyAdjustKeyboardInsets
@@ -41,7 +45,7 @@ export function Screen({
         contentContainerStyle={[styles.content, Platform.OS === "android" && styles.belowAddButton]}
         refreshControl={
           onRefresh ? (
-            <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.clay} />
+            <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={clay} />
           ) : undefined
         }
       >
@@ -51,12 +55,13 @@ export function Screen({
   );
 }
 
+/** For a list that is a page of its own and draws with `colors`. */
 export const pageStyles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.paper },
 });
 
 const styles = StyleSheet.create({
-  page: pageStyles.page,
+  page: { flex: 1 },
   content: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xxl * 2 },
   // Android's floating Add button covers the page's bottom right; the last row scrolls clear of it.
   belowAddButton: { paddingBottom: MATERIAL_ITEM + space.lg + space.xl },

@@ -1,0 +1,108 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import * as ReactNative from "react-native";
+
+import { palette } from "@/theme/palette";
+
+import { ActionSheetHost } from "./ActionSheetHost.android";
+import { showActionSheet } from "./actionSheet.android";
+
+type Dismiss = () => void;
+type MockModifier = { name: string; value: unknown };
+const mockHide = jest.fn(async () => {});
+let mockSheet: { onDismissRequest: Dismiss; containerColor: string };
+let mockHost: { colorScheme: string; colorOverrides: Record<string, string> };
+
+jest.mock("@expo/ui/jetpack-compose/modifiers", () => {
+  const named = (name: string) => (value: unknown) => ({ name, value });
+  return Object.fromEntries(["clickable", "defaultMinSize", "fillMaxWidth", "padding", "verticalScroll"].map((name) => [name, named(name)]));
+});
+jest.mock("@expo/ui/jetpack-compose", () => {
+  const { createElement, useImperativeHandle } = jest.requireActual("react");
+  const { Pressable, Text, View } = jest.requireActual("react-native");
+  const of = (modifiers: MockModifier[], name: string) => modifiers.find((modifier) => modifier.name === name)?.value;
+  return {
+    Host: ({ children, ...props }: { children: unknown } & typeof mockHost) => {
+      mockHost = props;
+      return children;
+    },
+    ModalBottomSheet: ({ children, ref, ...props }: { children: unknown; ref: unknown } & typeof mockSheet) => {
+      mockSheet = props;
+      useImperativeHandle(ref, () => ({ hide: mockHide }));
+      return createElement(View, { testID: "sheet" }, children);
+    },
+    Column: ({ children, modifiers }: { children: unknown; modifiers: MockModifier[] }) =>
+      createElement(View, { testID: "content", scrolls: modifiers.some(({ name }) => name === "verticalScroll") }, children),
+    Row: ({ children, modifiers }: { children: unknown; modifiers: MockModifier[] }) =>
+      createElement(
+        Pressable,
+        { testID: "choice", onPress: of(modifiers, "clickable"), style: of(modifiers, "defaultMinSize") },
+        children,
+      ),
+    Text: ({ children, color }: { children: unknown; color: string }) => createElement(Text, { style: { color } }, children),
+  };
+});
+
+const mode = jest.spyOn(ReactNative, "useColorScheme");
+const open = (...request: Parameters<typeof showActionSheet>) => act(async () => showActionSheet(...request));
+const words = () => screen.getAllByTestId("choice").map((row) => (row.children[0] as unknown as { children: string[] }).children[0]);
+
+beforeEach(async () => {
+  mockHide.mockReset().mockResolvedValue(undefined);
+  mode.mockReturnValue("light");
+  await render(<ActionSheetHost />);
+});
+afterEach(() => act(async () => mockSheet?.onDismissRequest()));
+
+describe("ActionSheetHost on Android", () => {
+  it("draws nothing until a sheet is asked for", () => {
+    expect(screen.queryByTestId("sheet")).toBeNull();
+  });
+
+  it("lists every choice in one scrolling sheet, with Cancel last and rows tall enough to tap", async () => {
+    await open({ title: "More", message: "Pick one", options: ["Cancel", "One", "Two", "Three", "Four"], cancelButtonIndex: 0 }, jest.fn());
+    expect(screen.getByText("More")).toBeTruthy();
+    expect(screen.getByText("Pick one")).toBeTruthy();
+    expect(words()).toEqual(["One", "Two", "Three", "Four", "Cancel"]);
+    expect(screen.getByTestId("content").props.scrolls).toBe(true);
+    for (const row of screen.getAllByTestId("choice")) expect(row).toHaveStyle({ minHeight: 56 });
+  });
+
+  it("runs a choice once, after the sheet has closed", async () => {
+    let closed = () => {};
+    mockHide.mockReturnValue(new Promise((done) => (closed = done)));
+    const chosen = jest.fn();
+    await open({ options: ["One", "Two", "Cancel"], cancelButtonIndex: 2 }, chosen);
+    await fireEvent.press(screen.getByText("Two"));
+    await fireEvent.press(screen.getByText("One"));
+    expect(chosen).not.toHaveBeenCalled();
+    await act(async () => closed());
+    expect(chosen.mock.calls).toEqual([[1]]);
+    expect(screen.queryByTestId("sheet")).toBeNull();
+  });
+
+  it("keeps the choice when Back dismisses the sheet as it closes", async () => {
+    mockHide.mockReturnValue(new Promise(() => {}));
+    const chosen = jest.fn();
+    await open({ options: ["One", "Cancel"], cancelButtonIndex: 1 }, chosen);
+    await fireEvent.press(screen.getByText("One"));
+    await act(async () => mockSheet.onDismissRequest());
+    expect(chosen.mock.calls).toEqual([[0]]);
+  });
+
+  it("answers Cancel when Back, a tap outside or a swipe dismisses it", async () => {
+    const chosen = jest.fn();
+    await open({ options: ["One", "Cancel"], cancelButtonIndex: 1 }, chosen);
+    await act(async () => mockSheet.onDismissRequest());
+    expect(chosen.mock.calls).toEqual([[1]]);
+    expect(screen.queryByTestId("sheet")).toBeNull();
+  });
+
+  it.each(["light", "dark"] as const)("draws in the app's own colors in %s", async (scheme) => {
+    mode.mockReturnValue(scheme);
+    await open({ options: ["Delete", "Edit", "Cancel"], cancelButtonIndex: 2, destructiveButtonIndex: 0 }, jest.fn());
+    expect(mockHost).toMatchObject({ colorScheme: scheme, colorOverrides: { surface: palette[scheme].card } });
+    expect(mockSheet.containerColor).toBe(palette[scheme].card);
+    expect(screen.getByText("Delete")).toHaveStyle({ color: palette[scheme].danger });
+    expect(screen.getByText("Edit")).toHaveStyle({ color: palette[scheme].espresso });
+  });
+});

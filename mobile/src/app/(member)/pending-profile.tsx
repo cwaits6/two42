@@ -6,7 +6,8 @@ import { monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -15,6 +16,7 @@ import { Text } from "@/ui/Text";
 
 /** What a person waiting for approval has on their profile. They add the rest in setup, once approved. */
 export default function PendingProfile() {
+  const colors = useColors();
   const { viewer } = useMember();
   const { state, reload, refresh, refreshing } = useLoad(
     async () => (viewer ? backend.ownProfile(viewer) : null),

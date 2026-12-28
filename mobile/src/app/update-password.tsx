@@ -3,13 +3,14 @@ import { useState } from "react";
 import { MIN_PASSWORD_LENGTH } from "@/auth/session";
 import { DeletePasskeysOffer } from "@/screens/passkeys/DeletePasskeysOffer";
 import { session } from "@/services";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
 export default function UpdatePassword() {
+  const colors = useColors();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);

@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactElement } from "react";
-import { Alert } from "react-native";
 
 import { DrawerContext } from "@/member/drawer";
+import { sheetRequest } from "@/ui/actionSheet.android";
 
 import { TabHeader } from "./TabHeader.android";
 
@@ -69,18 +69,16 @@ describe("TabHeader on Android", () => {
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
 
     const onPress = jest.fn();
-    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await render(<TabHeader title="Directory" more={[{ label: "Save everyone to my contacts", onPress }]} />);
     await render(withDrawer(mockOptions.headerRight!()));
     const more = screen.getByRole("button", { name: "More" });
     expect(more).toHaveStyle({ width: 48, height: 48 });
     await fireEvent.press(more);
-    const buttons = alert.mock.calls[0][2]!;
-    expect(buttons.map((button) => button.text)).toEqual(["Cancel", "Save everyone to my contacts"]);
-    buttons[0].onPress!();
+    expect(sheetRequest.get()?.options).toMatchObject({ title: "More", options: ["Save everyone to my contacts", "Cancel"] });
+    sheetRequest.get()?.answer();
     expect(onPress).not.toHaveBeenCalled();
-    buttons[1].onPress!();
+    await fireEvent.press(more);
+    sheetRequest.get()?.answer(0);
     expect(onPress).toHaveBeenCalledTimes(1);
-    alert.mockRestore();
   });
 });

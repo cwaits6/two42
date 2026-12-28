@@ -2,13 +2,14 @@ import { Redirect, useRouter } from "expo-router";
 
 import { signOutHere } from "@/auth/signOutHere";
 import { useMember } from "@/member/MemberContext";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
 export default function NoGroup() {
+  const colors = useColors();
   const { groups, reload } = useMember();
   const router = useRouter();
   if (groups.length > 0) return <Redirect href="/" />;

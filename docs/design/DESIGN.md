@@ -278,7 +278,7 @@ Every email, from the app or from an edge function, renders through one layout: 
 
 - Body text ≥ 16px; never below 14px for meaningful content.
 - Text contrast ≥ 4.5:1 (≥ 3:1 for large text). On light grounds, Clay text is `text-brand-primary-text` and Marigold text is `text-brand-accent-text`, headings included; Clay and Marigold themselves are fills, and the large-text allowance is not used for brand colors.
-- Touch targets ≥ 44×44px, with generous spacing.
+- Touch targets ≥ 44×44px, and ≥ 48×48dp in the Android app, with generous spacing.
   - A link inside a sentence is exempt, as the Web Content Accessibility Guidelines allow for a target in a sentence or block of text: making it 44px tall would break the line. In "To change your email, go to Settings." the link stays at the height of its line. Every other target keeps the floor, a link that stands on its own line among them, such as the back link in `PageHeader`.
 - Controls are as tall as a text box (48px) and as wide as their words. A button, segmented choice or drop-down is never taller than the field beside it. A secondary choice uses a small drop-down, not a row of large buttons.
 - A placeholder never shows an example value, such as `(555) 123-4567`: it reads as an answer already filled in. Put an example in the help text, and only when the label alone is ambiguous.

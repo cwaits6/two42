@@ -12,6 +12,7 @@ import { openWeb } from "@/shared/openWeb";
 import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
 import { appearance } from "@/theme/appearanceChoice";
+import { ActionSheetHost } from "@/ui/ActionSheetHost";
 import { useToolbarIconsLoaded } from "@/ui/Icon";
 import { forgetSharedFiles } from "@/ui/sharedFiles";
 import { useStackOptions } from "@/ui/stackOptions";
@@ -78,6 +79,7 @@ export default function RootLayout() {
           <Stack.Screen name="sign-out" options={{ title: "Sign out" }} />
         </Stack>
       </UpdateGate>
+      <ActionSheetHost />
     </GestureHandlerRootView>
   );
 }

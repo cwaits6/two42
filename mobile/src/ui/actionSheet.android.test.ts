@@ -1,61 +1,54 @@
-import { Alert, type AlertButton } from "react-native";
+import { sheetRequest, showActionSheet } from "./actionSheet.android";
 
-import { sheetPages, showActionSheet } from "./actionSheet.android";
+afterEach(() => sheetRequest.get()?.answer());
 
-describe("sheetPages", () => {
-  it("fits a short sheet in one alert, with its Cancel", () => {
-    expect(sheetPages(3, 2)).toEqual([{ choices: [0, 1], more: false, cancel: true }]);
-    expect(sheetPages(3, undefined)).toEqual([{ choices: [0, 1, 2], more: false, cancel: false }]);
-  });
+const five = { title: "Add to", options: ["One", "Two", "Three", "Four", "Cancel"], cancelButtonIndex: 4 };
 
-  it("spreads a long sheet over alerts of three buttons, keeping every choice once", () => {
-    expect(sheetPages(6, 5)).toEqual([
-      { choices: [0, 1], more: true, cancel: false },
-      { choices: [2, 3], more: true, cancel: false },
-      { choices: [4], more: false, cancel: true },
-    ]);
-    for (let count = 1; count <= 12; count += 1) {
-      for (const cancel of [undefined, 0, count - 1]) {
-        const pages = sheetPages(count, cancel);
-        const shown = pages.flatMap((page) => page.choices);
-        expect(shown).toEqual(Array.from({ length: count }, (_, index) => index).filter((index) => index !== cancel));
-        for (const page of pages) {
-          expect(page.choices.length + Number(page.more) + Number(page.cancel)).toBeLessThanOrEqual(3);
-        }
-      }
-    }
-  });
-
-  it("skips a Cancel wherever the sheet puts it", () => {
-    expect(sheetPages(4, 0)).toEqual([
-      { choices: [1, 2], more: true, cancel: false },
-      { choices: [3], more: false, cancel: true },
-    ]);
-  });
-});
-
-describe("showActionSheet", () => {
-  const alert = jest.spyOn(Alert, "alert");
-  const buttons = (call: number) => alert.mock.calls[call][2] as AlertButton[];
-  const press = (call: number, text: string) => buttons(call).find((button) => button.text === text)?.onPress?.();
-
-  beforeEach(() => alert.mockReset());
-
-  it("answers with the index the sheet gave the choice, across More", () => {
+describe("showActionSheet on Android", () => {
+  it("holds one sheet with every choice, and answers with the index the caller gave it", () => {
     const chosen = jest.fn();
-    showActionSheet({ title: "Add to", options: ["One", "Two", "Three", "Four", "Cancel"], cancelButtonIndex: 4 }, chosen);
-    expect(alert.mock.calls[0][0]).toBe("Add to");
-    expect(buttons(0).map((button) => button.text)).toEqual(["One", "Two", "More"]);
-    press(0, "More");
-    expect(buttons(1).map((button) => button.text)).toEqual(["Cancel", "Three", "Four"]);
-    press(1, "Four");
-    expect(chosen).toHaveBeenCalledWith(3);
+    showActionSheet(five, chosen);
+    expect(sheetRequest.get()?.options.options).toEqual(five.options);
+    sheetRequest.get()?.answer(3);
+    expect(chosen.mock.calls).toEqual([[3]]);
+    expect(sheetRequest.get()).toBeNull();
   });
 
-  it("answers with Cancel when the alert is dismissed", () => {
+  it("answers once, though the sheet can report its dismissal after a choice", () => {
     const chosen = jest.fn();
-    showActionSheet({ options: ["Delete", "Cancel"], cancelButtonIndex: 1, destructiveButtonIndex: 0 }, chosen);
-    alert.mock.calls[0][3]?.onDismiss?.();
-    expect(chosen).toHaveBeenCalledWith(1);
+    showActionSheet(five, chosen);
+    const request = sheetRequest.get()!;
+    request.answer(0);
+    request.answer();
+    expect(chosen.mock.calls).toEqual([[0]]);
+  });
+
+  it("answers a dismissed sheet with Cancel, and stays silent when it has none", () => {
+    const chosen = jest.fn();
+    showActionSheet(five, chosen);
+    sheetRequest.get()?.answer();
+    expect(chosen.mock.calls).toEqual([[4]]);
+    const silent = jest.fn();
+    showActionSheet({ options: ["One"] }, silent);
+    sheetRequest.get()?.answer();
+    expect(silent).not.toHaveBeenCalled();
+  });
+
+  it("shows the sheet a choice opens", () => {
+    showActionSheet(five, () => showActionSheet({ title: "Second", options: ["Yes"] }, jest.fn()));
+    const first = sheetRequest.get()!;
+    first.answer(0);
+    expect(sheetRequest.get()?.options.title).toBe("Second");
+    // The first sheet's late dismissal leaves the second on screen.
+    first.answer();
+    expect(sheetRequest.get()?.options.title).toBe("Second");
+  });
+
+  it("answers the open sheet with Cancel when another takes its place", () => {
+    const chosen = jest.fn();
+    showActionSheet(five, chosen);
+    showActionSheet({ title: "Second", options: ["Yes"] }, jest.fn());
+    expect(chosen.mock.calls).toEqual([[4]]);
+    expect(sheetRequest.get()?.options.title).toBe("Second");
   });
 });

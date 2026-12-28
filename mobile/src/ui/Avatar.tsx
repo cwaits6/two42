@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { usePhotoLink } from "@/data/photoLinks";
-import { colors, MIN_TARGET, radius, type Color } from "@/theme/tokens";
+import { MIN_TARGET, radius, type Color } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { PhotoViewer } from "./PhotoViewer";
 import { Text } from "./Text";
@@ -21,8 +22,8 @@ import { Text } from "./Text";
 export function Avatar({
   initials,
   size = 44,
-  color = colors.clayTint,
-  textColor = colors.clayDeep,
+  color,
+  textColor,
   photo,
   viewName,
 }: {
@@ -33,6 +34,7 @@ export function Avatar({
   photo?: string | null;
   viewName?: string;
 }) {
+  const colors = useColors();
   const link = usePhotoLink(photo);
   const [failed, setFailed] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -41,9 +43,9 @@ export function Avatar({
     <View
       accessible={false}
       importantForAccessibility="no-hide-descendants"
-      style={[styles.circle, round, { backgroundColor: color }]}
+      style={[styles.circle, round, { backgroundColor: color ?? colors.clayTint }]}
     >
-      <Text variant="label" color={textColor} maxFontSizeMultiplier={1.2}>
+      <Text variant="label" color={textColor ?? colors.clayDeep} maxFontSizeMultiplier={1.2}>
         {initials}
       </Text>
       {link && failed !== link ? (

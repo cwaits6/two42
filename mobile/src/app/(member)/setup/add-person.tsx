@@ -5,7 +5,7 @@ import { useSetup } from "@/screens/setup/SetupContext";
 import { DateFields } from "@/screens/setup/parts";
 import { ADDABLE, addLabel, EMPTY_PERSON, personErrors, type PersonDraft, type SetupErrors } from "@/screens/setupForm";
 import { titleCaseName } from "@/shared/sanitize";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
@@ -13,6 +13,7 @@ import { Text } from "@/ui/Text";
 
 /** Adds someone to the draft; nothing is stored until setup finishes. */
 export default function AddPerson() {
+  const colors = useColors();
   const { relationship } = useLocalSearchParams<{ relationship: string }>();
   const { fields, addPerson } = useSetup();
   const router = useRouter();

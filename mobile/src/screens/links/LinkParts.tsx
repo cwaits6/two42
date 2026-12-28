@@ -5,7 +5,8 @@ import { StyleSheet, View } from "react-native";
 import { session } from "@/services";
 import { INVITE_INVALID_TITLE } from "@/shared/invites";
 import { useStore } from "@/shared/store";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
@@ -28,6 +29,7 @@ export function useMounted(): { readonly current: boolean } {
 
 /** A link page's title and the sentence under it, as the web page heads it. */
 export function LinkHeading({ title, kicker }: { title: string; kicker?: string }) {
+  const colors = useColors();
   return (
     <View style={styles.heading}>
       <Text variant="title" accessibilityRole="header">
@@ -44,6 +46,7 @@ export function LinkHeading({ title, kicker }: { title: string; kicker?: string 
 
 /** A refusal or failure under a form, read out as soon as it appears. */
 export function FormError({ message }: { message: string | null }) {
+  const colors = useColors();
   if (!message) return null;
   return (
     <Text variant="body" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion="polite">
@@ -54,6 +57,7 @@ export function FormError({ message }: { message: string | null }) {
 
 /** "Already have an account? Sign in", for someone signed out. */
 export function SignInInstead() {
+  const colors = useColors();
   const router = useRouter();
   return (
     <View style={styles.alt}>
@@ -88,6 +92,7 @@ export function InvalidLink({ help }: { help: string }) {
 
 /** "Invited as" and the household, as the household invite page shows them. */
 export function InvitedAs({ name, familyName }: { name: string; familyName: string | null }) {
+  const colors = useColors();
   return (
     <Card style={styles.invited}>
       <Text variant="body" color={colors.subtle}>
@@ -109,6 +114,7 @@ export function Notice({ children }: { children: ReactNode }) {
 
 /** Stated wherever someone asks for or creates an account, as on the web. */
 export function AccountAgeNotice() {
+  const colors = useColors();
   return (
     <Text variant="callout" color={colors.subtle}>
       You must be 13 or older to have an account.

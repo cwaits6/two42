@@ -1,6 +1,9 @@
 import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
-import { colors, MIN_TARGET, radius, space, type Color } from "@/theme/tokens";
+import type { ColorToken } from "@/theme/palette";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { Icon, type IconName } from "./Icon";
 import { Text } from "./Text";
@@ -25,6 +28,8 @@ export function Button({
   style?: StyleProp<ViewStyle>;
   maxFontSizeMultiplier?: number;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const inactive = disabled || busy;
   return (
     <Pressable
@@ -46,9 +51,9 @@ export function Button({
         {busy ? (
           <ActivityIndicator color={kind === "primary" ? colors.white : colors.clayText} />
         ) : icon ? (
-          <Icon name={icon} size={22} tintColor={labelColor[kind]} />
+          <Icon name={icon} size={22} tintColor={colors[labelColor[kind]]} />
         ) : null}
-        <Text variant="bodyStrong" color={labelColor[kind]} style={styles.label} maxFontSizeMultiplier={maxFontSizeMultiplier}>
+        <Text variant="bodyStrong" color={colors[labelColor[kind]]} style={styles.label} maxFontSizeMultiplier={maxFontSizeMultiplier}>
           {label}
         </Text>
       </View>
@@ -56,26 +61,28 @@ export function Button({
   );
 }
 
-const labelColor: Record<Kind, Color> = {
-  primary: colors.white,
-  secondary: colors.clayText,
-  plain: colors.clayText,
-  danger: colors.danger,
+const labelColor: Record<Kind, ColorToken> = {
+  primary: "white",
+  secondary: "clayText",
+  plain: "clayText",
+  danger: "danger",
 };
 
-const styles = StyleSheet.create({
-  base: {
-    minHeight: MIN_TARGET + 8,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.md,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primary: { backgroundColor: colors.clay },
-  secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.hairline },
-  plain: { backgroundColor: "transparent", minHeight: MIN_TARGET, paddingHorizontal: space.sm },
-  danger: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.dangerTint },
-  row: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  label: { textAlign: "center", flexShrink: 1 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    base: {
+      minHeight: MIN_TARGET + 8,
+      borderRadius: radius.pill,
+      paddingHorizontal: space.xl,
+      paddingVertical: space.md,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    primary: { backgroundColor: colors.clay },
+    secondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.hairline },
+    plain: { backgroundColor: "transparent", minHeight: MIN_TARGET, paddingHorizontal: space.sm },
+    danger: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.dangerTint },
+    row: { flexDirection: "row", alignItems: "center", gap: space.sm },
+    label: { textAlign: "center", flexShrink: 1 },
+  }),
+);

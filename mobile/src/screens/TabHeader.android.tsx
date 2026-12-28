@@ -30,7 +30,7 @@ function MenuButton() {
   );
 }
 
-/** The screen's quieter actions, as the choices of a system dialog. */
+/** The screen's quieter actions, as the choices of a sheet. */
 function MoreButton({ actions }: { actions: Action[] }) {
   const roles = materialRoles(useScheme().values);
   const open = () => {

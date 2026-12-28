@@ -508,7 +508,6 @@ meet:
 | `steps/sign-in-again.yaml` | Signs in after a sign-out, without a restart | The same |
 | `steps/keyboard-open.yaml` | Waits for the keyboard's return key | Waits until a key of the keyboard is on the screen |
 | `steps/keyboard-closed.yaml` | Waits until the return key is gone | Waits until no key of the keyboard is on the screen |
-| `steps/more-choices.yaml` | Nothing: a sheet lists every choice | Taps More in the system dialog, which holds two choices |
 
 For a new step on Android: wait for the control itself with
 `extendedWaitUntil`, never for a fixed time; scroll a control clear of the
@@ -924,12 +923,14 @@ A top bar button that has words and no icon, such as Save, Edit or Cancel, is a
 Material text button with the iPhone's words, on in the same cases; the
 library draws none on Android, so `patches/` has a patch to `expo-router` that
 does. The quieter actions the iPhone keeps under More in a tab's top bar are
-under a More button there too, as the choices of a system dialog.
-A page ends where the keyboard starts (`src/ui/KeyboardSpace.android.tsx`), so a
-field low on it can be scrolled into view, and a file is shared with
-`src/ui/shareFile.android.ts`, because React Native's own share sheet leaves a
-file out on Android.
-The system Back closes the drawer first, then a sheet, then goes back one
+under a More button there too, as the choices of a sheet from the bottom.
+A page ends where the keyboard starts and keeps clear of the phone's own bars
+and a camera cutout (`src/ui/KeyboardSpace.android.tsx`), and the field being
+typed in is scrolled into view. A page that is not a `Screen`, with a few words
+in the middle, takes `src/ui/PageBody.android.tsx`, which scrolls when large
+text needs it. A file is shared with `src/ui/shareFile.android.ts`, because
+React Native's own share sheet leaves a file out on Android.
+The system Back closes an open sheet, menu or dialog first, then goes back one
 screen; from another tab's first screen it goes to Home, and from Home's it
 leaves the app. The predictive Back opt-in
 (`android.predictiveBackGestureEnabled`) stays off: with it on, Back never
@@ -941,19 +942,20 @@ reached the app on the emulator and left the app from any screen.
 | Drawer | `src/member/GroupDrawer.android.tsx`, its pages in `src/member/groupPages.ts` |
 | Top bar of a tab | `src/screens/TabHeader.android.tsx` |
 | Floating Add button | `src/ui/AddFab.android.tsx`, placed by a `Platform.OS === "android"` branch beside each iPhone Add |
-| Material color roles | `src/ui/material.ts` |
+| Material color roles | `src/ui/material.ts`; `composeColors` there gives them to a Jetpack Compose control |
 
 The Group tab lists its rows itself, so a page added to it is added to
 `groupPages.ts` too.
 
-Three controls have an Android file beside the iPhone one in `src/ui/`, each
-a plain stand-in until Android gets its own look:
+Three controls have an Android file beside the iPhone one in `src/ui/`. The
+first two are Material 3 controls from `@expo/ui`, each in its own `Host` with
+the app's colors:
 
 | Control | iPhone | Android |
 |---|---|---|
-| `actionSheet` | A list of choices from the bottom of the screen | The same choices in system dialogs, three buttons at a time |
+| `actionSheet` | A list of choices from the bottom of the screen | A sheet from the bottom with every choice and **Cancel**. `showActionSheet` asks for it and `ActionSheetHost`, mounted once in the root layout, draws it in a `MaterialSheet` |
 | `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog |
-| `ColorPickerField` | The system color well | Eight preset colors |
+| `ColorPickerField` | The system color well | Eight preset colors, a plain stand-in for now |
 
 ### Build an APK
 
@@ -1095,6 +1097,20 @@ app is open, with no render. The palette and its contrast table are in
   `Appearance` during render.
 - `white` is for text on a Clay fill or a group's color; text on an `espresso`
   fill uses `onEspresso`, and a text field's ground is `field`.
+
+Android has no dynamic colors, so there `colors.<token>` from `tokens.ts` is
+the light value in both modes. A screen or control that draws in dark mode on
+Android takes its colors in render instead:
+
+- `useColors()` from `src/theme/useColors` gives the mode's plain values on
+  Android and the same dynamic colors as `tokens.ts` on iPhone. The shared
+  controls in `src/ui/`, sign-in and the first-run pages all use it.
+- `themedStyles((colors) => StyleSheet.create({ … }))` makes a hook for a style
+  sheet with a color in it.
+- A page that has not moved yet is named in `LIGHT_ON_ANDROID` in
+  `src/app/(member)/_layout.tsx`. It draws inside `LightPages`, which keeps the
+  shared controls light too, so nothing on it is light on light. Take a page off
+  the list once it, and every page it opens, uses `useColors()`.
 
 ## Icons
 

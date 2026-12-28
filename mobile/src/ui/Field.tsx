@@ -1,7 +1,9 @@
 import type { Ref } from "react";
 import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
 
-import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { Text } from "./Text";
 
@@ -14,6 +16,8 @@ export function Field({
   ref,
   ...props
 }: TextInputProps & { label: string; error?: string | null; hint?: string; ref?: Ref<TextInputInstance> }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
       <View style={styles.wrap}>
         <Text variant="label" color={colors.subtle}>
@@ -41,20 +45,22 @@ export function Field({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { gap: space.xs },
-  input: {
-    minHeight: MIN_TARGET + 8,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    fontFamily: fonts.body,
-    fontSize: 17,
-    color: colors.espresso,
-  },
-  multiline: { minHeight: 120, textAlignVertical: "top" },
-  invalid: { borderColor: colors.danger },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    wrap: { gap: space.xs },
+    input: {
+      minHeight: MIN_TARGET + 8,
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+      paddingHorizontal: space.md,
+      paddingVertical: space.sm,
+      fontFamily: fonts.body,
+      fontSize: 17,
+      color: colors.espresso,
+    },
+    multiline: { minHeight: 120, textAlignVertical: "top" },
+    invalid: { borderColor: colors.danger },
+  }),
+);
