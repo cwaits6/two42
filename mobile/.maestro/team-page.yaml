@@ -66,8 +66,7 @@ appId: app.two42.mobile
             id: "team-about-text"
           timeout: 30000
       - takeScreenshot: ${SHOT}-2-edit-about
-      - tapOn:
-          id: "team-about-text"
+      # The form opens with the cursor at the end; a tap would move it into the text.
       - eraseText: 300
       - inputText: "We open the doors at nine."
       - tapOn: "Save"
@@ -94,8 +93,11 @@ appId: app.two42.mobile
       - inputText: "Door plan"
       - tapOn:
           id: "team-item-link"
-      - inputText: "http://plan.example.test"
-      - tapOn: "Add link"
+      - inputText: "http://a.test"
+      # The form's title has the same words; its button is the higher of the two.
+      - tapOn:
+          text: "Add link"
+          index: 0
       - extendedWaitUntil:
           visible: "Enter a link that starts with https://."
           timeout: 10000
@@ -104,7 +106,9 @@ appId: app.two42.mobile
           id: "team-item-link"
       - eraseText: 40
       - inputText: "https://plan.example.test"
-      - tapOn: "Add link"
+      - tapOn:
+          text: "Add link"
+          index: 0
       - scrollUntilVisible:
           element:
             id: "team-item-more-3"
@@ -162,7 +166,9 @@ appId: app.two42.mobile
           visible:
             id: "team-item-choose-pdf"
           timeout: 30000
-      - tapOn: "Add PDF"
+      - tapOn:
+          text: "Add PDF"
+          index: 0
       - extendedWaitUntil:
           visible: "Title is required."
           timeout: 10000
