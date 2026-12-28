@@ -1,5 +1,6 @@
 import type { DatePickerDialogProps, TimePickerDialogProps } from "@expo/ui/jetpack-compose";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import type { ReactNode } from "react";
 import * as ReactNative from "react-native";
 
 import { dateKey, keyDate } from "@/screens/serving/teamSettingsDraft";
@@ -12,9 +13,10 @@ type Dialog = ({ mode: "date" } & DatePickerDialogProps) | ({ mode: "time" } & T
 let mockDialog: Dialog | null = null;
 let mockHost: { colorScheme: string; colorOverrides: Record<string, string> };
 jest.mock("@expo/ui/jetpack-compose", () => ({
-  Host: ({ children, ...props }: { children: unknown } & typeof mockHost) => {
+  Host: ({ children, ...props }: { children: ReactNode } & typeof mockHost) => {
+    const { View } = jest.requireActual<typeof ReactNative>("react-native");
     mockHost = props;
-    return children;
+    return <View testID="dialog">{children}</View>;
   },
   DatePickerDialog: (props: DatePickerDialogProps) => {
     mockDialog = { mode: "date", ...props };
@@ -106,8 +108,41 @@ describe("DatePicker on Android", () => {
     expect(mockDialog).toMatchObject({ mode: "time" });
     // The date dialog's late dismissal must not close the time dialog.
     await dismiss(date);
+    expect(screen.getByTestId("dialog")).toBeOnTheScreen();
     await pickTime(18, 30);
     expect(changed).toHaveBeenLastCalledWith(event, new Date("2026-12-17T23:30:00Z"));
+  });
+
+  // The native dialog stays on the screen until it is no longer drawn.
+  const isOpen = () => screen.queryByTestId("dialog") !== null;
+
+  it.each(["date", "time", "datetime"] as const)("closes on Back or Cancel in %s mode, and opens again", async (mode) => {
+    await render(<DatePicker testID="when" value={value} mode={mode} timeZoneName={zone} />);
+    for (let time = 0; time < 2; time += 1) {
+      await fireEvent.press(screen.getByTestId("when"));
+      expect(isOpen()).toBe(true);
+      await dismiss();
+      expect(isOpen()).toBe(false);
+    }
+  });
+
+  it("closes on Back or Cancel at the time step", async () => {
+    await render(<DatePicker testID="when" value={value} mode="datetime" timeZoneName={zone} />);
+    await fireEvent.press(screen.getByTestId("when"));
+    await pickDay("2026-12-20");
+    expect(mockDialog).toMatchObject({ mode: "time" });
+    expect(isOpen()).toBe(true);
+    await dismiss();
+    expect(isOpen()).toBe(false);
+  });
+
+  it.each(["date", "time", "datetime"] as const)("closes after the last choice in %s mode", async (mode) => {
+    await render(<DatePicker testID="when" value={value} mode={mode} timeZoneName={zone} />);
+    await fireEvent.press(screen.getByTestId("when"));
+    if (mode !== "time") await pickDay("2026-12-20");
+    if (mode === "datetime") expect(isOpen()).toBe(true);
+    if (mode !== "date") await pickTime(18, 30);
+    expect(isOpen()).toBe(false);
   });
 
   it("limits the date step to the days the limits fall on in the form's zone", async () => {
