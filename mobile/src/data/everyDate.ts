@@ -108,7 +108,7 @@ export async function readEveryDateSaved(client: SupabaseClient, viewer: Viewer,
       .eq("event_series_counts.event_id", eventId),
   ]);
   for (const [step, { error }] of Object.entries({ answers, notes, shortAnswers, food, choices, counts, others })) {
-    if (error) throw new ReadError(logError("Answer for every date read failed", error, { route: "/g/[groupId]/calendar/[id]", step }));
+    if (error) throw new ReadError(logError("Answer for every date read failed", error, { route: "/g/[groupId]/calendar/[id]", step }), error);
   }
   const rows = <T>(read: { data: unknown }) => (read.data ?? []) as T[];
   const [foodNeeds] = rows<{ food_needs: string | null }>(food);

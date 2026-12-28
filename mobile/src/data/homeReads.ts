@@ -347,7 +347,7 @@ export async function readAnnouncementCounts(
   );
   const counts: Record<string, number> = {};
   results.forEach(({ count, error }, index) => {
-    if (error) throw new ReadError(logError("Announcement counts read failed", error, { route: ROUTE, step: "announcements" }));
+    if (error) throw new ReadError(logError("Announcement counts read failed", error, { route: ROUTE, step: "announcements" }), error);
     if (count) counts[groupIds[index]] = count;
   });
   return counts;
@@ -375,7 +375,7 @@ export async function readOpenPrayerCounts(
   );
   const counts: Record<string, number> = {};
   results.forEach(({ count, error }, index) => {
-    if (error) throw new ReadError(logError("Prayer counts read failed", error, { route: ROUTE, step: "prayer_wall" }));
+    if (error) throw new ReadError(logError("Prayer counts read failed", error, { route: ROUTE, step: "prayer_wall" }), error);
     if (count) counts[groupIds[index]] = count;
   });
   return counts;

@@ -39,7 +39,7 @@ export async function ownProfileRecords(
   ]);
   const error = settings.error ?? values.error ?? notice.error;
   if (error) {
-    throw new ReadError(logError("Church records labels read failed", error, { route: "/profile/edit", step: "records_labels" }));
+    throw new ReadError(logError("Church records labels read failed", error, { route: "/profile/edit", step: "records_labels" }), error);
   }
   const state = notice.data as { notice_filled_at?: string | null; notice_seen_at?: string | null } | null;
   return {
@@ -79,6 +79,7 @@ export async function ownHouseholdRecords(
   if (error) {
     throw new ReadError(
       logError("Church records household labels read failed", error, { route: "/household", step: "records_household_labels" }),
+      error,
     );
   }
   const rows = [

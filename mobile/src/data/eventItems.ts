@@ -47,7 +47,7 @@ export type EventItemsBackend = {
 export function createSupabaseEventItems(client: SupabaseClient): EventItemsBackend {
   async function read<T>(step: string, args: Record<string, unknown>): Promise<T> {
     const { data, error } = await client.rpc(step, args);
-    if (error) throw new ReadError(logError("Event items read failed", error, { route: ROUTE, step }));
+    if (error) throw new ReadError(logError("Event items read failed", error, { route: ROUTE, step }), error);
     return data as T;
   }
 
@@ -96,7 +96,7 @@ export function createSupabaseEventItems(client: SupabaseClient): EventItemsBack
     async itemSignUpCount(itemId, date, everyDate) {
       const step = "event_item_signup_count";
       const count = await read<unknown>(step, { _item_id: itemId, _date: date, _every_date: everyDate });
-      if (typeof count !== "number") throw new ReadError(logError("Event item sign-up count was empty", { code: "no_rows" }, { route: ROUTE, step }));
+      if (typeof count !== "number") throw new ReadError(logError("Event item sign-up count was empty", { code: "no_rows" }, { route: ROUTE, step }), { code: "no_rows" });
       return count;
     },
 

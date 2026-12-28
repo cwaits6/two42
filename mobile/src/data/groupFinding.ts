@@ -46,7 +46,7 @@ export type NewGroup = { name: string; description: string | null };
 export type LeaderChoice = { id: string; name: string };
 
 function fail(what: string, error: unknown, step: string): never {
-  throw new ReadError(logError(what, error, { route: ROUTE, step }));
+  throw new ReadError(logError(what, error, { route: ROUTE, step }), error);
 }
 
 /**

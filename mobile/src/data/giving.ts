@@ -215,10 +215,10 @@ export async function readGive(
     fetchHiddenPeople(client),
   ]);
   if (fundRead.error || !fundRead.data) {
-    throw new ReadError(logError("Funds read failed", fundRead.error, { route: ROUTE, step: "giving_funds" }));
+    throw new ReadError(logError("Funds read failed", fundRead.error, { route: ROUTE, step: "giving_funds" }), fundRead.error);
   }
   if (hiddenPeople.error) {
-    throw new ReadError(logError("Funds read failed", hiddenPeople.error, { route: ROUTE, step: "hidden_group_people" }));
+    throw new ReadError(logError("Funds read failed", hiddenPeople.error, { route: ROUTE, step: "hidden_group_people" }), hiddenPeople.error);
   }
   const named = hiddenById(hiddenPeople.data);
   const rows = (fundRead.data as unknown as FundRow[]).map((fund) => ({
@@ -239,7 +239,7 @@ export async function readGive(
         rows.map((fund) => fund.id),
       );
     if (methodRead.error || !methodRead.data) {
-      throw new ReadError(logError("Fund methods read failed", methodRead.error, { route: ROUTE, step: "giving_fund_methods" }));
+      throw new ReadError(logError("Fund methods read failed", methodRead.error, { route: ROUTE, step: "giving_fund_methods" }), methodRead.error);
     }
     methods = methodRead.data as FundMethodRow[];
   }

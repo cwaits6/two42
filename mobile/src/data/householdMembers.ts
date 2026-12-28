@@ -48,7 +48,7 @@ export async function readHouseholdMemberProfile(
     .eq("family_id", householdId)
     .eq("id", memberId)
     .maybeSingle();
-  if (error) throw new ReadError(logError("Household member read failed", error, { route: ROUTE, step: "profiles" }));
+  if (error) throw new ReadError(logError("Household member read failed", error, { route: ROUTE, step: "profiles" }), error);
   return (data as unknown as OwnProfile | null) ?? null;
 }
 
@@ -123,7 +123,7 @@ export async function hasOpenInvite(client: SupabaseClient, viewer: Viewer, pers
     .eq("family_member_id", personId)
     .is("accepted_at", null)
     .limit(1);
-  if (error) throw new ReadError(logError("Household invite read failed", error, { route: ROUTE, step: "family_invites" }));
+  if (error) throw new ReadError(logError("Household invite read failed", error, { route: ROUTE, step: "family_invites" }), error);
   return (data ?? []).length > 0;
 }
 
@@ -141,7 +141,7 @@ export async function readHouseholdPersonForEdit(
     .eq("id", personId)
     .is("claimed_profile_id", null)
     .maybeSingle();
-  if (error) throw new ReadError(logError("Household person read failed", error, { route: ROUTE, step: "family_members" }));
+  if (error) throw new ReadError(logError("Household person read failed", error, { route: ROUTE, step: "family_members" }), error);
   return (data as unknown as HouseholdPersonRow | null) ?? null;
 }
 

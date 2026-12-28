@@ -45,10 +45,10 @@ export async function readEventHosts(client: SupabaseClient, viewer: Viewer, gro
     fetchHiddenPeople(client),
   ]);
   if (error || !data) {
-    throw new ReadError(logError("Event hosts read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "event_hosts" }));
+    throw new ReadError(logError("Event hosts read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "event_hosts" }), error ?? { code: "no_rows" });
   }
   if (hiddenPeople.error) {
-    throw new ReadError(logError("Event hosts read failed", hiddenPeople.error, { route: ROUTE, step: "hidden_group_people" }));
+    throw new ReadError(logError("Event hosts read failed", hiddenPeople.error, { route: ROUTE, step: "hidden_group_people" }), hiddenPeople.error);
   }
   const hidden = hiddenById(hiddenPeople.data);
   const row = data as unknown as {
@@ -70,7 +70,7 @@ export async function readEventAccess(client: SupabaseClient, eventId: string): 
     client.rpc("can_delete_event", { _event_id: eventId }),
   ]);
   const error = edit.error ?? remove.error;
-  if (error) throw new ReadError(logError("Event access check failed", error, { route: ROUTE, step: "can_manage_event" }));
+  if (error) throw new ReadError(logError("Event access check failed", error, { route: ROUTE, step: "can_manage_event" }), error);
   return { canEdit: edit.data === true, canDelete: remove.data === true };
 }
 
@@ -88,8 +88,8 @@ export async function coHostCandidates(client: SupabaseClient, viewer: Viewer, g
     ),
     fetchHiddenPeople(client),
   ]);
-  if (error) throw new ReadError(logError("Group members read failed", error, { route: EDIT_ROUTE, step: "group_members" }));
-  if (hidden.error) throw new ReadError(logError("Group members read failed", hidden.error, { route: EDIT_ROUTE, step: "hidden_group_people" }));
+  if (error) throw new ReadError(logError("Group members read failed", error, { route: EDIT_ROUTE, step: "group_members" }), error);
+  if (hidden.error) throw new ReadError(logError("Group members read failed", hidden.error, { route: EDIT_ROUTE, step: "hidden_group_people" }), hidden.error);
   const read = ((data ?? []) as unknown as { profiles: HostPerson & { role?: string } }[]).map(
     ({ profiles: { role: _role, ...person } }) => person,
   );

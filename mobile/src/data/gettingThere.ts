@@ -49,7 +49,7 @@ export async function readGettingThere(
     fetchHiddenPeople(client),
   ]);
   if (error || !data) {
-    throw new ReadError(logError("Getting there read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "events" }));
+    throw new ReadError(logError("Getting there read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "events" }), error ?? { code: "no_rows" });
   }
   if (phone.error) logError("Contact number read failed", phone.error, { route: ROUTE, step: "event_contact_phone" });
   if (hiddenPeople.error) logError("Getting there read failed", hiddenPeople.error, { route: ROUTE, step: "hidden_group_people" });
@@ -70,7 +70,7 @@ export async function readContactChoices(client: SupabaseClient, groupId: string
     _group_id: groupId,
     ...(rootEventId ? { _event_id: rootEventId } : {}),
   });
-  if (error) throw new ReadError(logError("Contact choices read failed", error, { route: EDIT_ROUTE, step: "event_host_choices" }));
+  if (error) throw new ReadError(logError("Contact choices read failed", error, { route: EDIT_ROUTE, step: "event_host_choices" }), error);
   return (data ?? []) as ContactPerson[];
 }
 

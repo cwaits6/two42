@@ -57,7 +57,7 @@ const LESSON_ROUTE = "/g/[groupId]/lessons/[id]";
 const SERIES_ROUTE = "/g/[groupId]/lessons/series/[id]";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 export async function readLessons(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<LessonLibrary> {

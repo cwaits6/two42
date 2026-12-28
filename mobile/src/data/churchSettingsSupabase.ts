@@ -177,13 +177,13 @@ export async function saveStewardsCanManage(client: SupabaseClient, viewer: View
 
 export async function readChurchUsage(client: SupabaseClient, viewer: Viewer, days: UsagePeriod): Promise<UsageTotal[]> {
   const { data, error } = await client.rpc("usage_count_totals", { _org_id: viewer.orgId, _days: days });
-  if (error) throw new ReadError(logError("Usage totals read failed", error, { route: USAGE, step: "usage_count_totals" }));
+  if (error) throw new ReadError(logError("Usage totals read failed", error, { route: USAGE, step: "usage_count_totals" }), error);
   return ((data ?? []) as UsageTotal[]).map((row) => ({ kind: row.kind, pattern: row.pattern, total: Number(row.total) }));
 }
 
 export async function readChurchMemberEmails(client: SupabaseClient): Promise<Set<string>> {
   const { data, error } = await fetchAll((from, to) => client.rpc("admin_member_emails").order("profile_id").range(from, to));
-  if (error) throw new ReadError(logError("Import members: failed to check existing members", error, { route: IMPORT, step: "admin_member_emails" }));
+  if (error) throw new ReadError(logError("Import members: failed to check existing members", error, { route: IMPORT, step: "admin_member_emails" }), error);
   return new Set(
     ((data ?? []) as { email: string | null }[]).map((row) => row.email?.toLowerCase()).filter((email): email is string => !!email),
   );

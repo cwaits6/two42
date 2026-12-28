@@ -37,7 +37,7 @@ export async function readOwnDirectoryEntry(
       .eq("profile_id", viewer.userId),
   ]);
   const failure = profile.error ?? email.error ?? (profile.data ? null : { code: "no_rows" });
-  if (failure) throw new ReadError(logError("Own directory entry read failed", failure, { route: ROUTE, step: "profiles" }));
+  if (failure) throw new ReadError(logError("Own directory entry read failed", failure, { route: ROUTE, step: "profiles" }), failure);
   // The preview still shows without the teams, as it does on the web.
   if (teams.error) logWarn("Own teams read failed", teams.error, { route: ROUTE, step: "team_members" });
 

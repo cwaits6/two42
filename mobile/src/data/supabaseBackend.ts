@@ -151,7 +151,7 @@ const OWN_HOUSEHOLD_COLUMNS = `${HOUSEHOLD_COLUMNS}, anniversary_month, annivers
 const MEMBER_ROLES: readonly UserRole[] = ["member", "admin"];
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 const SAVE_FAILED = "Couldn't save. Check your connection and try again.";

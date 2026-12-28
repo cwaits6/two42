@@ -84,10 +84,10 @@ export async function readPrayerBoard(client: SupabaseClient, groupId: string): 
     });
   } catch (error) {
     if (error instanceof ReadError) throw error;
-    throw new ReadError(logError("Prayer requests read failed", error, { route: ROUTE }));
+    throw new ReadError(logError("Prayer requests read failed", error, { route: ROUTE }), error);
   }
   const board = response.ok ? toPrayerBoard(await response.json().catch(() => null)) : null;
-  if (!board) throw new ReadError(logError("Prayer requests read refused", { status: response.status }, { route: ROUTE }));
+  if (!board) throw new ReadError(logError("Prayer requests read refused", { status: response.status }, { route: ROUTE }), { status: response.status });
   return board;
 }
 
@@ -193,7 +193,7 @@ export async function readPrayerTeam(client: SupabaseClient, viewer: Viewer, gro
     .eq("org_id", viewer.orgId)
     .eq("group_id", groupId)
     .maybeSingle();
-  if (error) throw new ReadError(logError("Prayer team read failed", error, { route, step: "group_settings" }));
+  if (error) throw new ReadError(logError("Prayer team read failed", error, { route, step: "group_settings" }), error);
   const teamId = (settings as { prayer_team_id: string | null } | null)?.prayer_team_id;
   if (!teamId) return null;
   const { data: team, error: teamError } = await client
@@ -202,7 +202,7 @@ export async function readPrayerTeam(client: SupabaseClient, viewer: Viewer, gro
     .eq("org_id", viewer.orgId)
     .eq("id", teamId)
     .maybeSingle();
-  if (teamError) throw new ReadError(logError("Prayer team read failed", teamError, { route, step: "teams" }));
+  if (teamError) throw new ReadError(logError("Prayer team read failed", teamError, { route, step: "teams" }), teamError);
   const row = team as { id: string; name: string } | null;
   return row ? { id: row.id, name: row.name } : null;
 }

@@ -41,7 +41,7 @@ export function isCoupleMember(p: { family_id: string | null; relationship: stri
 }
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 type RosterRow = {

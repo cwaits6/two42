@@ -58,7 +58,7 @@ const GROUP_REQUEST_SELECT =
   "id, name, description, created_at, requester:profiles!group_requests_requested_by_fkey(first_name, last_name, preferred_name, suffix)";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 const refused = (message: string, gone = false): ReviewResult => ({ ok: false, message, gone });

@@ -61,12 +61,12 @@ export async function searchMembersToAdd(client: SupabaseClient, query: string):
   try {
     answer = await callWeb(client, `/api/household/search-members?q=${encodeURIComponent(q)}`);
   } catch (error) {
-    throw new ReadError(logError("Member search failed", error, { route: ROUTE, step: "search_members" }));
+    throw new ReadError(logError("Member search failed", error, { route: ROUTE, step: "search_members" }), error);
   }
   const rows = answer === "signedOut" ? null : field(answer.body, "data");
   if (answer === "signedOut" || answer.status !== 200 || !Array.isArray(rows)) {
     const status = answer === "signedOut" ? 401 : answer.status;
-    throw new ReadError(logError("Member search refused", { status }, { route: ROUTE, step: "search_members" }));
+    throw new ReadError(logError("Member search refused", { status }, { route: ROUTE, step: "search_members" }), { status });
   }
   return rows
     .filter((row) => typeof field(row, "id") === "string")

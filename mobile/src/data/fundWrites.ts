@@ -141,11 +141,11 @@ export async function readFundForm(
     fetchHiddenPeople(client),
   ]);
   // A partial read must not reach the form: saving prunes every method it doesn't show.
-  if (fund.error) throw new ReadError(logError("Fund read failed", fund.error, { route, step: "giving_funds" }));
-  if (methods.error) throw new ReadError(logError("Fund methods read failed", methods.error, { route, step: "giving_fund_methods" }));
-  if (members.error) throw new ReadError(logError("Fund form members read failed", members.error, { route, step: "group_members" }));
+  if (fund.error) throw new ReadError(logError("Fund read failed", fund.error, { route, step: "giving_funds" }), fund.error);
+  if (methods.error) throw new ReadError(logError("Fund methods read failed", methods.error, { route, step: "giving_fund_methods" }), methods.error);
+  if (members.error) throw new ReadError(logError("Fund form members read failed", members.error, { route, step: "group_members" }), members.error);
   if (hiddenPeople.error) {
-    throw new ReadError(logError("Fund form members read failed", hiddenPeople.error, { route, step: "hidden_group_people" }));
+    throw new ReadError(logError("Fund form members read failed", hiddenPeople.error, { route, step: "hidden_group_people" }), hiddenPeople.error);
   }
   const row = fund.data as Omit<EditableFund, "methods"> | null;
   return {

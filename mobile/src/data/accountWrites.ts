@@ -83,6 +83,7 @@ export async function noticeChoices(client: SupabaseClient, viewer: Viewer): Pro
   if (error || !choices.data || !profile.data) {
     throw new ReadError(
       logError("Notification choices read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "notification_choices" }),
+      error ?? { code: "no_rows" },
     );
   }
   const own = profile.data as unknown as Record<"email_group_announcements" | "email_announcements" | "email_supper_club", boolean | null>;

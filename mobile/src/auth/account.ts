@@ -89,7 +89,7 @@ export function createAccount(
     async signInEmail(): Promise<string> {
       const { data, error } = await auth.getUser();
       const email = data.user?.email;
-      if (error || !email) throw new ReadError(logError("Sign-in address read failed", error, { route: ROUTE }));
+      if (error || !email) throw new ReadError(logError("Sign-in address read failed", error, { route: ROUTE }), error);
       return email;
     },
 

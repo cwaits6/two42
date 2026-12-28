@@ -99,6 +99,9 @@
     "setupFiles": [
       "./jest.setup.ts"
     ],
+    "setupFilesAfterEnv": [
+      "./jest.setupAfterEnv.ts"
+    ],
     "testPathIgnorePatterns": [
       "/node_modules/",
       "\\.local\\.test\\.ts$"

@@ -86,10 +86,30 @@ import type {
   Viewer,
 } from "./types";
 
-/** A read failure: logged with its reference, which the failed state shows. */
+/**
+ * Whether the server answered that there is nothing here this person may see, rather than failing to
+ * answer. A 401 is a session that ended, which signs the person out by its own path.
+ */
+function isRefusal(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null) return false;
+  const { status, code } = cause as { status?: unknown; code?: unknown };
+  // 42501 is Postgres's insufficient_privilege, which arrives with no HTTP status on the error. "no_rows" is
+  // what the reads log when the row a page is about came back missing or hidden.
+  return status === 403 || status === 404 || code === "42501" || code === "no_rows";
+}
+
+/**
+ * A read failure: logged with its reference, which the failed state shows. Give it what failed, so a
+ * page that kept its last data drops it when the server refused the read.
+ */
 export class ReadError extends Error {
-  constructor(readonly reference: string) {
+  readonly refused: boolean;
+  constructor(
+    readonly reference: string,
+    cause?: unknown,
+  ) {
     super("read failed");
+    this.refused = isRefusal(cause);
   }
 }
 

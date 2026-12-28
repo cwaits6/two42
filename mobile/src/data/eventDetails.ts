@@ -30,7 +30,7 @@ export type AnswerDetailsRead = {
 };
 
 function failed(error: unknown, step: string): never {
-  throw new ReadError(logError("Event answer details read failed", error, { route: ROUTE, step }));
+  throw new ReadError(logError("Event answer details read failed", error, { route: ROUTE, step }), error);
 }
 
 /**

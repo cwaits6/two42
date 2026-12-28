@@ -115,12 +115,12 @@ export async function saveCoverPhoto(
 export async function coverFile(client: SupabaseClient, storedUrl: string): Promise<{ uri: string; jpeg: ArrayBuffer }> {
   const step = "download_cover";
   const link = (await signStoredPhotos(client, [storedUrl])).get(storedUrl);
-  if (!link) throw new ReadError(logError("Cover photo download failed", { code: "no_link" }, { route: "/g/[groupId]/calendar/new", step }));
+  if (!link) throw new ReadError(logError("Cover photo download failed", { code: "no_link" }, { route: "/g/[groupId]/calendar/new", step }), { code: "no_link" });
   try {
     const file = await File.downloadFileAsync(link, new File(Paths.cache, `cover-${randomUUID()}.jpg`));
     return { uri: file.uri, jpeg: await file.arrayBuffer() };
   } catch (error) {
-    throw new ReadError(logError("Cover photo download failed", error, { route: "/g/[groupId]/calendar/new", step }));
+    throw new ReadError(logError("Cover photo download failed", error, { route: "/g/[groupId]/calendar/new", step }), error);
   }
 }
 

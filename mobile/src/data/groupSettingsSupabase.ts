@@ -37,7 +37,7 @@ const SETTINGS_COLUMNS =
   "calendar_meeting_details, calendar_event_notes, calendar_event_location, event_reminders_enabled, event_reminder_default_days, supper_club_enabled, supper_about_hosting, chat_enabled";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 const refused = (message: string): { ok: false; message: string } => ({ ok: false, message });

@@ -31,7 +31,7 @@ const SETTINGS_COLUMNS = "enabled, reminder_days, schedule, window_weeks, date_f
 const TEAM_ROW_COLUMNS = "id, name, description, color, icon, is_serving_role, join_requests_open, display_order";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 /** A hidden person has no role or household role to read. */

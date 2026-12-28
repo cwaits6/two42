@@ -41,7 +41,7 @@ export const ENTRY_REMOVED =
 const SAVE_ACTION = "save the About page";
 
 function fail(what: string, error: unknown, step: string): never {
-  throw new ReadError(logError(what, error, { route: ROUTE, step }));
+  throw new ReadError(logError(what, error, { route: ROUTE, step }), error);
 }
 
 export async function groupAbout(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<GroupAbout> {

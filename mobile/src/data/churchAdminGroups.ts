@@ -36,7 +36,7 @@ export type ChurchGroupPerson = { id: string; name: string; leader: boolean };
 export type ChurchGroup = { id: string; name: string; description: string | null; people: ChurchGroupPerson[] };
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 /** A many-to-one embed through a composite key may come back as an array. */

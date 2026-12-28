@@ -23,7 +23,7 @@ const ROUTE = "/g/[groupId]/group/supper-club/rotation";
 type Result = { data: unknown; error: unknown };
 
 function rows<T>(result: Result, step: string): T[] {
-  if (result.error) throw new ReadError(logError("Supper club read failed", result.error, { route: ROUTE, step }));
+  if (result.error) throw new ReadError(logError("Supper club read failed", result.error, { route: ROUTE, step }), result.error);
   return (Array.isArray(result.data) ? result.data : []) as T[];
 }
 

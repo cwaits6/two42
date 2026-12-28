@@ -15,7 +15,7 @@ const PAGE = 500;
 type Page = { data: unknown[] | null; error: unknown };
 
 function fail(what: string, error: unknown, step: string): never {
-  throw new ReadError(logError(what, error, { route: ROUTE, step }));
+  throw new ReadError(logError(what, error, { route: ROUTE, step }), error);
 }
 
 /** Every row of an ordered read, a page at a time, so the row limit never drops any. */

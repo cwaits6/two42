@@ -78,7 +78,7 @@ async function readCancelledEvents(client: SupabaseClient, groupId: string | nul
       .order("occurrence_date")
       .range(from, to),
   );
-  if (error) throw new ReadError(logError("Cancelled events read failed", error, { route: ROUTE, step: "cancelled_events" }));
+  if (error) throw new ReadError(logError("Cancelled events read failed", error, { route: ROUTE, step: "cancelled_events" }), error);
   return data ?? [];
 }
 
@@ -114,7 +114,7 @@ export async function withCancelledSeries(client: SupabaseClient, columns: strin
   const missing = [...new Set(rows.flatMap((row) => (row.cancel_placeholder && row.series_id && !held.has(row.series_id) ? [row.series_id] : [])))];
   if (missing.length === 0) return rows;
   const { data, error } = await client.from("events").select(columns).eq("org_id", viewer.orgId).eq("group_id", groupId).in("id", missing);
-  if (error) throw new ReadError(logError("Event series read failed", error, { route: ROUTE, step: "events" }));
+  if (error) throw new ReadError(logError("Event series read failed", error, { route: ROUTE, step: "events" }), error);
   return [...rows, ...((data ?? []) as unknown as Event[])];
 }
 
@@ -143,7 +143,7 @@ export async function cancelledSaveLine(client: SupabaseClient, viewer: Viewer, 
 }
 
 async function editIsCancelled(client: SupabaseClient, viewer: Viewer, groupId: string, eventId: string, occurrence: string | null): Promise<boolean> {
-  const failed = (error: unknown) => new ReadError(logError("Event cancel check failed", error, { route: `${ROUTE}/[id]/edit`, step: "events" }));
+  const failed = (error: unknown) => new ReadError(logError("Event cancel check failed", error, { route: `${ROUTE}/[id]/edit`, step: "events" }), error);
   const { row, error } = await readMarks(client, viewer, groupId, eventId);
   if (error) throw failed(error);
   if (row?.event_cancelled_at || row?.date_cancelled_at) return true;

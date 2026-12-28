@@ -37,7 +37,7 @@ import type { GroupMembership, Viewer } from "./types";
 type Page = { data: unknown[] | null; error: unknown };
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 /**
