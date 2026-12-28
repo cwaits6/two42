@@ -78,9 +78,10 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Eight free ports together: the stack's and the web app's.
+# Eight free ports together: the stack's and the web app's. Below 49152, where macOS
+# takes the port of any outgoing connection, which could hold one of them.
 first_port=
-for candidate in $(seq 57100 20 58900); do
+for candidate in $(seq 45100 20 46900); do
   free=1
   for offset in 0 1 2 3 4 5 6 7; do
     if nc -z 127.0.0.1 $((candidate + offset)) 2>/dev/null; then free=0; fi
@@ -90,7 +91,7 @@ for candidate in $(seq 57100 20 58900); do
     break
   fi
 done
-[ -n "$first_port" ] || die "No free ports between 57100 and 58900."
+[ -n "$first_port" ] || die "No free ports between 45100 and 46900."
 api_url="http://127.0.0.1:$first_port"
 web_port=$((first_port + 7))
 web_url="http://127.0.0.1:$web_port"
