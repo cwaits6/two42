@@ -2,8 +2,9 @@
 # Checks what run-android.sh does with its emulator and its flows, with
 # stand-ins for adb, emulator and maestro, so it needs no Android SDK and
 # starts no emulator: what passes and fails a run, the one retry, that every
-# run --dry-run lists is made with its own flow and role, and that no emulator
-# or definition is left behind. Which flows it chooses is run-android.test.sh's.
+# run --dry-run lists is made with its own flow and role, that the log and
+# devices.txt list what Android leaves out, and that no emulator or definition
+# is left behind. Which flows it chooses is run-android.test.sh's.
 # Usage: run-android-device.test.sh
 set -euo pipefail
 
@@ -112,6 +113,18 @@ MAESTRO="0" run
 check "a flow that passes passes the run" "0 1" "$status $(tries)"
 check "its screenshot is kept" yes "$([ -f "$tmp/out/screenshots/pixel-8-default.png" ] && echo yes || echo no)"
 clean "after a pass"
+
+cp "$tmp/maestro/android-holds.txt" "$tmp/holds.txt"
+echo 'hold|church-admin|A reason for the test.' >>"$tmp/maestro/android-holds.txt"
+holds=$("$tmp/maestro/run-android.sh" --holds)
+check "the list has the held group, with its reason" 1 "$(grep -cxF -- '- held group church-admin: A reason for the test.' <<<"$holds" || true)"
+GROUPS_TOO=church-admin MAESTRO="0" run
+check "a run with a held group makes the other runs" "0 1" "$status $(tries)"
+# The lines of the list that a file lacks.
+missing_from() { grep -vxFf "$1" <<<"$holds" || true; }
+check "the log lists every skipped step and held group" "" "$(missing_from "$tmp/output")"
+check "devices.txt lists every skipped step and held group" "" "$(missing_from "$tmp/out/devices.txt")"
+mv "$tmp/holds.txt" "$tmp/maestro/android-holds.txt"
 
 MAESTRO="1 0" run
 check "a flow that passes on its second try passes the run" "0 2" "$status $(tries)"
