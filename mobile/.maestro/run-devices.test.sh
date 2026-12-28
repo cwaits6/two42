@@ -362,6 +362,25 @@ check "a shared file alone names itself as the reason" \
   "flows: every group (mobile/src/data/backend.ts changed, and no other path names a flow group)" \
   "$(reason_for mobile/src/data/backend.ts)"
 
+# --touched, which npm run ios:check uses: a shared file under src/ adds what
+# the rest of the change calls for, or a few groups, and never every group.
+touched_for() {
+  printf '%s\n' "$@" >"$tmp/paths"
+  "$PIN/run-devices.sh" --changed "$tmp/paths" --touched --dry-run 2>/dev/null
+}
+check "touched: a shared file with a prayer screen runs the prayer flow" \
+  "$("$PIN/run-devices.sh" --groups prayer --dry-run 2>/dev/null)" \
+  "$(touched_for "mobile/src/theme/tokens.ts" "mobile/src/screens/PrayerCard.tsx")"
+check "touched: a shared file alone runs Home, the directory and events" \
+  "$("$PIN/run-devices.sh" --groups "roles directory events" --dry-run 2>/dev/null)" \
+  "$(touched_for "mobile/src/theme/tokens.ts")"
+check "touched: a dependency change still runs every group" \
+  "$("$PIN/run-devices.sh" --groups all --dry-run 2>/dev/null)" \
+  "$(touched_for "mobile/package.json")"
+check "touched: a patch still runs every group" \
+  "$("$PIN/run-devices.sh" --groups all --dry-run 2>/dev/null)" \
+  "$(touched_for "mobile/patches/some-package.patch")"
+
 # --added: a new file outside the routes reaches a screen only through what
 # imports it, which the same change lists.
 added_for() {
@@ -795,6 +814,12 @@ for file in LICENSE LICENSE-EXCEPTION.md; do
   printf '%s\n' "$file" >"$tmp/paths"
   check "this folder: $file runs the licenses flow" "$(live --groups licenses)" "$(live --changed "$tmp/paths")"
 done
+
+# A failed run's label gives back the group that runs it again.
+flow_groups_for() { "$HERE/../scripts/flow-groups.sh" "$@" 2>/dev/null || echo none; }
+check "flow-groups.sh names each run's group once" "tabs setup roles events" \
+  "$(flow_groups_for iphone-standard-default iphone-standard-default-setup iphone-standard-leader iphone-standard-events-leader iphone-standard-leader)"
+check "flow-groups.sh refuses a label no group makes" none "$(flow_groups_for iphone-standard-nothing)"
 
 # The local check and the workflow choose alike only when both hand this
 # folder's script the changed and the added paths, listed the same way.

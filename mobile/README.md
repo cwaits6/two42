@@ -326,6 +326,13 @@ nightly run too:
   `package.json` run every group, so it runs for those too.
 - Tests, Markdown files and `scripts/` under `mobile/` add nothing.
 
+`npm run ios:check` with no group named chooses by the same table with one
+difference (`--touched`): a shared path under `src/` that would run every group
+adds whatever the rest of the change calls for, or roles, directory and events
+when it calls for none. `package.json`, `app.config.ts`, `patches/` and the
+rest outside `src/` still run every group. A run of every group on `main` each
+night (`npm run ios:check -- all`) covers the screens this leaves out.
+
 The `ios-screenshots` label on a pull request that changes only web files
 therefore runs the tabs flow only, plus licenses when one of the two license
 files changes.
@@ -484,7 +491,8 @@ The group names are `setup`, `reduce-transparency` and the files in
 `.maestro/groups/` (see "Which flows run when"); an unknown name stops it
 before anything is built. With no name, it lists the paths this branch changes
 against `origin/main`, committed or not, and lets `run-devices.sh` choose from
-them as it does on a pull request, so fetch `origin/main` first.
+them, so fetch `origin/main` first. A shared file under `src/` does not add
+every group here, as it does on a pull request.
 
 It builds the demo app once per native fingerprint, as CI does, and keeps the
 `.app` in `~/.cache/two42-ios-check/`, shared by every worktree. When the

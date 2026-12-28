@@ -20,6 +20,10 @@
 #   roles runs only as a leader; its member and church admin runs wait for the
 #   nightly --all run. The tabs, setup and directory flows still run as a
 #   member.
+#   With --touched as well (npm run ios:check with no group named), a path under
+#   mobile/src/ that would run every group counts as "with" instead, and a
+#   change that names no group runs $wide_groups. The full run on main covers
+#   the screens this leaves out.
 # - With --groups "NAME ...", the tab flow and the named groups, by the same
 #   rules as a pull request; "all" names every group but reduce-transparency,
 #   which runs only when named, and "tabs" adds nothing. An unknown name is
@@ -47,9 +51,9 @@
 # overlaps the app build.
 # SIM_PREFIX (default ci) starts the name of each simulator it creates.
 # Usage: run-devices.sh [--all] [--shard K/N] --boot STATE
-#        run-devices.sh [--all | --changed FILE [--added FILE] | --groups NAMES] [--shard K/N] [--prebooted STATE] APP OUT
-#        run-devices.sh [--all | --changed FILE [--added FILE] | --groups NAMES] [--shard K/N] --dry-run
-#        run-devices.sh [--all | --changed FILE [--added FILE] | --groups NAMES] --parts N
+#        run-devices.sh [--all | --changed FILE [--added FILE] [--touched] | --groups NAMES] [--shard K/N] [--prebooted STATE] APP OUT
+#        run-devices.sh [--all | --changed FILE [--added FILE] [--touched] | --groups NAMES] [--shard K/N] --dry-run
+#        run-devices.sh [--all | --changed FILE [--added FILE] [--touched] | --groups NAMES] --parts N
 set -euo pipefail
 
 all=false
@@ -58,6 +62,7 @@ prebooted=
 changed=
 changed_given=false
 added=
+touched=false
 dry_run=false
 groups_given=false
 named=
@@ -73,6 +78,7 @@ while [ $# -gt 0 ]; do
     --prebooted) prebooted=$2; shift 2 ;;
     --changed) changed=$2; changed_given=true; shift 2 ;;
     --added) added=$2; shift 2 ;;
+    --touched) touched=true; shift ;;
     --dry-run) dry_run=true; shift ;;
     *) break ;;
   esac
@@ -142,6 +148,9 @@ if $groups_given; then
     esac
   done
 fi
+if $touched && ! $changed_given; then
+  fail_usage "--touched needs --changed"
+fi
 if [ -n "$shard" ]; then
   case "$shard" in
     [1-9]/[1-9]) ;;
@@ -156,6 +165,10 @@ if [ -n "$parts" ]; then
   esac
   [ -z "$shard" ] || fail_usage "--parts and --shard can't be given together"
 fi
+
+# What --touched runs for a shared change that names no group: Home and the
+# lists, forms and pages most screens are built like.
+wide_groups="roles directory events"
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
 # "all" runs every group, "none" adds nothing to the tab flow, "with" adds
@@ -401,6 +414,9 @@ choose() {
         *) found=none ;;
       esac
     fi
+    if $touched && [ "$found" = all ]; then
+      case "$path" in mobile/src/*) found=with ;; esac
+    fi
     case "$found" in
       all)
         chosen=$pr_every_group
@@ -422,6 +438,12 @@ choose() {
   done <"$changed"
   chosen=${chosen# }
   if [ -z "$chosen" ] && [ -n "$shared" ]; then
+    if $touched; then
+      for group in $wide_groups; do
+        case " $every_group " in *" $group "*) chosen="$chosen${chosen:+ }$group" ;; esac
+      done
+      return 0
+    fi
     chosen=$pr_every_group
     why="$shared changed, and no other path names a flow group"
   fi
@@ -464,6 +486,7 @@ elif $groups_given; then
 elif $changed_given; then
   selection=(--changed "$changed")
   [ -z "$added" ] || selection+=(--added "$added")
+  ! $touched || selection+=(--touched)
 fi
 
 # A choice of more flow runs than this is worth splitting across simulator

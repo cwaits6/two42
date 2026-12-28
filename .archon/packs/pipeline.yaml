@@ -12,8 +12,13 @@ settings:
   # Two open branches may add migrations at once (AGENTS.md); they merge one at a time.
   migration_slots: "2"
   # A change to the phone app passes the local simulator check on its head before it merges.
-  # It waits in line up to 90 minutes for a check that is already running.
-  device_check: cd mobile && IOS_CHECK_WAIT=5400 npm run ios:check
+  # It runs the screens the change touches; device_check_full runs every screen on main each
+  # night. Runs of the pack take turns in order; the wait is for a check started by hand.
+  device_check: cd mobile && IOS_CHECK_WAIT=21600 npm run ios:check
+  device_check_full: cd mobile && IOS_CHECK_WAIT=21600 npm run ios:check -- all
+  # Runs again here the flows a GitHub Mac failed, before anyone is asked about them.
+  device_check_flows: cd mobile && groups=$(scripts/flow-groups.sh $FLOWS) && IOS_CHECK_WAIT=21600 npm run ios:check -- $groups
+  device_screenshots: mobile/build/ios-check/run/screenshots
   device_paths: mobile/
   # The iPhone jobs wait hours for one of GitHub's few Macs, so they never hold up a merge;
   # device_check is the gate. One that ran and failed still goes to the maintainer.
