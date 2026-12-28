@@ -5,3 +5,4 @@
 # leader's own group has no team.
 pr|team-page-member|team-page.yaml|member
 pr|team-page-church-admin|team-page.yaml|admin
+helper|tap-form-button.yaml
