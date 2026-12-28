@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import type { ContentMenuItem } from "@/components/moderation/ContentMenu";
+import type { ItemMenuEntry } from "@/components/serving/ItemMenu";
 import type { TeamPageItem } from "@/lib/serving/teamPage";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,8 +22,8 @@ vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // The menu opens on a real pointer; its items are what matters here.
-vi.mock("@/components/moderation/ContentMenu", () => ({
-  ContentMenu: ({ items, label }: { items: ContentMenuItem[]; label: string }) =>
+vi.mock("@/components/serving/ItemMenu", () => ({
+  ItemMenu: ({ items, label }: { items: ItemMenuEntry[]; label: string }) =>
     createElement("div", { "data-menu": label }, items.map((item) => createElement("button", { key: item.label, onClick: item.onSelect }, item.label))),
 }));
 

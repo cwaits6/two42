@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { ExternalLink, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { ContentMenu } from "@/components/moderation/ContentMenu";
 import { cleanUpTeamFiles } from "@/components/serving/addTeamPdf";
+import { ItemMenu } from "@/components/serving/ItemMenu";
 import { TeamItemDialog, type TeamItemForm } from "@/components/serving/TeamItemDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -130,7 +130,7 @@ export function TeamFiles({ teamId, items, canEdit }: TeamFilesProps) {
                     </button>
                   )}
                   {canEdit && (
-                    <ContentMenu
+                    <ItemMenu
                       label={`More actions for ${item.title}`}
                       returnFocus={returnFocus}
                       items={[
