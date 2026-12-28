@@ -398,7 +398,7 @@ choose() {
     why="the list of changed paths is missing or empty"
     return 0
   fi
-  local shared=
+  local shared='' outside=''
   while IFS= read -r path || [ -n "$path" ]; do
     [ -n "$path" ] || continue
     groups_for "$path"
@@ -418,6 +418,8 @@ choose() {
         '"mobile/'*) ;;
         # Metro picks an added platform file for importers that never changed.
         mobile/*.ios.ts | mobile/*.ios.tsx | mobile/*.native.ts | mobile/*.native.tsx) ;;
+        # Here an added screen runs every group even beside a path that names one.
+        mobile/src/screens/*) $touched || ! is_added "$path" || found=with ;;
         mobile/src/*) ! is_added "$path" || found=with ;;
         mobile/*) ;;
         *) found=none ;;
@@ -433,6 +435,7 @@ choose() {
       none) continue ;;
       with)
         shared=${shared:-$path}
+        case "$path" in mobile/src/*) ;; *) outside=${outside:-$path} ;; esac
         continue
         ;;
     esac
@@ -445,14 +448,14 @@ choose() {
   done <"$changed"
   chosen=${chosen# }
   if [ -z "$chosen" ] && [ -n "$shared" ]; then
-    if $touched; then
+    if $touched && [ -z "$outside" ]; then
       for group in $wide_groups; do
         case " $every_group " in *" $group "*) chosen="$chosen${chosen:+ }$group" ;; esac
       done
       return 0
     fi
     chosen=$pr_every_group
-    why="$shared changed, and no other path names a flow group"
+    why="${outside:-$shared} changed, and no other path names a flow group"
   fi
 }
 

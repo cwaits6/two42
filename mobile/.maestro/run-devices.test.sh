@@ -363,7 +363,7 @@ check "a shared file alone names itself as the reason" \
   "$(reason_for mobile/src/data/backend.ts)"
 
 # --touched, which npm run ios:check uses: a shared file under src/ adds what
-# the rest of the change calls for, or a few groups, and never every group.
+# the rest of the change calls for, or a few groups.
 touched_for() {
   printf '%s\n' "$@" >"$tmp/paths"
   "$PIN/run-devices.sh" --changed "$tmp/paths" --touched --dry-run 2>/dev/null
@@ -374,6 +374,13 @@ check "touched: a shared file with a prayer screen runs the prayer flow" \
 check "touched: a shared file alone runs Home, the directory and events" \
   "$("$PIN/run-devices.sh" --groups "roles directory events" --dry-run 2>/dev/null)" \
   "$(touched_for "mobile/src/theme/tokens.ts")"
+printf '%s\n' mobile/src/screens/BrandNew.tsx >"$tmp/paths"
+check "touched: an added screen no row names runs every group" \
+  "$("$PIN/run-devices.sh" --groups all --dry-run 2>/dev/null)" \
+  "$("$PIN/run-devices.sh" --changed "$tmp/paths" --added "$tmp/paths" --touched --dry-run 2>/dev/null)"
+check "touched: the flow script alone, or beside a shared file, runs every group" \
+  "$("$PIN/run-devices.sh" --groups all --dry-run 2>/dev/null)" \
+  "$(touched_for "mobile/.maestro/run-devices.sh" "mobile/src/theme/tokens.ts")"
 check "touched: a dependency change still runs every group" \
   "$("$PIN/run-devices.sh" --groups all --dry-run 2>/dev/null)" \
   "$(touched_for "mobile/package.json")"
