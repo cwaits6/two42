@@ -89,6 +89,16 @@ appId: app.two42.mobile
       # The switch is in the upper half of the screen, so the rows it opens are below it and in view.
       - assertVisible:
           id: "event-frequency"
+      # The line is the last under Repeats, which Android's taller rows can leave behind the bottom bar.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element: "Repeats weekly"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
       - assertVisible: "Repeats weekly"
       # Scrolling down can carry the field under the header, which would take the tap.
       - scrollUntilVisible:
@@ -102,6 +112,16 @@ appId: app.two42.mobile
           id: "event-every"
       - eraseText: 3
       - inputText: "2"
+      # The line is the last under Repeats, where Android's keyboard can cover it.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element: "Repeats every 2 weeks"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
       - assertVisible: "Repeats every 2 weeks"
       - takeScreenshot: ${SHOT}-2-add-event-every
       # Left without saving, so the event added below has one date. A number pad has no key that closes it.
@@ -118,29 +138,53 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Posting to .*"
           timeout: 30000
-      # The demo suggests addresses for "200 Oak" and for nothing else.
       - tapOn:
           id: "event-location"
-      - inputText: "200 Oak"
-      - extendedWaitUntil:
-          visible: "Google Maps"
-          timeout: 15000
-      # VoiceOver reads a suggestion's two lines as one, and so does the flow.
-      - assertVisible: "200 Oak Street.*Springfield, IL, USA"
-      - takeScreenshot: ${SHOT}-2-add-event-suggestions
-      - tapOn: "200 Oak Street.*Springfield, IL, USA"
-      - extendedWaitUntil:
-          visible: "200 Oak St, Springfield, IL 62701, USA"
-          timeout: 15000
-      - assertNotVisible: "Google Maps"
+      # android-skip: address-suggestions
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            # The demo suggests addresses for "200 Oak" and for nothing else.
+            - inputText: "200 Oak"
+            - extendedWaitUntil:
+                visible: "Google Maps"
+                timeout: 15000
+            # VoiceOver reads a suggestion's two lines as one, and so does the flow.
+            - assertVisible: "200 Oak Street.*Springfield, IL, USA"
+            - takeScreenshot: ${SHOT}-2-add-event-suggestions
+            - tapOn: "200 Oak Street.*Springfield, IL, USA"
+            - extendedWaitUntil:
+                visible: "200 Oak St, Springfield, IL 62701, USA"
+                timeout: 15000
+            - assertNotVisible: "Google Maps"
+      # Android's Location is a plain field, so the address is typed whole.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - inputText: "200 Oak St, Springfield, IL 62701, USA"
+            - extendedWaitUntil:
+                visible: "200 Oak St, Springfield, IL 62701, USA"
+                timeout: 15000
       - takeScreenshot: ${SHOT}-2-add-event-location
       # hideKeyboard swipes the middle of the page, where a field of several lines takes the swipe; a tap on a label closes the keyboard.
-      - tapOn:
-          text: "Parking"
-          index: 0
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                text: "Parking"
+                index: 0
+      # Android's keyboard can cover Parking. The label over the field being typed in is always above it.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                text: "Location"
+                index: 0
+      - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
           element:
             id: "event-ask-head-counts"
@@ -154,8 +198,30 @@ appId: app.two42.mobile
           end: "50%, 60%"
       - tapOn:
           id: "event-ask-head-counts"
+      # What each switch opens is below it, and Android's taller rows leave it behind the bottom bar.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "event-allow-others"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
+                centerElement: true
       - tapOn:
           id: "event-allow-others"
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element: "Ask about childcare"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
+                centerElement: true
       - assertVisible: "Ask about childcare"
       - tapOn:
           id: "event-others-limit-increase"
@@ -186,9 +252,7 @@ appId: app.two42.mobile
       - tapOn:
           text: "Description"
           index: 0
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       - tapOn:
           id: "event-parking"
       - inputText: "Lot behind the building"
@@ -196,18 +260,14 @@ appId: app.two42.mobile
       - tapOn:
           text: "Parking"
           index: 0
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       - tapOn:
           id: "event-entrance"
       - inputText: "Side door"
       - tapOn:
           text: "Parking"
           index: 0
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       # The keyboard covered the choice, which is on screen once it closes.
       - extendedWaitUntil:
           visible:
@@ -276,9 +336,7 @@ appId: app.two42.mobile
       - tapOn:
           text: "Description"
           index: 0
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
           element:
             id: "add-co-host"
@@ -606,8 +664,7 @@ appId: app.two42.mobile
             id: "others-adults-increase"
           timeout: 10000
       - takeScreenshot: ${SHOT}-counts-4-reopened
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             id: "every-date-yes"
@@ -664,8 +721,7 @@ appId: app.two42.mobile
           visibilityPercentage: 100
           centerElement: true
       - takeScreenshot: ${SHOT}-every-4-saved
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             text: ".*Sunday Class.*"

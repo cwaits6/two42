@@ -32,62 +32,67 @@ appId: app.two42.mobile
 - tapOn: "Cancel"
 - assertNotVisible: "People already in your contacts will be added again.*"
 # Print: the More menu's second item opens the print screen; with no group checked it asks for one.
-- tapOn: "More"
-- extendedWaitUntil:
-    visible: "Print"
-    timeout: 10000
-- tapOn: "Print"
-- extendedWaitUntil:
-    visible:
-      id: "print-button"
-    timeout: 30000
-- assertVisible: "Contact list"
-- assertVisible: "With photos"
-- takeScreenshot: ${SHOT}-1c-print
-- tapOn:
-    id: "print-group-c0000000-0000-0000-0000-00000000000a"
-- extendedWaitUntil:
-    visible: "Choose at least one group\\."
-    timeout: 10000
-- takeScreenshot: ${SHOT}-1d-print-no-group
-- tapOn:
-    id: "print-group-c0000000-0000-0000-0000-00000000000a"
-- assertNotVisible: "Choose at least one group\\."
-# Name cards: its two styles with their help, the line about hidden people, and no photo choice.
-- tapOn: "Name cards"
-- extendedWaitUntil:
-    visible: "Includes people who hide their details from the directory, with only their name and photo\\."
-    timeout: 10000
-- assertVisible:
-    id: "print-style-fold"
-    selected: true
-- assertVisible: "Fold in half, Cut along the long dashed lines, then fold each card in half\\."
-- assertNotVisible: "With photos"
-- takeScreenshot: ${SHOT}-1e-print-name-cards
-- scrollUntilVisible:
-    element: "Print on both sides, Set your printer to print on both sides, flipping on the long edge\\."
-    direction: DOWN
-    timeout: 30000
-    visibilityPercentage: 100
-- tapOn:
-    id: "print-style-both-sides"
-- assertVisible:
-    id: "print-style-both-sides"
-    selected: true
-- takeScreenshot: ${SHOT}-1f-print-both-sides
-- scrollUntilVisible:
-    element: "Contact list"
-    direction: UP
-    timeout: 30000
-    visibilityPercentage: 100
-- tapOn: "Contact list"
-- assertNotVisible: "Includes people who hide their details from the directory.*"
-- assertVisible: "With photos"
-- tapOn: "Done"
-- extendedWaitUntil:
-    visible:
-      id: "directory-filter"
-    timeout: 30000
+# android-skip: print
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "Print"
+          timeout: 10000
+      - tapOn: "Print"
+      - extendedWaitUntil:
+          visible:
+            id: "print-button"
+          timeout: 30000
+      - assertVisible: "Contact list"
+      - assertVisible: "With photos"
+      - takeScreenshot: ${SHOT}-1c-print
+      - tapOn:
+          id: "print-group-c0000000-0000-0000-0000-00000000000a"
+      - extendedWaitUntil:
+          visible: "Choose at least one group\\."
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1d-print-no-group
+      - tapOn:
+          id: "print-group-c0000000-0000-0000-0000-00000000000a"
+      - assertNotVisible: "Choose at least one group\\."
+      # Name cards: its two styles with their help, the line about hidden people, and no photo choice.
+      - tapOn: "Name cards"
+      - extendedWaitUntil:
+          visible: "Includes people who hide their details from the directory, with only their name and photo\\."
+          timeout: 10000
+      - assertVisible:
+          id: "print-style-fold"
+          selected: true
+      - assertVisible: "Fold in half, Cut along the long dashed lines, then fold each card in half\\."
+      - assertNotVisible: "With photos"
+      - takeScreenshot: ${SHOT}-1e-print-name-cards
+      - scrollUntilVisible:
+          element: "Print on both sides, Set your printer to print on both sides, flipping on the long edge\\."
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "print-style-both-sides"
+      - assertVisible:
+          id: "print-style-both-sides"
+          selected: true
+      - takeScreenshot: ${SHOT}-1f-print-both-sides
+      - scrollUntilVisible:
+          element: "Contact list"
+          direction: UP
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn: "Contact list"
+      - assertNotVisible: "Includes people who hide their details from the directory.*"
+      - assertVisible: "With photos"
+      - tapOn: "Done"
+      - extendedWaitUntil:
+          visible:
+            id: "directory-filter"
+          timeout: 30000
 - tapOn: "Female \\([0-9]+\\)"
 - takeScreenshot: ${SHOT}-2-gender
 - tapOn: "All \\([0-9]+\\)"
@@ -142,8 +147,7 @@ appId: app.two42.mobile
     id: "photo-viewer-close"
 - assertNotVisible:
     id: "photo-viewer-close"
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - tapOn: "Clear filters"
 # Ruth is in Group B and hides her details: her page has her name and photo alone.
 - tapOn:
@@ -168,8 +172,7 @@ appId: app.two42.mobile
 - assertNotVisible:
     id: "person-message"
 - takeScreenshot: ${SHOT}-5d-hidden-person
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - scrollUntilVisible:
     element:
       id: "directory-scope"
@@ -245,11 +248,9 @@ appId: app.two42.mobile
     visible: "First name \\*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-8-edit-household-member
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 # The menu sits under a page opened from the Directory.
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible: "My profile"
     timeout: 10000
@@ -316,8 +317,7 @@ appId: app.two42.mobile
     visible: "Your details are hidden from the directory\\."
     timeout: 30000
 - takeScreenshot: ${SHOT}-9d-preview-hidden
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - scrollUntilVisible:
     element: "Edit"
     direction: UP
@@ -367,7 +367,19 @@ appId: app.two42.mobile
 - tapOn:
     id: "save-contact"
 # The system can take over 40 seconds to open this form on GitHub's Macs.
-- extendedWaitUntil:
-    visible: "New Contact"
-    timeout: 90000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "New Contact"
+          timeout: 90000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: ".*:id/save_button"
+          timeout: 90000
 - takeScreenshot: ${SHOT}-11-new-contact

@@ -1,0 +1,19 @@
+# Waits for the keyboard to close. The iPhone's shows a return key; Android's
+# is a window of its own, known by the ids of its keys.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          notVisible: "return"
+          timeout: 10000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            id: ".*inputmethod.*:id/.*"
+          timeout: 30000

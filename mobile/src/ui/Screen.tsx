@@ -3,6 +3,7 @@ import { Platform, RefreshControl, ScrollView, StyleSheet, View, type ScrollView
 
 import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
 
+import { KeyboardSpace } from "./KeyboardSpace";
 import { MATERIAL_ITEM } from "./material";
 
 /**
@@ -24,23 +25,25 @@ export function Screen({
   scrollRef?: Ref<ScrollViewInstance>;
 }) {
   return (
-    <ScrollView
-      ref={scrollRef}
-      style={styles.page}
-      contentInsetAdjustmentBehavior="automatic"
-      // Without the keyboard's inset, a field or control below it can't be scrolled into view.
-      automaticallyAdjustKeyboardInsets
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.content, Platform.OS === "android" && styles.belowAddButton]}
-      refreshControl={
-        onRefresh ? (
-          <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.clay} />
-        ) : undefined
-      }
-    >
-      <View style={[styles.inner, !wide && styles.readable]}>{children}</View>
-    </ScrollView>
+    <KeyboardSpace>
+      <ScrollView
+        ref={scrollRef}
+        style={styles.page}
+        contentInsetAdjustmentBehavior="automatic"
+        // Without the keyboard's inset, a field or control below it can't be scrolled into view.
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.content, Platform.OS === "android" && styles.belowAddButton]}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.clay} />
+          ) : undefined
+        }
+      >
+        <View style={[styles.inner, !wide && styles.readable]}>{children}</View>
+      </ScrollView>
+    </KeyboardSpace>
   );
 }
 

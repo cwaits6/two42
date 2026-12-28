@@ -76,9 +76,7 @@ appId: app.two42.mobile
           visibilityPercentage: 100
       - tapOn:
           id: "announcement-comment-input"
-      - extendedWaitUntil:
-          visible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-open.yaml
       - inputText: "Count us in."
       # A tap on the heading closes the keyboard, which covers the button.
       - scrollUntilVisible:
@@ -86,9 +84,7 @@ appId: app.two42.mobile
           direction: UP
           timeout: 30000
       - tapOn: "Comments"
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
           element:
             id: "announcement-comment-post"
@@ -106,18 +102,14 @@ appId: app.two42.mobile
       - tapOn:
           id: "announcement-comment-edit"
       # The edit box opens with the keyboard up and the cursor after the text.
-      - extendedWaitUntil:
-          visible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-open.yaml
       - inputText: " See you at six."
       - scrollUntilVisible:
           element: "Comments"
           direction: UP
           timeout: 30000
       - tapOn: "Comments"
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
           element:
             id: "announcement-comment-save"
@@ -144,9 +136,21 @@ appId: app.two42.mobile
           visible: "Delete this comment\\?"
           timeout: 10000
       # The comment's own Delete is also read "Delete comment", so take the alert's.
-      - tapOn:
-          text: "Delete comment"
-          above: "Cancel"
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                text: "Delete comment"
+                above: "Cancel"
+      # Android's alert has its buttons side by side, so take its own by id.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: "android:id/button1"
+                text: "Delete comment"
       - extendedWaitUntil:
           notVisible:
             id: "announcement-comment-delete"
@@ -168,9 +172,21 @@ appId: app.two42.mobile
           visible: "Delete this comment\\?"
           timeout: 10000
       - takeScreenshot: ${SHOT}-1c-delete-comment-confirm
-      - tapOn:
-          text: "Delete comment"
-          above: "Cancel"
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                text: "Delete comment"
+                above: "Cancel"
+      # Android's alert has its buttons side by side, so take its own by id.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: "android:id/button1"
+                text: "Delete comment"
       - extendedWaitUntil:
           visible: "No comments yet\\."
           timeout: 30000
@@ -179,8 +195,7 @@ appId: app.two42.mobile
     when:
       visible: "Announcement"
     commands:
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
 - scrollUntilVisible:
     element: "News and updates for .*"
     direction: UP
@@ -202,8 +217,7 @@ appId: app.two42.mobile
           visible: ".*, (Draft|Scheduled) · .*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-2-drafts-and-scheduled
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "announcements-drafts"
@@ -220,9 +234,7 @@ appId: app.two42.mobile
       - inputText: "No group tonight."
       # The keyboard covers the publish choices; a tap off the fields closes it.
       - tapOn: "When to publish"
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       - tapOn: "Save as draft"
       - takeScreenshot: ${SHOT}-3-add-draft
       - tapOn: "Save draft"

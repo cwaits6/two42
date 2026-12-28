@@ -1,8 +1,10 @@
-import { Image } from "react-native";
+import { Image, Platform } from "react-native";
 
 import { createDemoBackend } from "./backend";
-import { DEMO_ADMIN_ID } from "./photos";
+import { DEMO_ADMIN_ID, demoPickedPhoto } from "./photos";
 import { DEMO_GROUPS, SEED_PASSWORD } from "./seedPeople";
+
+jest.mock("expo-constants", () => ({ expoConfig: { android: { package: "app.two42.mobile" } } }));
 
 const [GROUP_A, GROUP_B] = DEMO_GROUPS.map((g) => g.id);
 
@@ -95,4 +97,15 @@ describe("demo roles", () => {
     expect(await backend.waitingJoinRequests(viewer, GROUP_A)).toBe(1);
     expect(await backend.waitingJoinRequests(viewer, GROUP_B)).toBe(0);
   });
+});
+
+it("gives a picked photo an address that image tools can open on Android, where a release build names only a resource", () => {
+  const resolve = jest.mocked(Image.resolveAssetSource);
+  const os = jest.replaceProperty(Platform, "OS", "android");
+  resolve.mockReturnValue({ uri: "assets_demo_photo1", width: 1200, height: 900, scale: 1 });
+  expect(demoPickedPhoto()).toBe("android.resource://app.two42.mobile/drawable/assets_demo_photo1");
+  resolve.mockReturnValue({ uri: "http://localhost:8081/photo-1.jpg", width: 1200, height: 900, scale: 1 });
+  expect(demoPickedPhoto()).toBe("http://localhost:8081/photo-1.jpg");
+  os.restore();
+  expect(demoPickedPhoto()).toBe("http://localhost:8081/photo-1.jpg");
 });

@@ -10,19 +10,31 @@
 appId: app.two42.mobile
 ---
 - openLink: ${LINK}
-- repeat:
-    times: 30
-    while:
-      notVisible: ${ARRIVED}
+- runFlow:
+    when:
+      platform: iOS
     commands:
-      - evalScript: ${0}
-      - extendedWaitUntil:
-          visible: "Open in .two42.\\?"
-          timeout: 3000
-          optional: true
-      - runFlow:
-          when:
-            visible: "Open in .two42.\\?"
+      - repeat:
+          times: 30
+          while:
+            notVisible: ${ARRIVED}
           commands:
-            - tapOn: "Open"
-- assertNotVisible: "Open in .two42.\\?"
+            - evalScript: ${0}
+            - extendedWaitUntil:
+                visible: "Open in .two42.\\?"
+                timeout: 3000
+                optional: true
+            - runFlow:
+                when:
+                  visible: "Open in .two42.\\?"
+                commands:
+                  - tapOn: "Open"
+      - assertNotVisible: "Open in .two42.\\?"
+# Android asks nothing, so the link's screen is all there is to wait for.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: ${ARRIVED}
+          timeout: 90000

@@ -62,9 +62,19 @@ appId: app.two42.mobile
 - assertNotVisible: "Cancel event"
 - takeScreenshot: ${SHOT}-4-menu-cancelled
 # A tap outside the menu closes it, and also reaches what is under it: here, the event's date.
-# The cover photo above the date would open larger.
-- tapOn:
-    point: "20%,51%"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # The cover photo above the date would open larger.
+      - tapOn:
+          point: "20%,51%"
+# Android's menu closes on Back, and nothing under it is tapped.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
 - extendedWaitUntil:
     notVisible: "Delete event"
     timeout: 10000
@@ -182,6 +192,21 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-calendar
+# On Android one tap on the open tab can leave the event's page up.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - repeat:
+          times: 3
+          while:
+            notVisible:
+              id: "calendar-subscribe"
+          commands:
+            - runFlow:
+                file: open-tab.yaml
+                env:
+                  TAB: tab-calendar
 - extendedWaitUntil:
     visible:
       id: "calendar-subscribe"

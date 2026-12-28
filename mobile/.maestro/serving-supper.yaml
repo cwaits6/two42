@@ -77,14 +77,12 @@ appId: app.two42.mobile
     when:
       true: ${ROLE != 'leader'}
     commands:
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "serving-team-b0000000-0000-0000-0000-000000000001"
           timeout: 30000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible:
       id: "group-supper-club"

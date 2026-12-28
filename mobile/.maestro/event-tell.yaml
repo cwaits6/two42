@@ -50,12 +50,22 @@ appId: app.two42.mobile
 - eraseText: 60
 - inputText: "North landing"
 # hideKeyboard swipes the middle of the page, where a field of several lines takes the swipe; a tap on a label closes the keyboard.
-- tapOn:
-    text: "Parking"
-    index: 0
-- extendedWaitUntil:
-    notVisible: "return"
-    timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Parking"
+          index: 0
+# Android's keyboard can cover Parking. The label over the field being typed in is always above it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Location"
+          index: 0
+- runFlow: steps/keyboard-closed.yaml
 - tapOn: "Save"
 - extendedWaitUntil:
     visible: "Tell people about this change."

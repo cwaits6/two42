@@ -14,6 +14,7 @@ import { createPushDevices, type PushDb, type PushDevices } from "@/push/devices
 import { forgetThisDevice, resumeRegistration, unregisterThisDevice } from "@/push/notifications";
 import { forgetReportTarget } from "@/screens/reportTarget";
 import { setWebSignIn } from "@/shared/openWeb";
+import { forgetSharedFiles } from "@/ui/sharedFiles";
 
 function create(): { backend: Backend; push: PushDevices | null } {
   if (DEMO_MODE) return { backend: createDemoBackend(), push: null };
@@ -56,5 +57,6 @@ export const activeGroup = createActiveGroupStore({
 
 forgetOnSignOut(session, activeGroup);
 forgetOnSignOut(session, { clear: async () => forgetReportTarget() });
+forgetOnSignOut(session, { clear: async () => forgetSharedFiles() });
 
 forgetMessagesOnSignOut(session, (profileId) => backend.forgetMessages(profileId));

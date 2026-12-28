@@ -33,8 +33,7 @@ appId: app.two42.mobile
 - assertVisible:
     id: "licenses-list"
 - takeScreenshot: ${SHOT}-3-license
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible: "My profile"
     timeout: 10000

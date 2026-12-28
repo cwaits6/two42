@@ -75,8 +75,7 @@ appId: app.two42.mobile
             id: "people-notice"
           timeout: 30000
       - takeScreenshot: ${SHOT}-3-approved
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             id: "group-settings"
@@ -109,24 +108,43 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-6-invite-links
       - tapOn: "Share the .* invite link"
-      # A URL share shows the site's name and domain, not the link, and has no Close button.
-      - extendedWaitUntil:
-          visible:
-            id: "ActivityListView"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-7-share-sheet
-      - tapOn:
-          text: "Close"
-          optional: true
       - runFlow:
           when:
-            visible:
-              id: "ActivityListView"
+            platform: iOS
           commands:
-            - swipe:
-                direction: DOWN
-      - tapOn:
-          id: "BackButton"
+            # A URL share shows the site's name and domain, not the link, and has no Close button.
+            - extendedWaitUntil:
+                visible:
+                  id: "ActivityListView"
+                timeout: 30000
+            - takeScreenshot: ${SHOT}-7-share-sheet
+            - tapOn:
+                text: "Close"
+                optional: true
+            - runFlow:
+                when:
+                  visible:
+                    id: "ActivityListView"
+                commands:
+                  - swipe:
+                      direction: DOWN
+      # Android's share sheet shows the link, and closes on Back.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - extendedWaitUntil:
+                visible:
+                  id: ".*:id/content_preview_text"
+                  text: ".*/join/.*"
+                timeout: 30000
+            - takeScreenshot: ${SHOT}-7-share-sheet
+            - back
+            - extendedWaitUntil:
+                notVisible:
+                  id: ".*:id/content_preview_text"
+                timeout: 30000
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "settings-labels"

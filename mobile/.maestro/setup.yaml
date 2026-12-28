@@ -15,8 +15,19 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Step 1 of 5"
     timeout: 60000
-- assertNotVisible:
-    id: "group-chip"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible:
+          id: "group-chip"
+# Android's top bar has the menu button where the iPhone's has the chip.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible:
+          id: "menu-button"
 - takeScreenshot: ${SHOT}-1-about-you
 - scrollUntilVisible:
     element:
@@ -100,8 +111,5 @@ appId: app.two42.mobile
 - tapOn:
     id: "setup-finish"
 # Finishing lands on Home, in the member's group.
-- extendedWaitUntil:
-    visible:
-      id: "group-chip"
-    timeout: 60000
+- runFlow: steps/wait-for-tab.yaml
 - takeScreenshot: ${SHOT}-8-home

@@ -17,7 +17,17 @@ appId: app.two42.mobile
       ARRIVED: "To keep using two42, update to the latest version"
 - assertVisible:
     id: "update-screen"
-- assertVisible: "Update in the App Store"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "Update in the App Store"
+# The button names the phone's own store.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "Update in Google Play"
 - assertVisible: "Turn on automatic updates in your phone's settings to always have the latest version."
 - assertNotVisible:
     id: "sign-in-email"

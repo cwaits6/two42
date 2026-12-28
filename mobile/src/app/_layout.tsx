@@ -13,6 +13,7 @@ import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
 import { appearance } from "@/theme/appearanceChoice";
 import { useToolbarIconsLoaded } from "@/ui/Icon";
+import { forgetSharedFiles } from "@/ui/sharedFiles";
 import { useStackOptions } from "@/ui/stackOptions";
 import { UpdateGate } from "@/update/UpdateGate";
 
@@ -24,6 +25,8 @@ export default function RootLayout() {
   const options = useStackOptions();
   const [appearanceRead, setAppearanceRead] = useState(false);
   const toolbarIconsLoaded = useToolbarIconsLoaded();
+
+  useEffect(() => forgetSharedFiles(), []);
 
   // The splash stays up until the saved choice is applied, so the app never opens in the other mode.
   useEffect(() => {

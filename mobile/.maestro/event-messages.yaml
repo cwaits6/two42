@@ -51,8 +51,18 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-1b-share-sheet
       # The share sheet has no close button; a tap above it closes it.
-      - tapOn:
-          point: "50%,37%"
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                point: "50%,37%"
+      # Android's share sheet closes on Back.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
       - extendedWaitUntil:
           notVisible: ".*attendee-list-canoe-trip-.*"
           timeout: 10000

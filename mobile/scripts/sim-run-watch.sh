@@ -17,6 +17,8 @@
 # branch is watched by whoever started it. Also reported:
 # - a pull request's simulator run that failed on the commit the pull request
 #   merged, since nothing waits for it before the merge.
+# The Android emulator's jobs are left out of every finding: the issue is the
+# iPhone simulator's.
 # Needs GH_REPO and ASSIGNEE, and gh signed in; DRY_RUN=1 is passed on to the
 # report. NOW (seconds since 1970) stands in for the clock in the tests.
 # Usage: sim-run-watch.sh
@@ -36,6 +38,7 @@ since=$(jq -rn --argjson t "$((now - LOOKBACK_HOURS * 3600))" '$t | todate')
 # The job names in .github/workflows/mobile.yml this looks for.
 FULL_PART="on every screen shape, part"
 WATCH_JOB="Watch the iPhone simulator runs"
+ANDROID_JOB="Mobile Android emulator"
 
 hours_since() {
   jq -rn --arg t "$1" --argjson now "$now" '(($now - ($t | fromdateiso8601)) / 3600) | floor'
@@ -104,7 +107,8 @@ GitHub had no Mac to give it. Cancel the run and start it again by hand later, o
   fi
 
   [ "$event" = pull_request ] || continue
-  failed=$(awk -F'\t' '$3 == "failure" || $3 == "timed_out" { print "- " $1 ": " $3 }' <<<"$jobs")
+  # The Android emulator's jobs are advisory and reported nowhere yet.
+  failed=$(awk -F'\t' -v android="$ANDROID_JOB" 'index($1, android) != 1 && ($3 == "failure" || $3 == "timed_out") { print "- " $1 ": " $3 }' <<<"$jobs")
   [ -n "$failed" ] || continue
   pr=$(gh api "repos/$GH_REPO/commits/$sha/pulls" \
     --jq "[.[] | select(.head.sha == \"$sha\" and .merged_at != null)][0] | select(.) | \"#\(.number) \(.title)\"")

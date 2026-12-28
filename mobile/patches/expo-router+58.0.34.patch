@@ -1,0 +1,40 @@
+diff --git a/node_modules/expo-router/build/layouts/stack-utils/toolbar/StackToolbarButton/native.android.js b/node_modules/expo-router/build/layouts/stack-utils/toolbar/StackToolbarButton/native.android.js
+index 751ee96..ffcf99f 100644
+--- a/node_modules/expo-router/build/layouts/stack-utils/toolbar/StackToolbarButton/native.android.js
++++ b/node_modules/expo-router/build/layouts/stack-utils/toolbar/StackToolbarButton/native.android.js
+@@ -25,10 +25,32 @@ const _getIconButtonContainerColors = require("../getIconButtonContainerColors")
+ const NativeToolbarButton = (props)=>{
+     const toolbarColors = (0, _context.useToolbarColors)();
+     if (!props.source) {
+-        if (process.env.NODE_ENV !== 'production') {
+-            console.warn('Stack.Toolbar.Button on Android requires an ImageSourcePropType icon. SF Symbols and xcasset icons are not supported. Use the `icon` prop with a require() or { uri } source, or use <Stack.Toolbar.Icon src={...} />.');
++        if (!props.label) {
++            return null;
+         }
+-        return null;
++        // Patched by two42 (mobile/patches): remove this patch once expo-router draws a Stack.Toolbar.Button
++        // that has words and no icon on Android. It is a Material text button.
++        const { expoUI: { Text, TextButton }, modifiers: { semantics } } = (0, _expoui.requireExpoUI)("Stack.Toolbar on Android requires '@expo/ui'. Install it with `npx expo install @expo/ui` and rebuild your app.");
++        return /*#__PURE__*/ (0, _jsxruntime().jsx)(_AnimatedItemContainer.AnimatedItemContainer, {
++            visible: !props.hidden,
++            children: /*#__PURE__*/ (0, _jsxruntime().jsx)(TextButton, {
++                onClick: props.onPress,
++                enabled: !props.disabled,
++                // The spoken name replaces the words only when the button gives one, as on the iPhone.
++                modifiers: props.accessibilityLabel ? [
++                    semantics({
++                        contentDescription: props.accessibilityLabel
++                    })
++                ] : undefined,
++                colors: {
++                    contentColor: props.tintColor ?? toolbarColors.tintColor ?? (0, _defaults.DEFAULT_TOOLBAR_TINT_COLOR)()
++                },
++                children: /*#__PURE__*/ (0, _jsxruntime().jsx)(Text, {
++                    maxLines: 1,
++                    children: props.label
++                })
++            })
++        });
+     }
+     const { expoUI: { Icon, IconButton } } = (0, _expoui.requireExpoUI)("Stack.Toolbar on Android requires '@expo/ui'. Install it with `npx expo install @expo/ui` and rebuild your app.");
+     // `tint={null}` tells `<Icon>` to draw the source in its original colors.

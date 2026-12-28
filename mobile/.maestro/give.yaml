@@ -80,5 +80,4 @@ appId: app.two42.mobile
           visible:
             id: "hidden-fund-open-91000000-0000-0000-0000-000000000004"
           timeout: 30000
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml

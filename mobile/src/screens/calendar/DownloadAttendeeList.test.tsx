@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Alert, Platform } from "react-native";
+import { Alert } from "react-native";
 
 import { backend } from "@/services";
 import { shareTempFile } from "@/ui/shareTempFile";
 
-import { DownloadAttendeeList, showsAttendeeDownload } from "./DownloadAttendeeList";
+import { DownloadAttendeeList } from "./DownloadAttendeeList";
 
 jest.mock("@/services", () => ({ backend: { attendeeList: jest.fn() } }));
 jest.mock("@/ui/shareTempFile", () => ({ shareTempFile: jest.fn() }));
@@ -62,12 +62,4 @@ it("shows the message when the file can't be shared", async () => {
   await show();
   await tap();
   expect(alert.mock.calls).toEqual([["Couldn't make the attendee list. Try again."]]);
-});
-
-it("shows on iPhone and iPad only", async () => {
-  expect([showsAttendeeDownload("ios"), showsAttendeeDownload("android")]).toEqual([true, false]);
-  const os = jest.replaceProperty(Platform, "OS", "android");
-  await show();
-  expect(screen.queryByTestId("event-download-list")).toBeNull();
-  os.restore();
 });

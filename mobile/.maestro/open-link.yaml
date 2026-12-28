@@ -4,13 +4,18 @@
 appId: app.two42.mobile
 ---
 - openLink: ${LINK}
-- extendedWaitUntil:
-    visible: "Open in .two42.\\?"
-    timeout: 10000
-    optional: true
+# Android asks nothing: the app is the only one that opens its own scheme.
 - runFlow:
     when:
-      visible: "Open in .two42.\\?"
+      platform: iOS
     commands:
-      - tapOn: "Open"
-- assertNotVisible: "Open in .two42.\\?"
+      - extendedWaitUntil:
+          visible: "Open in .two42.\\?"
+          timeout: 10000
+          optional: true
+      - runFlow:
+          when:
+            visible: "Open in .two42.\\?"
+          commands:
+            - tapOn: "Open"
+      - assertNotVisible: "Open in .two42.\\?"

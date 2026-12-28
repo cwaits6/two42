@@ -74,9 +74,7 @@ appId: app.two42.mobile
       - inputText: "Greeters"
       # The icons and Serving role sit under the keyboard, where a tap types a letter instead.
       - pressKey: Enter
-      - extendedWaitUntil:
-          notVisible: "return"
-          timeout: 10000
+      - runFlow: steps/keyboard-closed.yaml
       - tapOn:
           id: "team-icon-coffee"
       - scrollUntilVisible:
@@ -122,8 +120,7 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Added .* to Greeters\\."
           timeout: 30000
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "roster-menu-.*"
@@ -137,8 +134,7 @@ appId: app.two42.mobile
           visible: ".*, Team lead"
           timeout: 30000
       - takeScreenshot: ${SHOT}-5-roster
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             id: "teams-menu-b0000000-0000-0000-0000-000000000003"
@@ -168,10 +164,8 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Team settings saved."
           timeout: 30000
-      - tapOn:
-          id: "BackButton"
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
+      - runFlow: steps/back.yaml
       - extendedWaitUntil:
           visible:
             id: "group-serving"
@@ -221,8 +215,7 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Added Henry Mockingham and Chloe Mockingham to Greeters\\."
           timeout: 30000
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             id: "serving-email-team"
@@ -245,10 +238,8 @@ appId: app.two42.mobile
       - assertVisible:
           id: "team-note"
       - takeScreenshot: ${SHOT}-10-email-sent
-      - tapOn:
-          id: "BackButton"
-      - tapOn:
-          id: "BackButton"
+      - runFlow: steps/back.yaml
+      - runFlow: steps/back.yaml
       - scrollUntilVisible:
           element:
             id: "group-settings"

@@ -110,12 +110,18 @@ for, on a standard iPhone (iPhone 17, or the closest the runner has).
 - **Screenshots.** One job uploads the `mobile-screenshots` artifact, and each
   of three its own `mobile-screenshots-K`.
 
+The same push also runs those flows on an Android emulator, on Linux
+runners: "Mobile Android emulator flows", in one job or three as the iPhone's,
+with one result, "Mobile Android emulator smoke test", and the
+`mobile-android-screenshots` artifact, or `mobile-android-screenshots-K` for
+each of three (see "The Android emulator job").
+
 Each flow is stopped after 15 minutes and counted as failed. A newer push
 cancels the run still going for the push before it. Adding the
 `ios-screenshots` label starts a run too, even when the pull request changes
 only web files. A push to such a pull request starts none until the label is
-added again; one that changes the app needs no label. It is not a required
-check.
+added again; one that changes the app needs no label. The label starts no
+Android job. Neither smoke test is a required check.
 
 ### Patches to native source
 
@@ -266,11 +272,17 @@ fails the flow. The script has the flow's name, and
 Check it with `.maestro/run-devices.sh --groups <group> --dry-run` and
 `.maestro/run-devices.test.sh`, then run it: `npm run ios:check -- <group>`.
 
+The new group runs on the Android emulator too, with no other step: the
+Android job takes its runs from the same files. Run it there as well,
+`npm run android:check -- <group>`, and see "Flows on both phones" for the
+steps the two phones do differently.
+
 **On a pull request**, the job runs only the groups the changed paths call
-for, each once, at the default text size, in light mode. A group that runs as
-several roles runs only as a leader, and its member and church admin runs wait
-for the nightly run; the tabs, setup and directory flows run as a member, as
-always. Reduce Transparency, dark mode and the largest text size wait for the
+for, each once, at the default text size, in light mode. A group makes the
+runs its file marks `pr`: most run only as a leader, and their member and
+church admin runs wait for the nightly run; the tabs, setup and directory
+flows run as a member, as always, and church-admin runs three times as the
+church admin and once as a leader. Reduce Transparency, dark mode and the largest text size wait for the
 nightly run too:
 
 - The tabs group always runs.
@@ -325,6 +337,9 @@ nightly run too:
   from the simulator's address book. A patch under `patches/` and
   `package.json` run every group, so it runs for those too.
 - Tests, Markdown files and `scripts/` under `mobile/` add nothing.
+- `.maestro/run-android.sh` and `.maestro/android-holds.txt` add nothing
+  either (`.maestro/paths/android.txt`): only the Android job reads them, and
+  a change to them is not a change to a flow.
 
 `npm run ios:check` with no group named chooses by the same table with one
 difference (`--touched`): a shared path under `src/` that would run every group
@@ -403,14 +418,101 @@ about 14 flow runs and a limit of 150 minutes, and uploads its own
 .maestro/run-devices.sh --shard 2/5 --dry-run
 ```
 
+### The Android emulator job
+
+"Mobile Android emulator flows" runs the same flows on a Pixel 8 emulator
+(1080 × 2400 at 420 dpi, Android 13), on a Linux runner. It builds the same demo
+app, with the same demo data and no database, and takes no macOS runner.
+`.maestro/run-android.sh` makes the emulator, runs the flows and deletes it.
+
+- **Which flows.** The ones the iPhone job runs for the same change.
+  `run-android.sh` asks `run-devices.sh` for its list with the same changed
+  paths, so the path table, the group files and the roles are written once.
+  Each group makes its `pr` runs, once, at the default text size, in light
+  mode: church-admin three times as the church admin and once as a leader, as
+  on the iPhone. A pull request's flows go in one job or in three parts, by
+  the same count as the iPhone's.
+- **What it leaves out.** `.maestro/android-holds.txt` is the one list, and
+  the job prints it first on every run:
+  - `skip|FLOW.yaml|ID|reason` — steps of a flow that run on the iPhone only,
+    because the Android app does not have what they check. Today those are
+    the address suggestions in the event form and **Print** in the Directory.
+    The steps sit in a `platform: iOS` block under a
+    `# android-skip: ID` line; the rest of the flow runs.
+  - `hold|GROUP|reason` — a group that does not run on Android, because a
+    screen it checks is wrong there and the fix is more than a test label.
+    No group is held today, and the tabs and setup groups can never be.
+
+  Each reason is one sentence. A line with no reason, a held group or a flow
+  that does not exist, a skip with no marker and a marker with no skip each
+  stop the run before the emulator starts; `.maestro/run-android.test.sh`
+  checks that with the other checks. The Reduce Transparency run sets an
+  iPhone setting and never runs on Android.
+- **Taking a group off the list.** The pull request that fixes the screen
+  deletes the group's `hold` line and makes its flow pass:
+  `npm run android:check -- <group>`. A pull request that changes only
+  `android-holds.txt` runs the tabs flow alone in CI, so the local check is
+  the proof.
+- **What a flow leaves outside the app** is checked on Android by
+  `.maestro/checks/android/<flow>.sh`, run with the emulator's serial and the
+  time the flow started, as `.maestro/checks/<flow>.sh` is on the iPhone.
+  `contact-form.sh` reads the saved contacts from the emulator's own contacts.
+  A new one needs its row in `.maestro/paths/android.txt`.
+- **Which build.** The job saves the APK by the Android native fingerprint,
+  as the simulator job saves the `.app`. When one is saved, it replaces only
+  the JavaScript (`scripts/android-swap-bundle.sh`) and signs the APK again
+  with the debug key. An image the JavaScript requires is compiled into the
+  APK and cannot be swapped, so the swap first compares the images this
+  change bundles with the saved APK's, and the job builds with Gradle when
+  they differ. No push to `main` builds an APK: the nightly run on `main`
+  saves the one pull requests restore, and a pull request with new native
+  code builds in each of its jobs. Raise `ANDROID_APP_RECIPE` in the workflow
+  and `recipe` in `scripts/android-demo-app.sh` together when the Gradle
+  arguments change.
+
+It is not a required check: a pull request can merge while "Mobile Android
+emulator smoke test" is red. Fix a failure that ran and failed before the
+merge all the same. The check is skipped, which counts as passing, when the
+change touches no phone app path.
+
+#### Flows on both phones
+
+One flow file runs on both phones. Where Android does a step differently,
+the flow holds a `runFlow` block with `when: platform: Android` beside the
+iPhone's own in `when: platform: iOS`, so the iPhone still runs its steps as
+written. The helpers in `.maestro/steps/` hold the differences most flows
+meet:
+
+| Helper | iPhone | Android |
+| --- | --- | --- |
+| `steps/back.yaml` | The top bar's `BackButton` | The toolbar's "Navigate up" button |
+| `steps/back-to-tab.yaml` | Back until a tab's first screen | The same |
+| `steps/open-switcher.yaml` | The group chip | The menu button, then the drawer's switcher |
+| `steps/wait-for-tab.yaml` | Waits for the group chip | Waits for the menu button |
+| `steps/keyboard-open.yaml` | Waits for the keyboard's return key | Waits until a key of the keyboard is on the screen |
+| `steps/keyboard-closed.yaml` | Waits until the return key is gone | Waits until no key of the keyboard is on the screen |
+| `steps/more-choices.yaml` | Nothing: a sheet lists every choice | Taps More in the system dialog, which holds two choices |
+
+For a new step on Android: wait for the control itself with
+`extendedWaitUntil`, never for a fixed time; scroll a control clear of the
+top bar, the bottom bar, the floating Add button and the keyboard before
+tapping it; and match no text the system draws, which differs between
+Android versions. A system dialog's buttons have the ids `android:id/button1`
+(the confirming one), `button2` and `button3`.
+
 ### When each run happens
 
 | Run | When | What it does |
 | --- | --- | --- |
 | Smoke test | Every push to a pull request that changes the app | The flows the change calls for, one iPhone, in one job or three at once; not required to merge, and it keeps going after the pull request merges |
-| Cache build | A push to `main` that changes the app | Builds and saves the caches; runs no flows |
+| Android smoke test | Every push to a pull request that changes the app | The same flows on a Pixel 8 emulator, less what `android-holds.txt` lists, in one job or three at once; not required to merge |
+| Cache build | A push to `main` that changes the app | Builds and saves the caches; runs no flows and starts no Android job |
 | Full run | Nightly (`17 6 * * *` UTC), by hand, and before each TestFlight build | Tabs and setup on every shape, every flow on the standard iPhone, in five parts |
+| Android nightly run | Nightly with the full run, and by hand; never before a TestFlight build | Every flow group on the Pixel 8 emulator, each as its pull request runs, in three parts |
 | Watch | Every four hours (`41 */4 * * *` UTC) | Looks over recent runs and reports the ones below |
+
+The `ios-screenshots` label starts no Android job, and a TestFlight build
+never waits on one.
 
 GitHub starts this repository's scheduled runs late, often by many hours, and
 can skip one. A run waiting for a macOS runner is not stuck: GitHub sometimes
@@ -420,7 +522,9 @@ A Mac job GitHub cancels before its first step ran, because no runner took
 it, is run again automatically by `.github/workflows/mac-job-retry.yml`
 (`scripts/sim-run-retry.sh`), up to three attempts a run. If the third
 attempt still gets no Mac, it is reported on the simulator run issue below.
-A job that ran and failed is never run again automatically.
+A job that ran and failed is never run again automatically, with one
+exception: a failed Android job goes along when the only other jobs to run
+again are such Mac jobs, and the retry's log names it.
 
 A published release builds for TestFlight only after a full run of the
 release commit has passed, every part and the checks job.
@@ -441,6 +545,12 @@ build, and each run is reported once. It gets:
   but never gave a job, a full run with a part still waiting for a Mac after
   four hours or unfinished after ten, no scheduled full run in 36 hours, and
   a merged pull request whose simulator run on its merged commit failed.
+
+An Android emulator job that fails is filed nowhere: the issue is the
+iPhone simulator's, and both scripts leave the Android jobs out. Read a
+failed Android job on its run page; its `mobile-android-screenshots`
+artifact, or `mobile-android-screenshots-K` for a part, has the screens up to
+the failure, Maestro's output and `devices.txt`.
 
 The watch reads only the Mobile workflow's runs. A full run that a TestFlight
 build starts reports its own failures, but one GitHub never starts, or leaves
@@ -506,8 +616,17 @@ to a package with native code, `app.config.ts` or the `scripts` in
 `package.json` changes the fingerprint. At the end it prints the build path,
 the minutes each step took, the flows it ran, and the result; put those in
 the pull request's description. Screenshots and Maestro's output land in
-`build/ios-check/run`. One check runs at a time on a Mac: a second one stops at
-once, or waits in line with `IOS_CHECK_WAIT=<seconds>` set.
+`build/ios-check/run`.
+
+One phone check runs at a time on a Mac, counted across every worktree, and
+`npm run android:check` takes the same turn: two builds and two devices slow
+each other, and a slow device is what makes a flow fail. A second check
+stops at once with "Another phone check is running. Wait for it to finish, or
+set how long to wait in line." Set `IOS_CHECK_WAIT=<seconds>` to wait in line
+that long; a wait that runs out stops with "Another phone check is still
+running after N minutes. Run this again when it finishes." Stopping a check,
+by Ctrl+C or by its process id, stops everything it started, and the turn is
+free once that has ended (`scripts/phone-check-turn.sh`).
 
 It needs:
 
@@ -519,6 +638,64 @@ It needs:
 
 It downloads Maestro 2.13.0 once into `~/.cache/two42-maestro` and checks its
 SHA-256.
+
+## Check it on the Android emulator before pushing
+
+`npm run android:check` is the Android form of `npm run ios:check`: the pull
+request's Android smoke test on this Mac. It runs the tab flow and the flow
+groups you name, each as its pull request runs, at the default text size in
+light mode, on a new Pixel 8 emulator that it makes and deletes again. It
+never uses or changes an emulator made in Android Studio, and it never
+touches the local database.
+
+```bash
+cd mobile
+npm run android:check -- account          # the tab flow and the account group
+npm run android:check -- areas people     # several groups
+npm run android:check -- all              # every group, as a pull request runs them
+npm run android:check                     # the groups this branch's changes call for
+```
+
+The group names are `ios:check`'s; an unknown name stops it before anything is
+built. With no name, the changed paths choose the groups as on a pull request,
+so a shared file under `src/` can add every group. A group `.maestro/android-holds.txt` holds
+is named in the output and not run.
+
+It builds the demo APK once per native fingerprint and keeps it in
+`~/.cache/two42-android-check/`, shared by every worktree. When the saved
+APK matches, it copies it and swaps in this checkout's JavaScript
+(`scripts/android-swap-bundle.sh`); otherwise, or when this checkout's
+images are not the saved APK's, it generates the Android project and builds
+a release APK with Gradle, signed with the debug key, for this Mac's
+emulator only. At the end it prints the build path, the minutes each step
+took, the flows it ran, the result and the screenshot folder; put those in
+the pull request's description. Screenshots and Maestro's output land in
+`build/android-check/run`. It leaves no emulator running when it passes,
+fails or is stopped, and stops one that a killed check left behind when it
+next starts.
+
+It takes the same turn as `ios:check` (see above), with one difference: it
+waits in line by default, up to 60 minutes. `ANDROID_CHECK_WAIT=<seconds>`
+sets another wait, and `ANDROID_CHECK_WAIT=0` stops at once when another
+check is running.
+
+It needs, and says which is missing before it builds anything:
+
+- The Android SDK, with its emulator, platform tools and build tools.
+  `ANDROID_HOME` is `~/Library/Android/sdk` unless it is already set.
+- A JDK 17 or newer. `JAVA_HOME` is Android Studio's own,
+  `/Applications/Android Studio.app/Contents/jbr/Contents/Home`, unless it is
+  already set.
+- The emulator system image the flows run on. The check installs nothing;
+  add it in Android Studio's SDK Manager (Android 13, "Google APIs ARM 64
+  v8a System Image"), or with the SDK's command-line tools:
+
+  ```bash
+  sdkmanager "$(.maestro/run-android.sh --image)"   # system-images;android-33;google_apis;arm64-v8a
+  ```
+
+It downloads Maestro 2.13.0 once into `~/.cache/two42-maestro` and checks its
+SHA-256, as `ios:check` does.
 
 ## Run it on the Simulator
 
@@ -674,6 +851,15 @@ Messages is off or on; a menu button at the top left of each tab opens a
 drawer with the group switcher and the group's pages, in the Group tab's
 order; and each page with an Add in the iPhone's top bar has a floating Add
 button at the bottom right instead, with the same words and the same action.
+A top bar button that has words and no icon, such as Save, Edit or Cancel, is a
+Material text button with the iPhone's words, on in the same cases; the
+library draws none on Android, so `patches/` has a patch to `expo-router` that
+does. The quieter actions the iPhone keeps under More in a tab's top bar are
+under a More button there too, as the choices of a system dialog.
+A page ends where the keyboard starts (`src/ui/KeyboardSpace.android.tsx`), so a
+field low on it can be scrolled into view, and a file is shared with
+`src/ui/shareFile.android.ts`, because React Native's own share sheet leaves a
+file out on Android.
 The system Back closes the drawer first, then a sheet, then goes back one
 screen; from another tab's first screen it goes to Home, and from Home's it
 leaves the app. The predictive Back opt-in
@@ -856,7 +1042,7 @@ the app runs, so the table needs no other package and no rebuild.
 | A tab | `<NativeTabs.Trigger.Icon {...tabIcon("home", "homeFilled")} />` |
 
 Android's toolbar takes an image, not a symbol name, and leaves out a button
-that has none. So the app draws each toolbar icon from the font before the
+that has neither an image nor words. So the app draws each toolbar icon from the font before the
 first screen shows, three tries, and tries again after 10 seconds, 1 minute
 and 5 minutes and each time the app comes back to the front. Until an icon is
 drawn, and when it can't be, the toolbar shows the image of that icon that

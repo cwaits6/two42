@@ -54,12 +54,9 @@ appId: app.two42.mobile
     visible: ".*, In this group"
     timeout: 30000
 - takeScreenshot: ${SHOT}-21-add-leader
-- tapOn:
-    id: "BackButton"
-- tapOn:
-    id: "BackButton"
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
 - tapOn: "Add group"
 - extendedWaitUntil:
     visible:
@@ -67,8 +64,7 @@ appId: app.two42.mobile
     timeout: 10000
 - takeScreenshot: ${SHOT}-22-add-group
 - tapOn: "Cancel"
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - tapOn:
     id: "admin-households"
 - extendedWaitUntil:
@@ -115,10 +111,8 @@ appId: app.two42.mobile
     timeout: 30000
 - takeScreenshot: ${SHOT}-26-edit-household
 - tapOn: "Cancel"
-- tapOn:
-    id: "BackButton"
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
 - tapOn:
     id: "admin-usage"
 - extendedWaitUntil:
@@ -129,8 +123,7 @@ appId: app.two42.mobile
     visible: "/g/\\[groupId\\], 32"
     timeout: 30000
 - takeScreenshot: ${SHOT}-27-usage
-- tapOn:
-    id: "BackButton"
+- runFlow: steps/back.yaml
 - tapOn:
     id: "admin-settings"
 - extendedWaitUntil:

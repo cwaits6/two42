@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactElement } from "react";
+import { Alert } from "react-native";
 
 import { DrawerContext } from "@/member/drawer";
 
@@ -16,6 +17,7 @@ jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/ui/Avatar", () => ({ Avatar: () => null }));
 // The test runs as an iPhone, which would pick the iPhone's empty Add button.
 jest.mock("@/ui/AddFab", () => jest.requireActual("../ui/AddFab.android"));
+jest.mock("@/ui/actionSheet", () => jest.requireActual("../ui/actionSheet.android"));
 jest.mock("@/member/GroupContext", () => ({
   useGroup: () => ({ viewer: { firstName: "Henry", lastName: "Mockingham", preferredName: null, avatarUrl: null }, group: { name: "Best Group" } }),
 }));
@@ -59,5 +61,26 @@ describe("TabHeader on Android", () => {
     await render(<TabHeader title="Directory" add={{ label: "Add member", onPress }} />);
     await fireEvent.press(screen.getByRole("button", { name: "Add member" }));
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a screen's quieter actions from a 48dp More button, and shows none without them", async () => {
+    await render(<TabHeader title="Home" />);
+    await render(withDrawer(mockOptions.headerRight!()));
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+
+    const onPress = jest.fn();
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<TabHeader title="Directory" more={[{ label: "Save everyone to my contacts", onPress }]} />);
+    await render(withDrawer(mockOptions.headerRight!()));
+    const more = screen.getByRole("button", { name: "More" });
+    expect(more).toHaveStyle({ width: 48, height: 48 });
+    await fireEvent.press(more);
+    const buttons = alert.mock.calls[0][2]!;
+    expect(buttons.map((button) => button.text)).toEqual(["Cancel", "Save everyone to my contacts"]);
+    buttons[0].onPress!();
+    expect(onPress).not.toHaveBeenCalled();
+    buttons[1].onPress!();
+    expect(onPress).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
   });
 });

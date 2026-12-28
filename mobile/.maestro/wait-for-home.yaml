@@ -1,4 +1,4 @@
-# Waits for Home after sign-in, by the group chip. On a slow Mac the first
+# Waits for Home after sign-in, by its top bar (steps/wait-for-tab.yaml). On a slow Mac the first
 # Home after a clean install has sometimes not drawn within a minute, though
 # the member is signed in; a relaunch, which keeps the session, draws it. So
 # a first wait that runs out relaunches the app once and waits again.
@@ -15,7 +15,4 @@ appId: app.two42.mobile
           commands:
             - launchApp:
                 stopApp: true
-      - extendedWaitUntil:
-          visible:
-            id: "group-chip"
-          timeout: 60000
+      - runFlow: steps/wait-for-tab.yaml

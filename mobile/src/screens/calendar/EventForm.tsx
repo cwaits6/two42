@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Platform, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
+import { Alert, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
 
 import type { EditableEvent } from "@/data/eventColumns";
 import { ReadError, type WriteResult } from "@/data/backend";
@@ -1238,8 +1238,6 @@ function EventFormBody({
             />
           </Card>
         )}
-        {/* Android's top bar drops a button that has words and no image, so Save goes at the end there. */}
-        {Platform.OS === "android" ? <Button label="Save" disabled={pending || pickingCover} busy={saving} onPress={save} testID="event-save" /> : null}
         <View style={styles.end} />
       </Screen>
     </>

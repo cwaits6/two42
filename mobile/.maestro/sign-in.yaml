@@ -46,10 +46,24 @@ appId: app.two42.mobile
       - pressKey: Enter
       # iOS reports no focus for a field; the keyboard's return key reads Go
       # only once Password has it.
-      - extendedWaitUntil:
-          visible:
-            id: "Go"
-          timeout: 15000
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - extendedWaitUntil:
+                visible:
+                  id: "Go"
+                timeout: 15000
+      # Android reports the focus itself.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - extendedWaitUntil:
+                visible:
+                  id: "sign-in-password"
+                  focused: true
+                timeout: 15000
       - inputText: "p"
       # A password field reads as one dot for each character.
       - extendedWaitUntil:

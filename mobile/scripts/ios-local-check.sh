@@ -8,8 +8,9 @@
 # no group named, the paths this branch changes against origin/main, committed
 # or not, choose them, by the same table as a pull request, except that a
 # shared file under src/ does not add every group (run-devices.sh --touched).
-# One check runs at a time on a Mac: IOS_CHECK_WAIT is how many seconds to wait
-# in line for another to finish, 0 when unset.
+# One phone check runs at a time on a Mac, this one or npm run android:check:
+# IOS_CHECK_WAIT is how many seconds to wait in line for another to finish, 0
+# when unset.
 # Needs Xcode, jq, and openjdk@21 from Homebrew. Screenshots land in
 # build/ios-check/run/screenshots.
 set -euo pipefail
@@ -39,18 +40,15 @@ fi
 
 cache_root="${XDG_CACHE_HOME:-$HOME/.cache}"
 
-# Every worktree shares the saved apps and the simulator names, so one check
-# runs at a time.
-# The kernel drops the lock when the check ends, so none is ever left behind.
-lock="$cache_root/two42-ios-check/lockfile"
-mkdir -p "$(dirname "$lock")"
+# One phone check runs at a time on a Mac, iPhone or Android, in any worktree
+# (scripts/phone-check-turn.sh): they share the saved apps and the device
+# names, and two at once slow each other.
 if [ -z "${IOS_CHECK_LOCKED:-}" ]; then
-  status=0
-  IOS_CHECK_LOCKED=1 /usr/bin/lockf -s -k -t "${IOS_CHECK_WAIT:-0}" "$lock" bash scripts/ios-local-check.sh "$@" || status=$?
-  # 75 is lockf's "already locked".
-  [ "$status" != 75 ] || echo "Another ios:check is running; wait for it to finish, or set IOS_CHECK_WAIT to the seconds to wait in line." >&2
-  exit "$status"
+  IOS_CHECK_LOCKED=1 exec scripts/phone-check-turn.sh "${IOS_CHECK_WAIT:-0}" bash scripts/ios-local-check.sh "$@"
 fi
+
+# shellcheck source=mobile/scripts/stop-tree.sh
+. scripts/stop-tree.sh
 
 # Keep in step with MAESTRO_VERSION and MAESTRO_SHA256 in .github/workflows/mobile.yml.
 maestro_version=cli-2.13.0
@@ -154,7 +152,8 @@ else
 fi
 
 failed=0
-SIM_PREFIX=ios-check .maestro/run-devices.sh "${selection[@]}" "$out/app/two42.app" "$out/run" || failed=1
+SIM_PREFIX=ios-check .maestro/run-devices.sh "${selection[@]}" "$out/app/two42.app" "$out/run" <&0 &
+wait_or_stop $! || failed=1
 step "simulator flows"
 
 total=$(($(date +%s) - started))

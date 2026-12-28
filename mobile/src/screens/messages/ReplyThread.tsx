@@ -1,5 +1,5 @@
 import { BlurView } from "expo-blur";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useColorScheme, type ScrollViewInstance } from "react-native";
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, useColorScheme, type ScrollViewInstance } from "react-native";
 import { useEffect, useRef, type ReactNode } from "react";
 import Animated, { FadeIn, FadeInDown, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -78,7 +78,7 @@ export function ReplyThread({
   return (
     <Modal visible={!!original} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismissed} accessibilityViewIsModal>
       <BlurView intensity={80} tint={dark ? "dark" : "light"} style={StyleSheet.absoluteFill} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.page, { paddingTop: insets.top }]}>
+      <KeyboardAvoidingView behavior="padding" style={[styles.page, { paddingTop: insets.top }]}>
         <View style={styles.top}>
           <Text variant="label" color={colors.subtle} style={styles.grow} accessibilityRole="header">
             Conversation
