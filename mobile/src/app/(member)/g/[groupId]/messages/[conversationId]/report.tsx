@@ -11,7 +11,7 @@ export default function ReportMessageScreen() {
   const { conversationId, message } = useLocalSearchParams<{ conversationId: string; message: string }>();
   const { viewer } = useGroup();
   const router = useRouter();
-  const { state, reload } = useConversation(viewer, conversationId, "/g/[groupId]/messages/[id]/report");
+  const { state, reload } = useConversation(viewer, conversationId, "/g/[groupId]/messages/[id]/report", { fresh: true });
   const paged = usePagedTo(state.status === "ready" ? state.data : null, message ?? "");
   if (state.status === "ready" && paged) {
     return <ReportMessage viewer={viewer} conversation={state.data} messageId={message ?? ""} onClose={() => router.back()} />;

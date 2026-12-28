@@ -157,7 +157,14 @@ export type OpenConversation = Pick<Store<ConversationView>, "get" | "subscribe"
   markRead(): void;
   /** The viewer is typing; tells the others at most once every few seconds. */
   typing(): void;
+  /** Stops listening. What is held stays, so `resume` can open it again. */
   close(): void;
+  /**
+   * Opens a closed conversation again, already showing everything this phone has caught up on when the
+   * call returns. The promise ends once the server has been asked; it rejects, as refused, when the
+   * viewer is no longer in the conversation or its session on this phone has ended.
+   */
+  resume(): Promise<void>;
 };
 
 export type Started = { ok: true; conversationId: string } | { ok: false; message: string };

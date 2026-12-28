@@ -4,6 +4,13 @@ import { useCallback, useRef, useState } from "react";
 import type { BackupPrompt } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
+import { pageMemory } from "@/shared/pageMemory";
+
+// Who had nothing to be offered at the last look since the app started, so the list doesn't wait to know again.
+let nothingFor: string | null = null;
+pageMemory.alsoClear(() => {
+  nothingFor = null;
+});
 
 type Shown = Exclude<BackupPrompt, "unknown">;
 
@@ -18,7 +25,9 @@ export function useBackupPrompt(
   viewer: Viewer,
   ready: boolean,
 ): { prompt: Shown | "checking"; done: () => void; hold: (held: boolean) => void } {
-  const [result, setResult] = useState<{ user: string; prompt: Shown } | null>(null);
+  const [result, setResult] = useState<{ user: string; prompt: Shown } | null>(() =>
+    nothingFor === null ? null : { user: nothingFor, prompt: "none" },
+  );
   const shown = result?.user === viewer.userId ? result.prompt : null;
   const held = useRef(false);
   // Counts what the person did, so a read that began before it can't undo it.
@@ -30,6 +39,7 @@ export function useBackupPrompt(
       const before = acted.current;
       const show = (prompt: BackupPrompt) => {
         if (!live || acted.current !== before) return;
+        if (prompt !== "unknown") nothingFor = prompt === "none" ? viewer.userId : null;
         setResult((last) => {
           if (prompt !== "unknown") return { user: viewer.userId, prompt };
           return last?.user === viewer.userId ? last : { user: viewer.userId, prompt: "none" };

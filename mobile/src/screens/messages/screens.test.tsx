@@ -187,6 +187,7 @@ function open(initial: ConversationView) {
     typing: jest.fn(),
     photo: jest.fn(async (id: string) => `file:///photos/${id}.jpg`),
     close: jest.fn(),
+    resume: jest.fn(async () => {}),
   } satisfies OpenConversation;
   return { conversation, set: store.set };
 }

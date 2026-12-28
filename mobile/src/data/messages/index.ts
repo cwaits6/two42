@@ -73,6 +73,8 @@ export const WINDOW = 50;
 const OPEN_CATCH_UP_MS = 3000;
 /** How often an open shared chat reads again whether the viewer may remove others' messages. */
 const ROLE_REREAD_MS = 30_000;
+/** The cause of a read that found the conversation is no longer the viewer's, in the shape ReadError counts as refused. */
+const GONE = { code: "no_rows" };
 
 /** Conversations caught up at once when the app comes back: each one's steps still run one after another. */
 export const SYNC_AT_ONCE = 4;
@@ -1197,9 +1199,11 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     },
 
     async openConversation(viewer, conversationId) {
+      const ended = (what: string) => new ReadError(logError(what, undefined, { route: MESSAGES_ROUTE, step: "resume" }), GONE);
       const s = await need(viewer, "conversation");
-      const row = listed.get(conversationId) ?? (await list(s, "conversation")).find((r) => r.id === conversationId);
-      if (!row) throw new ReadError(logError("Conversation not found", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
+      const found = listed.get(conversationId) ?? (await list(s, "conversation")).find((r) => r.id === conversationId);
+      if (!found) throw new ReadError(logError("Conversation not found", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
+      let row = found;
       // A catch-up can have listed the chat without reading what it is called.
       if (isShared(row.kind) && !titles.has(row.id)) {
         await readTitles(s, [row]);
@@ -1255,6 +1259,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       // It also comes round at the moment an event's chat closes, so the open chat turns read-only then.
       let stopRoleTimer = () => {};
       const wait = () => {
+        stopRoleTimer();
         const left = file.closesAt ? Date.parse(file.closesAt) - now().getTime() : 0;
         stopRoleTimer = later(reread, left > 0 ? Math.min(left, ROLE_REREAD_MS) : ROLE_REREAD_MS);
       };
@@ -1397,6 +1402,22 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         close() {
           listeners.delete(onChange);
           stopRoleTimer();
+        },
+        async resume() {
+          if (session !== s) throw ended("Messages session changed");
+          listeners.add(onChange);
+          shown = WINDOW;
+          rebuild();
+          if (isShared(row.kind)) wait();
+          const still = (await list(s, "conversation")).find((r) => r.id === row.id);
+          if (!still) throw ended("Conversation not found");
+          row = still;
+          s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event);
+          roleRead = false;
+          readRole();
+          await s.engine.sync(row.id, row.kind).catch(() => undefined);
+          onChange();
+          void refreshNames(s, [...new Set([...people.map((p) => p.id), ...file.messages.map((m) => m.sender)])]);
         },
       };
       return conversation;

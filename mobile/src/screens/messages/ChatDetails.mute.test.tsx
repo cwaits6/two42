@@ -71,6 +71,7 @@ function conversation(): OpenConversation {
     markRead: jest.fn(),
     typing: jest.fn(),
     close: jest.fn(),
+    resume: jest.fn(async () => {}),
   };
 }
 

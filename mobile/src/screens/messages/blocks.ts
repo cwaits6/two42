@@ -3,6 +3,7 @@ import { Alert } from "react-native";
 
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
+import { pageMemory } from "@/shared/pageMemory";
 import { createStore, useStore } from "@/shared/store";
 
 import { forgetMessageable } from "./messagesState";
@@ -114,6 +115,8 @@ export async function setBlocked(viewer: Viewer, person: BlockTarget, blocked: b
   blockedFor.set({ viewerId: viewer.userId, ids });
   // Who may be messaged changes with a block, so Message on a Directory entry reads it again.
   forgetMessageable();
+  // A page kept from before would show the blocked person's posts again until its read landed.
+  pageMemory.clear();
   blockChanges.set(blockChanges.get() + 1);
   return true;
 }

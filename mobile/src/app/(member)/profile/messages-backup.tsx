@@ -9,7 +9,7 @@ import { BACKUP_COPY as COPY } from "@/screens/messages/backup/copy";
 import { KeyPage } from "@/screens/messages/backup/KeyPage";
 import { WhenUnlocked } from "@/screens/messages/lock/LockedMessages";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -29,7 +29,7 @@ export default function MessagesBackup() {
 }
 
 function BackupSettings({ viewer }: { viewer: Viewer }) {
-  const { state, reload, refresh } = useLoad(() => backend.backupStatus(viewer), [viewer.userId], "/profile/messages-backup");
+  const { state, reload, reread } = useKeptLoad("backupStatus", () => backend.backupStatus(viewer), [viewer.userId], "/profile/messages-backup");
   const [choosing, setChoosing] = useState<"offer" | "newKey" | "restore" | "restoreKey" | { key: string; stored: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -40,9 +40,9 @@ function BackupSettings({ viewer }: { viewer: Viewer }) {
   const waiting = status?.state === "waiting";
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(refresh, 5000);
+    const timer = setInterval(reread, 5000);
     return () => clearInterval(timer);
-  }, [waiting, refresh]);
+  }, [waiting, reread]);
 
   const stored = status?.state === "off" ? status.stored : undefined;
   const restorable = stored === "unknown" ? undefined : stored;
