@@ -36,6 +36,12 @@ export function Field({
           accessibilityLabel={label}
           accessibilityHint={error ?? hint}
           placeholderTextColor={colors.muted}
+          {...(Platform.OS === "android" && {
+            // Android's own cursor and selection are teal.
+            cursorColor: colors.clayText,
+            selectionHandleColor: colors.clayText,
+            selectionColor: colors.clayTint,
+          })}
           multiline={multiline ?? (whole && Platform.OS === "android" ? true : undefined)}
           style={[styles.input, multiline && styles.multiline, !!error && styles.invalid, style]}
           {...props}

@@ -37,6 +37,8 @@ export function SwitchRow({
         disabled={disabled}
         style={Platform.OS === "android" && styles.target}
         trackColor={{ true: colors.clay }}
+        // Android's own thumb is teal when on; iPhone's is already white.
+        thumbColor={Platform.OS === "android" ? colors.white : undefined}
         accessibilityLabel={label}
         accessibilityHint={detail}
         testID={testID}

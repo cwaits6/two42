@@ -28,7 +28,7 @@ export function Screen({
   /** Lets `scrollTo` reach the iPhone's real top, a negative offset under its floating header. */
   scrollToOverflowEnabled?: boolean;
 }) {
-  const { clay, paper } = useColors();
+  const { card, clay, paper } = useColors();
   const scroll = useRef<ScrollViewInstance>(null);
   useImperativeHandle(scrollRef, () => scroll.current!, []);
   return (
@@ -45,7 +45,13 @@ export function Screen({
         contentContainerStyle={[styles.content, Platform.OS === "android" && styles.belowAddButton]}
         refreshControl={
           onRefresh ? (
-            <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={clay} />
+            <RefreshControl
+              refreshing={!!refreshing}
+              onRefresh={onRefresh}
+              tintColor={clay}
+              // Android's names for the spinner and the disc under it; its own are black on white in either mode.
+              {...(Platform.OS === "android" && { colors: [clay], progressBackgroundColor: card })}
+            />
           ) : undefined
         }
       >

@@ -212,6 +212,20 @@ describe.each(PAGES)("the Android %s page", (_name, { page, params = {}, fields 
   });
 });
 
+/** Left out, each of these is drawn in Android's own teal, or in black on white. */
+it.each(["light", "dark"] as const)("draws Android's switch, cursor and refresh spinner in the app's %s colors", async (scheme) => {
+  mode.mockReturnValue(scheme);
+  const { card, clay, clayText, clayTint, white } = palette[scheme];
+  await drawn(inSetup(<Contact />));
+  const [toggle] = screen.container.queryAll((view) => /switch/i.test(view.type));
+  expect(toggle.props).toMatchObject({ thumbTintColor: white, trackColorForTrue: clay });
+  expect(inputs()[0].props).toMatchObject({ cursorColor: clayText, selectionHandleColor: clayText, selectionColor: clayTint });
+
+  await drawn(<PendingProfile />);
+  const [scroller] = screen.container.queryAll((view) => view.type === "RCTScrollView");
+  expect(scroller.props.refreshControl.props).toMatchObject({ colors: [clay], progressBackgroundColor: card });
+});
+
 /** The page's own scroll view must hold what is on it, and grow with it, or the largest text runs off a small phone. */
 it.each([
   ["an emailed link opening", "Opening your link…"],
