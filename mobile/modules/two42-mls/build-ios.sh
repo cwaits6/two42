@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 # Builds the Rust library for iPhones and for the Simulator on both Mac
 # chips, and packs it into ios/Frameworks/Two42MlsCore.xcframework. Needs
-# Xcode and rustup; rust/rust-toolchain.toml names the compiler and targets.
+# the Xcode named below and rustup; rust/rust-toolchain.toml names the compiler
+# and targets.
 set -euo pipefail
+
+# The Xcode whose build is committed. Another one writes other bytes, so CI
+# stops; elsewhere its build still serves for trying a change.
+xcode_name=27.3
+xcode_build=27C47
+installed=$(xcodebuild -version | sed -n 's/^Build version //p')
+if [ "$installed" != "$xcode_build" ]; then
+  echo "This is Xcode build ${installed:-(unknown)}; the committed library is built with Xcode $xcode_name ($xcode_build)." >&2
+  if [ -n "${CI:-}" ]; then exit 1; fi
+  echo "Warning: the library will differ from the committed one." >&2
+fi
 
 cd "$(dirname "$0")"
 out=ios/Frameworks/Two42MlsCore.xcframework
@@ -62,5 +74,18 @@ xcodebuild -create-xcframework \
   -library "$work/aarch64-apple-ios/$lib" -headers "$work/headers" \
   -library "$work/simulator/$lib" -headers "$work/headers" \
   -output "$out"
+
+# xcodebuild lists the two libraries in either order.
+python3 - "$out/Info.plist" <<'PY'
+import plistlib
+import sys
+
+path = sys.argv[1]
+with open(path, "rb") as file:
+    info = plistlib.load(file)
+info["AvailableLibraries"].sort(key=lambda library: library["LibraryIdentifier"])
+with open(path, "wb") as file:
+    plistlib.dump(info, file, sort_keys=True)
+PY
 
 ./write-checksums.sh

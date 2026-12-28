@@ -1,17 +1,35 @@
 #!/usr/bin/env bash
 # Builds the Rust library for Android phones (arm64-v8a) and the emulator on
-# Intel (x86_64) into android/src/main/jniLibs. Needs rustup and the Android
-# NDK: set ANDROID_NDK_HOME, or have one under $ANDROID_HOME/ndk.
+# Intel (x86_64) into android/src/main/jniLibs. Needs rustup and the one
+# Android NDK named below, under $ANDROID_HOME/ndk or in ANDROID_NDK_HOME.
+#
+# Two builds of one source come out byte for byte the same, whatever folder
+# they run in; compare-checksums.sh relies on it. Another NDK, or the same one
+# on a Mac instead of Linux, writes other bytes.
+# Usage: build-android.sh [--print-ndk]
 set -euo pipefail
+
+ndk_version=28.2.13676358
+if [ "${1:-}" = --print-ndk ]; then
+  echo "$ndk_version"
+  exit 0
+fi
 
 cd "$(dirname "$0")"
 
-ndk="${ANDROID_NDK_HOME:-}"
-if [ -z "$ndk" ]; then
-  sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-  ndk=$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tail -n 1)
+sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+is_pinned_ndk() {
+  [ -n "$1" ] && grep -q "^Pkg\.Revision *= *${ndk_version//./\\.} *$" "$1/source.properties" 2>/dev/null
+}
+if is_pinned_ndk "$sdk/ndk/$ndk_version"; then
+  ndk="$sdk/ndk/$ndk_version"
+elif is_pinned_ndk "${ANDROID_NDK_HOME:-}"; then
+  ndk=$ANDROID_NDK_HOME
+else
+  echo "Android NDK $ndk_version is not installed. Install it with:" >&2
+  echo "  sdkmanager --install \"ndk;$ndk_version\"" >&2
+  exit 1
 fi
-[ -n "$ndk" ] && [ -d "$ndk" ] || { echo "No Android NDK found; set ANDROID_NDK_HOME." >&2; exit 1; }
 host=$(find "$ndk/toolchains/llvm/prebuilt" -mindepth 1 -maxdepth 1 -type d | head -n 1)
 # The app's minimum Android version.
 api=24
@@ -22,19 +40,43 @@ remap="--remap-path-prefix=$PWD/rust=/two42-mls --remap-path-prefix=$cargo_home=
 export RUSTFLAGS="$remap -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=none"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$host/bin/aarch64-linux-android$api-clang"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$host/bin/x86_64-linux-android$api-clang"
-# SQLCipher and the OpenSSL it encrypts with are C, compiled with the crate
-# by the NDK's own compiler. OpenSSL's build finds that compiler on PATH.
-export ANDROID_NDK_ROOT="$ndk"
-export PATH="$host/bin:$PATH"
-c_remap="-ffile-prefix-map=$PWD/rust=/two42-mls -ffile-prefix-map=$cargo_home=/cargo"
-for target in aarch64-linux-android x86_64-linux-android; do
-  name=${target//-/_}
-  export "CC_$name=$host/bin/$target$api-clang"
-  export "AR_$name=$host/bin/llvm-ar"
-  export "RANLIB_$name=$host/bin/llvm-ranlib"
-  export "CFLAGS_$name=$c_remap"
-done
 
+# OpenSSL writes its build date into the library. Fixed, not the commit's
+# date, which would change the library on every commit.
+export SOURCE_DATE_EPOCH=0
+
+# SQLCipher and the OpenSSL it encrypts with are C, compiled with the crate
+# by the NDK's own compiler. OpenSSL also writes the compiler's name and flags
+# and two folders under its install prefix into the library, and openssl-src
+# always sets that prefix to the build folder. So the compiler is a wrapper
+# with a bare name, found on PATH, that adds what must not be recorded.
+wrappers="$PWD/rust/target/android-cc"
+rm -rf "$wrappers"
+mkdir -p "$wrappers"
+for target in aarch64-linux-android x86_64-linux-android; do
+  compiler="$target$api-clang"
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'exec %q "$@"' "$host/bin/$compiler"
+    printf ' %q' -Qunused-arguments \
+      "-ffile-prefix-map=$PWD/rust=/two42-mls" "-ffile-prefix-map=$cargo_home=/cargo" \
+      -UENGINESDIR '-DENGINESDIR="/usr/local/lib/engines-3"' \
+      -UMODULESDIR '-DMODULESDIR="/usr/local/lib/ossl-modules"'
+    echo
+  } >"$wrappers/$compiler"
+  chmod +x "$wrappers/$compiler"
+  name=${target//-/_}
+  export "CC_$name=$compiler"
+  export "AR_$name=llvm-ar"
+  export "RANLIB_$name=llvm-ranlib"
+  unset "CFLAGS_$name"
+done
+unset CFLAGS TARGET_CFLAGS
+export ANDROID_NDK_ROOT="$ndk"
+export PATH="$wrappers:$host/bin:$PATH"
+
+# Emptied first, so a file the build no longer makes does not stay behind.
+rm -rf android/src/main/jniLibs
 build() {
   local target=$1 abi=$2
   (cd rust && cargo build --release --locked --lib --target "$target")

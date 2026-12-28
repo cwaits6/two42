@@ -461,11 +461,11 @@ store. SQLCipher is now compiled into every library, and OpenSSL into the
 Android ones, which have no system cipher library to call: the four files are
 50.2 MB on disk, up from 20.2 MB, and on the same Mac the three iOS targets
 build in about two minutes together and the two Android ones, OpenSSL
-included, in about two and a half. The workflow compares what it builds with the
-committed checksums and reports a difference; that report becomes a failure
-once two machines have been seen to build the same bytes. So far the
-committed libraries were built on one Mac, where two builds a day apart came
-out identical; no runner has built them yet.
+included, in about two and a half. Two builds of one source with the pinned
+tools give the same bytes, so the workflow compares what it builds with the
+committed files and fails on any difference: a committed library that does
+not come from the committed source cannot pass. The module's README says how
+the build is kept the same and how to move a pinned tool.
 
 Android: the crate cross-compiles for `arm64-v8a` and `x86_64`, and the
 Kotlin module compiles in a generated Android project. Running the scenarios

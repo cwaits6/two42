@@ -87,14 +87,14 @@ describe("the jobs that commit", () => {
     expect(clauses.at(-1)).toBe(last);
   });
 
-  it("commits the library only when both builds of the head succeeded, and never fails for a build", () => {
+  it("commits the library only when both libraries of the head were built, and never fails for a build", () => {
     const { job: j } = job("mobile-mls-binaries.yml", "commit-library");
     expect(j.needs).toEqual(["changes", "ios", "android"]);
     expect(j.if).toContain("needs.changes.outputs.library == 'true'");
     const guard = j.steps[0];
     expect(guard.id).toBe("builds");
-    expect(guard.env).toEqual({ IOS: "${{ needs.ios.result }}", ANDROID: "${{ needs.android.result }}" });
-    expect(guard.run).toContain('[ "$IOS" = success ] && [ "$ANDROID" = success ]');
+    expect(guard.env).toEqual({ IOS: "${{ needs.ios.outputs.built }}", ANDROID: "${{ needs.android.outputs.built }}" });
+    expect(guard.run).toContain('[ "$IOS" = true ] && [ "$ANDROID" = true ]');
     expect(guard.run).not.toContain("exit 1");
     for (const step of j.steps.slice(1)) expect(step.if).toBe("steps.builds.outputs.built == 'true'");
   });
@@ -132,6 +132,19 @@ describe("the jobs that make the files", () => {
   it("writes the license list from the head the bot commits it to", () => {
     const { steps } = job("mobile-mls-binaries.yml", "notices").job;
     expect(steps[0].with.ref).toBe("${{ github.event.pull_request.head.sha }}");
+  });
+
+  it.each(["ios", "android"])("uploads the %s library before the comparison that can fail the job", (id) => {
+    const { job: j } = job("mobile-mls-binaries.yml", id);
+    expect(j.outputs.built).toBe("${{ steps.upload.outcome == 'success' }}");
+    expect(j["continue-on-error"]).toBeUndefined();
+    const upload = j.steps.findIndex((s) => s.id === "upload");
+    const compare = j.steps.findIndex((s) => s.run === `./compare-checksums.sh ${id}`);
+    expect(j.steps[upload].uses).toMatch(/^actions\/upload-artifact@/);
+    expect(j.steps[upload].with.name).toBe(`two42-mls-${id}`);
+    expect(compare).toBeGreaterThan(upload);
+    expect(j.steps[compare].if).toBeUndefined();
+    expect(j.steps[compare]["continue-on-error"]).toBeUndefined();
   });
 
   it("keeps the required checks' names", () => {

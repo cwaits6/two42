@@ -213,8 +213,9 @@ A macOS job starts only for one of these:
 
 `.github/workflows/mobile-mls-binaries.yml` follows the same rule for the
 encryption library: its macOS job builds the iOS library when the Rust crate,
-`build-ios.sh`, the checksum scripts, `checksums.txt` or the workflow changes,
-and a change to `build-android.sh` alone starts none.
+`build-ios.sh`, the built files under `ios/Frameworks/`, the checksum scripts,
+`checksums.txt` or the workflow changes, and a change to `build-android.sh` or
+to the built Android files alone starts none.
 
 Which flows a pull request's macOS job then runs depends on the paths it
 changes. The flows run in groups. Three are built into `.maestro/run-devices.sh`:

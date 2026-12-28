@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Answers whether a pull request's committed encryption library is out of
-# date, so the bot commits a new build only when one is needed. Two builds of
-# one source differ, so the answer comes from what changed, never from hashes.
+# date, so the bot commits a new build only when one is needed. It decides
+# before anything is built, so the answer comes from what changed, never from
+# hashes.
 #
 # The library is out of date when the pull request changes a path in
 # LIBRARY_PATHS (patterns as in paths-changed.sh, separated by spaces) and its

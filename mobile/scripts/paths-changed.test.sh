@@ -65,6 +65,10 @@ expect true mobile-mls-binaries.yml IOS "$MLS/rust/src/lib.rs"
 expect true mobile-mls-binaries.yml IOS "$MLS/rust/Cargo.lock"
 expect true mobile-mls-binaries.yml IOS "$MLS/compare-checksums.sh"
 expect true mobile-mls-binaries.yml IOS "$MLS/checksums.txt"
+expect true mobile-mls-binaries.yml IOS "$MLS/ios/Frameworks/Two42MlsCore.xcframework/ios-arm64/libtwo42_mls_core.a"
+expect true mobile-mls-binaries.yml IOS "$MLS/ios/Frameworks/Two42MlsCore.xcframework/Info.plist"
+expect false mobile-mls-binaries.yml IOS "$MLS/android/src/main/jniLibs/arm64-v8a/libtwo42_mls_core.so"
+expect false mobile-mls-binaries.yml IOS "$MLS/ios/src/Two42MlsModule.swift"
 expect true mobile-mls-binaries.yml IOS .github/workflows/mobile-mls-binaries.yml
 expect true mobile-mls-binaries.yml IOS "$MLS/build-android.sh" "$MLS/rust/build.rs"
 
@@ -74,6 +78,8 @@ expect false mobile-mls-binaries.yml ANDROID "$MLS/build-ios.sh"
 expect true mobile-mls-binaries.yml ANDROID "$MLS/build-android.sh"
 expect true mobile-mls-binaries.yml ANDROID "$MLS/rust/src/lib.rs"
 expect true mobile-mls-binaries.yml ANDROID "$MLS/checksums.txt"
+expect true mobile-mls-binaries.yml ANDROID "$MLS/android/src/main/jniLibs/arm64-v8a/libtwo42_mls_core.so"
+expect false mobile-mls-binaries.yml ANDROID "$MLS/ios/Frameworks/Two42MlsCore.xcframework/ios-arm64/libtwo42_mls_core.a"
 expect true mobile-mls-binaries.yml ANDROID .github/workflows/mobile-mls-binaries.yml
 
 expect false mobile-mls-binaries.yml IOS mobile/scripts/licenses/rust.js
