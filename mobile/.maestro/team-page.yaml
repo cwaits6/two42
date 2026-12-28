@@ -153,7 +153,6 @@ appId: app.two42.mobile
       - takeScreenshot: ${SHOT}-5-moved
       - tapOn:
           id: "team-item-more-2"
-      - runFlow: steps/more-choices.yaml
       - tapOn: "Delete"
       - extendedWaitUntil:
           visible: "Delete Door rota?"
