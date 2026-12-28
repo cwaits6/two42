@@ -2395,7 +2395,7 @@ Three `SECURITY DEFINER` functions, first in
 are in `20261125000000_household_and_deletion_rules.sql`, and
 `family_directory_people()`'s in `20261208000000_profile_fields.sql`, which adds a
 child's `graduation_year` to each person and changes nothing else. All three were
-replaced in `20270101160000_household_join_relationship.sql`, which adds
+replaced in `20270101170000_household_join_relationship.sql`, which adds
 `family_members.listed_as_adult` to the child rule and to what the directory
 returns, and changes no gate. Each has
 `search_path = ''`, and each is read or fired only as described here. Each
@@ -3475,7 +3475,7 @@ The same migration's `correct_household_primaries()` runs with its caller's
 rights and is executable by no role the API can reach. It ran once, across
 every church, from the migration.
 
-## App routes and pages (40 sites)
+## App routes and pages (41 sites)
 
 | File | Why service-role is used | Org derived from | Scoped queries |
 |------|--------------------------|------------------|----------------|
