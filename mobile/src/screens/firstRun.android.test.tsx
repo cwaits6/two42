@@ -35,6 +35,8 @@ let mockParams: Record<string, string> = {};
 let mockUrl: string | null = null;
 let mockViewer: object = {};
 let mockSpace: KeyboardSpaceProps | null = null;
+let mockWindow = { width: 360, height: 640, scale: 2, fontScale: 1 };
+let mockOptions: { title?: string; headerTitle?: (props: { children: string }) => React.ReactElement } = {};
 const mockPush = jest.fn();
 jest.mock("@/theme/tokens", () => {
   // Read as the module loads, so it is set before any other file reads a token.
@@ -68,7 +70,13 @@ jest.mock("expo-router", () => {
       createElement(jest.requireActual("react-native").Text, { onPress }, children),
   });
   return {
-    Stack: Object.assign(nothing, { Screen: nothing, Toolbar }),
+    Stack: Object.assign(nothing, {
+      Screen: ({ options }: { options: typeof mockOptions }) => {
+        mockOptions = options;
+        return null;
+      },
+      Toolbar,
+    }),
     Redirect: nothing,
     Link: ({ children, ...props }: { children: unknown }) =>
       createElement(jest.requireActual("react-native").Text, { accessibilityRole: "link", ...props }, children),
@@ -76,6 +84,7 @@ jest.mock("expo-router", () => {
     useLocalSearchParams: () => mockParams,
   };
 });
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => mockWindow }));
 jest.mock("expo-image", () => ({ Image: () => null }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "key-1" }));
@@ -108,6 +117,7 @@ beforeEach(() => {
   mockUrl = null;
   mockViewer = { role: "pending" };
   mockSpace = null;
+  mockWindow = { width: 360, height: 640, scale: 2, fontScale: 1 };
   mode.mockReturnValue("light");
   mocked.ownProfile.mockResolvedValue({ profile: PROFILE, email: "riley@example.test" } as never);
   mocked.groupInvite.mockResolvedValue(LIVE_GROUP);
@@ -248,6 +258,59 @@ describe.each(PAGES.filter(([, { fields }]) => fields))("the keyboard on the And
       expect(scroller.type).toBe("RCTScrollView");
       expect(outside.map((view) => styleOf(view).paddingBottom)).toContain(80 + 560 - 400);
     }
+  });
+});
+
+describe("the largest text on a small Android phone", () => {
+  const at = (fontScale: number) => {
+    mockWindow = { width: 360, height: 640, scale: 2, fontScale };
+  };
+  beforeEach(() => at(2));
+
+  // What a card leaves its boxes on that phone, and what four digits and the box's own padding need.
+  const ROOM = 360 - 2 * 16 - 2 * 16;
+  const GAP = 8;
+  it.each([1, 1.3, 1.5, 1.6, 2])("shows a whole year in its box at %s times the size", async (fontScale) => {
+    at(fontScale);
+    await drawn(inSetup(<AboutYou />));
+    const year = above(screen.getByLabelText("Year")).find((view) => styleOf(view).flexBasis !== undefined)!;
+    const basis = Number(styleOf(year).flexBasis);
+    expect(basis).toBe(fontScale < 1.4 ? 90 : Math.ceil(30 + 44 * fontScale));
+    const across = Math.floor((ROOM + GAP) / (basis + GAP));
+    expect(across).toBeGreaterThanOrEqual(1);
+    expect((ROOM - GAP * (across - 1)) / across).toBeGreaterThanOrEqual(26 + 44 * fontScale);
+  });
+
+  it.each([
+    ["account setup", <SetupAccountScreen key="setup" />],
+    ["household invite", <Screen key="join"><JoinHousehold token="t" /></Screen>],
+  ])("wraps the email nobody can edit on the %s page", async (_name, page) => {
+    mockParams = { token: "t" };
+    await drawn(page);
+    const email = screen.getByLabelText("Email");
+    expect(email.props).toMatchObject({ editable: false, multiline: true });
+    expect(styleOf(email).minHeight).toBeLessThan(120);
+  });
+
+  it("puts the password rule under its box, where it wraps", async () => {
+    mockParams = { token: "t" };
+    at(1);
+    await drawn(<SetupAccountScreen />);
+    expect(screen.getByTestId("setup-password").props.placeholder).toBe("At least 8 characters");
+    expect(screen.queryByText("At least 8 characters")).toBeNull();
+    at(2);
+    await drawn(<SetupAccountScreen />);
+    expect(screen.getByTestId("setup-password").props.placeholder).toBeUndefined();
+    expect(screen.getByText("At least 8 characters")).toBeTruthy();
+  });
+
+  it("keeps the add person title whole between Cancel and Add", async () => {
+    mockParams = { relationship: "other" };
+    await drawn(inSetup(<AddPerson />));
+    expect(mockOptions.title).toBe("Add someone else");
+    const Title = mockOptions.headerTitle!;
+    await drawn(<Title>{mockOptions.title!}</Title>);
+    expect(screen.getByRole("header", { name: "Add someone else" }).props).toMatchObject({ maxFontSizeMultiplier: 1, numberOfLines: 2 });
   });
 });
 

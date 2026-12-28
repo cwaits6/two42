@@ -928,7 +928,9 @@ A page ends where the keyboard starts and keeps clear of the phone's own bars
 and a camera cutout (`src/ui/KeyboardSpace.android.tsx`), and the field being
 typed in is scrolled into view. A page that is not a `Screen`, with a few words
 in the middle, takes `src/ui/PageBody.android.tsx`, which scrolls when large
-text needs it. A file is shared with `src/ui/shareFile.android.ts`, because
+text needs it. At the top of a page with a word button on the left, such as
+**Cancel**, the title is `src/ui/BarTitle.tsx`: the router's own would grow with
+the phone's text and be cut off between the buttons. A file is shared with `src/ui/shareFile.android.ts`, because
 React Native's own share sheet leaves a file out on Android.
 The system Back closes an open sheet, menu or dialog first, then goes back one
 screen; from another tab's first screen it goes to Home, and from Home's it

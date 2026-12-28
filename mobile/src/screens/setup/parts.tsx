@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Platform, StyleSheet, View, type TextInputInstance } from "react-native";
+import { Platform, StyleSheet, useWindowDimensions, View, type TextInputInstance } from "react-native";
 
 import { SETUP_STEPS, type SetupErrors, type SetupStep } from "@/screens/setupForm";
 import type { DateParts } from "@/shared/birthday";
@@ -48,6 +48,9 @@ export function LockedValue({ label, value }: { label: string; value: string }) 
 const NEXT = { returnKeyType: "next", submitBehavior: "submit" } as const;
 const LAST = { returnKeyType: "done" } as const;
 
+/** The narrowest box that shows four digits and its own padding on Android; the boxes wrap when three no longer fit. */
+const yearWidth = (fontScale: number) => Math.max(90, Math.ceil(30 + 44 * fontScale));
+
 /**
  * Month, day and optional year as numbers, the way Edit profile asks for a
  * birthday. `prefix` is the column prefix its errors are keyed by.
@@ -66,11 +69,13 @@ export function DateFields({
   hideYear?: boolean;
 }) {
   const android = Platform.OS === "android";
+  const { fontScale } = useWindowDimensions();
+  const cell = [styles.cell, android && { flexBasis: yearWidth(fontScale) }];
   const dayBox = useRef<TextInputInstance>(null);
   const yearBox = useRef<TextInputInstance>(null);
   return (
     <View style={styles.row}>
-      <View style={styles.cell}>
+      <View style={cell}>
         <Field
           label="Month"
           value={value.month}
@@ -81,7 +86,7 @@ export function DateFields({
           {...(android && { ...NEXT, onSubmitEditing: () => dayBox.current?.focus() })}
         />
       </View>
-      <View style={styles.cell}>
+      <View style={cell}>
         <Field
           ref={dayBox}
           label="Day"
@@ -94,7 +99,7 @@ export function DateFields({
         />
       </View>
       {hideYear ? null : (
-        <View style={styles.cell}>
+        <View style={cell}>
           <Field
             ref={yearBox}
             label="Year"

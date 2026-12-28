@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { backend, session } from "@/services";
 import { MIN_PASSWORD_LENGTH, passwordFieldErrors, type PasswordFieldErrors } from "@/shared/passwordRules";
@@ -8,6 +8,7 @@ import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { MIN_TARGET, type } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { useStacked } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Failed, Loading } from "@/ui/States";
@@ -23,6 +24,7 @@ const INVALID_HELP = "If you already set up your account, sign in. Otherwise ask
 
 type Done = "set_up" | "signed_up";
 
+const PASSWORD_RULE = `At least ${MIN_PASSWORD_LENGTH} characters`;
 const ACCOUNT_EXISTS = "An account already uses this email.";
 
 /** The account setup link from an invite email: choose a password, then sign in with it. */
@@ -102,6 +104,8 @@ function SetupForm({
 }) {
   const router = useRouter();
   const mounted = useMounted();
+  // Android cuts off a placeholder wider than its box, so large text puts the rule under it, where it wraps.
+  const ruleBelow = useStacked() && Platform.OS === "android";
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [share, setShare] = useState(false);
@@ -154,7 +158,7 @@ function SetupForm({
   return (
     <>
       <LinkHeading title={TITLE} kicker="Choose a password to sign in with from now on." />
-      <Field label="Email" value={email} editable={false} />
+      <Field label="Email" value={email} editable={false} whole />
       <Field
         label="Password"
         value={password}
@@ -165,7 +169,7 @@ function SetupForm({
         secureTextEntry
         autoComplete="new-password"
         textContentType="newPassword"
-        placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+        {...(ruleBelow ? { hint: PASSWORD_RULE } : { placeholder: PASSWORD_RULE })}
         error={errors.password}
         testID="setup-password"
       />

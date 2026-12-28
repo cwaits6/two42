@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
+import { Platform, StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
 
 import { themedStyles } from "@/theme/themedStyles";
 import { fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -13,9 +13,17 @@ export function Field({
   hint,
   style,
   multiline,
+  whole = false,
   ref,
   ...props
-}: TextInputProps & { label: string; error?: string | null; hint?: string; ref?: Ref<TextInputInstance> }) {
+}: TextInputProps & {
+  label: string;
+  error?: string | null;
+  hint?: string;
+  /** For a value nobody can edit: Android can't scroll such a box, so a long value wraps instead of being cut off. */
+  whole?: boolean;
+  ref?: Ref<TextInputInstance>;
+}) {
   const colors = useColors();
   const styles = useStyles();
   return (
@@ -28,7 +36,7 @@ export function Field({
           accessibilityLabel={label}
           accessibilityHint={error ?? hint}
           placeholderTextColor={colors.muted}
-          multiline={multiline}
+          multiline={multiline ?? (whole && Platform.OS === "android" ? true : undefined)}
           style={[styles.input, multiline && styles.multiline, !!error && styles.invalid, style]}
           {...props}
         />
