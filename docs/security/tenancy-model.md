@@ -918,6 +918,30 @@ and settles the notices, through the `team_join_notices_*` functions, each on
 `_org_id`. `team_join_requests_suite.sql` pins all of it, with a second church
 in the fixture.
 
+### A team's page
+
+`20270101160000_team_page.sql` adds two tables, each with `org_id` and its
+fail-closed default, the restrictive isolation floor and a composite foreign
+key that cascades from `teams`.
+
+- `team_pages` holds a team's About. It is a table and not a column on `teams`
+  because a church admin may read and update `teams` rows and gets no right to
+  About from that role.
+- `team_page_items` holds its links and PDFs, 10 at most. Neither table names
+  who added anything, so both outlive the person who did.
+
+Each has one permissive policy: `can_read_team_page(team_id)`, a non-pending
+member of the group the team is in now, so a team that moves takes its readers
+from its new group. **No client role writes either table**: the functions in
+[`service-role-inventory.md`](service-role-inventory.md), "Team page", are the
+writers, and none can change a link's address or a PDF's file.
+
+`serving_team_access()` and `serving_menu_groups()` open a team's page, and
+Serving in the menu, to everyone in the group while the team has something to
+read. That gives nobody the team's dates. `team_page_suite.sql` pins all of it,
+with a second church in the fixture, and `e2e/team-page.spec.ts` asserts the
+rendered consequence.
+
 ### Messages from hosts
 
 `20270101030000_event_host_messages.sql` adds two tables, each with `org_id` and
@@ -1709,17 +1733,20 @@ team, and one on `reported_messages` for every photo of a report that is
 deleted. `event_photo_queue_cleanup()` writes an event's cover photo when the
 event stops using it: the old one when it is changed or removed, and every file
 in the event's folder when the event itself, not one of its dates, is deleted.
+`team_file_queue_cleanup()` writes a team's PDF when its item is deleted, also
+with its team or group.
 The table is org-owned with the restrictive
 isolation policy and no permissive policy: no client role reads or writes it,
 and a check constraint keeps each key under its row's `org_id` prefix.
 
 A row goes only once Storage confirms its file removed:
 `removeMessagePhotoObjects()`, `removeReportPhotoObjects()` and, right after a
-host saves or deletes, `removePendingEventPhotos()` delete the rows of the files
-they removed, and the nightly `clean-up-expired-data` job removes
+host saves or deletes or an editor deletes a PDF, `removePendingEventPhotos()`
+and `removePendingTeamFiles()` delete the rows of the files they removed, and the nightly `clean-up-expired-data` job removes
 the rest per church and per bucket, a suspended church included, at most 1,000
 keys per call and never a key outside `<org_id>/messages/` in `message-photos`
-`<org_id>/reports/` in `report-photos` or `<org_id>/events/` in `event-images`,
+`<org_id>/reports/` in `report-photos`, `<org_id>/events/` in `event-images` or
+`<org_id>/teams/` in `team-files`,
 and deletes the rows Storage
 confirmed. Because `remove()` reports only the files it removed,
 the job first calls `storage_cleanup_pending_settle(_org_id)`, which deletes
@@ -1732,7 +1759,8 @@ reporter: Storage's uploader checks the upload policy in a savepoint it rolls
 back, so the lock `report_photo_uploadable()` takes is released before the
 file's row is written, and a photo can land after the deletion that listed the
 report's files. It also queues every event photo over a day old that no event
-names, which is an upload whose save never finished. When that call fails
+names, and every team PDF over a day old that no item lists, which are uploads
+whose save never finished. When that call fails
 the job removes nothing for that church in that run. Every one of those service-role chains filters on `org_id`; see
 [`service-role-inventory.md`](service-role-inventory.md), "Pending file
 removals".
@@ -1751,6 +1779,7 @@ avatars/       <org_id>/profiles/<profile_id>/avatar.jpg
 event-images/  <org_id>/events/<event_id>/<name>.jpg
 message-photos/ <org_id>/messages/<conversation_id>/<file>
 report-photos/ <org_id>/reports/<report_id>/<n>.jpg
+team-files/    <org_id>/teams/<team_id>/<item_id>.pdf
 ```
 
 `storage.foldername(name)` returns the folder segments excluding the
@@ -1779,6 +1808,15 @@ takes the org from a validated anchor and refuses a key under another org.
 The phone app uploads event photos directly, with the key built by
 `orgObjectPath()`, and the bucket's host-only write policies check its org, kind
 and event.
+
+Both apps upload a team's PDF directly to `team-files`, because a server
+route's request body is limited to less than the 10 MB a PDF may be. The bucket
+takes only `application/pdf` up to that size, but that is the sender's word: the
+server reads the stored bytes before it lists the item, and no SELECT policy
+opens a file no item lists. There is no UPDATE or DELETE policy, so a checked
+file can't be swapped. `delete_person()` leaves the `teams` kind alone on
+purpose: the PDFs belong to the team.
+
 `supabase/tests/storage_tenancy_suite.sql`
 proves the isolation (cross-org read/insert/update/delete all denied, with
 own-org positive controls) and pins the policy shape structurally.

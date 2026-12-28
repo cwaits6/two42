@@ -171,18 +171,12 @@ export default async function ServingPage({
   const accessMap = new Map(accessRows.map((a) => [a.team_id, a]));
   const isEnabled = (id: string) => accessMap.get(id)?.signups_on === true;
   // Signup teams and roster-only teams. With sign-ups off, a team is also
-  // listed for the people on it, the people who can edit it, everyone while it
-  // takes requests, and a person whose request waits: the card is their way to
-  // the team's page.
+  // listed for each person who can open its page: the card is their way there.
   const signupTeams = teams.filter((t) => isEnabled(t.id));
   const rosterTeams = teams.filter(
     (t) =>
       !isEnabled(t.id) &&
-      (t.is_serving_role ||
-        managesTeams ||
-        membershipMap.has(t.id) ||
-        t.join_requests_open ||
-        !!accessMap.get(t.id)?.request_asked_at)
+      (t.is_serving_role || accessMap.get(t.id)?.can_open === true)
   );
 
   const coveredByTeam = new Map<string, Set<string>>();

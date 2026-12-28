@@ -1,6 +1,6 @@
 ---
 title: Serving
-description: Find a team and ask to join it, take a Sunday on your team, change or cancel it, read a note to the team, and know which serving notices you'll get.
+description: Find a team, read what it does and open its files, ask to join it, take a Sunday on your team, change or cancel it, read a note to the team, and know which serving notices you'll get.
 sources:
   - "app/g/[groupId]/serving/**"
   - "components/serving/**"
@@ -14,6 +14,9 @@ sources:
   - "supabase/functions/_shared/email-html.ts"
   - "supabase/functions/_shared/team-request-notices.ts"
   - "supabase/migrations/20270101140000_team_join_requests.sql"
+  - "supabase/migrations/20270101160000_team_page.sql"
+  - "lib/webLinks.ts"
+  - "app/api/teams/**"
   - "lib/groups/nav.ts"
   - "mobile/src/app/(member)/g/[groupId]/group/serving/**"
   - "mobile/src/screens/serving/**"
@@ -31,6 +34,7 @@ A **team** is a set of members in a group who take turns serving. Each team has 
 - You're on a team in the group.
 - You're a leader of the group, or have **Manage teams**.
 - A team in the group has **People can ask to join** turned on.
+- A team in the group has something to read: an **About**, a link or a PDF.
 - You asked to join a team in the group and your request is still waiting.
 
 ## Open the Serving page
@@ -38,7 +42,7 @@ A **team** is a set of members in a group who take turns serving. Each team has 
 Select **Serving** in the menu. The page has two lists:
 
 - **Sign up to serve**: teams taking sign-ups. **You're on this team** marks your own teams. If you see the team's serving dates, its card shows how many are covered and the next open one, such as **3 of 8 dates covered · next open** and a date.
-- **Teams**: teams that list their members but don't take sign-ups. A team that isn't a **Serving role** is listed here too when you're on it, can edit it, it takes requests to join, or your request to join it is waiting.
+- **Teams**: teams that list their members but don't take sign-ups. A team that isn't a **Serving role** is listed here too when you can open its page.
 
 A team you can ask to join says **You can ask to join** on its card. While your request waits, the card says **Request sent**.
 
@@ -50,9 +54,23 @@ You can open a team's page when at least one of these is true:
 
 - **People can sign up** is on for the team.
 - **People can ask to join** is on for the team.
+- The team has an **About**, a link or a PDF.
 - You're on the team.
 - You're one of its team leads, a leader of the group, or have **Manage teams**.
 - You asked to join it and your request is still waiting.
+
+## Read about a team
+
+A team's page can have two sections, below the team's dates and above **Team members**. On a wide screen they sit side by side under everything else, or at the top when you don't see the team's dates.
+
+- **About** is a longer write-up of what the team does. A web address in it is a link.
+- **Files and links** lists up to 10 links and PDFs. A link, such as slides, opens in a new tab. A PDF opens in your browser's or phone's PDF viewer.
+
+Everyone in the group can read them, also someone on no team and while signing up is off for the team. Nobody outside the group can, and neither can someone waiting for a church admin's approval. A section with nothing in it doesn't show.
+
+The team's leads, the group's leaders and members with **Manage teams** write About and choose the files and links. See [Add a write-up, links and PDFs](/docs/administer/teams#add-a-write-up-links-and-pdfs).
+
+If one of the sections can't be read, it says so and the rest of the page still shows: "Couldn't load About. Try again." or "Couldn't load the files and links. Try again." If a link or a PDF can't be opened, two42 says "Couldn't open", the item's title and "Try again."
 
 ## Who sees a team's serving dates
 
@@ -60,7 +78,7 @@ You see a team's serving dates when you're on the team, you're a leader of the g
 
 This covers the list of dates with who serves on each, the count of open dates under the team's name, the line on the team's card on **Serving**, and **Past dates**.
 
-Without the dates, a team's page still shows its description, **Team members**, and **Ask to join** when you can ask.
+Without the dates, a team's page still shows its description, **About** and **Files and links** when they have something in them, **Team members**, and **Ask to join** when you can ask.
 
 - Someone whose request to join is waiting sees the dates once they're approved.
 - Someone taken off a team stops seeing its dates at once, also a date of their own on the team's page. Their own dates stay on [Home](/docs/use/group-home) and in their calendar. They can come off a date with **Cancel my turn** in a serving email, when the group lets people respond without signing in, or by asking a team lead, a leader or a member with **Manage teams** to remove them.

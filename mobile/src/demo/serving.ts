@@ -31,6 +31,7 @@ import { teamNote } from "@/shared/teamNote";
 import { servingTally } from "@/data/servingTeamReads";
 
 import type { DemoDeletions } from "./deletion";
+import type { DemoTeamPages } from "./teamPage";
 import { demoStoredPhoto } from "./photos";
 import { DEMO_GROUPS, DEMO_PEOPLE } from "./seedPeople";
 
@@ -152,8 +153,9 @@ export function createDemoServing(
   me: () => string,
   people: DemoServingPeople = SEEDED,
   deletions?: DemoDeletions,
+  pages?: Pick<DemoTeamPages, "hasReading" | "drop">,
 ): ServingBackend {
-  return createDemoServingStore(me, people, deletions).backend;
+  return createDemoServingStore(me, people, deletions, pages).backend;
 }
 
 /** Serving's backend, and what the demo's Messages asks of the same teams. */
@@ -173,6 +175,7 @@ export function createDemoServingStore(
   me: () => string,
   people: DemoServingPeople = SEEDED,
   deletions?: DemoDeletions,
+  pages?: Pick<DemoTeamPages, "hasReading" | "drop">,
 ): DemoServingStore {
   const named = (profileId: string): ServingPerson => ({ id: profileId, ...people.name(profileId) });
   // Each backend holds its own copy, so a session's changes to teams start from the seed.
@@ -287,7 +290,7 @@ export function createDemoServingStore(
       can_answer: manages || own?.is_leader === true,
       on_team: !!own,
       request_asked_at: mine?.asked_at ?? null,
-      can_open: signups_on || !!own || manages || team.join_requests_open || !!mine,
+      can_open: signups_on || !!own || manages || team.join_requests_open || !!mine || pages?.hasReading(team.id) === true,
     };
   };
   const answerable = (group: GroupMembership) =>
@@ -300,7 +303,9 @@ export function createDemoServingStore(
     async servingOffered(_viewer, group) {
       return (
         managesTeams(group) ||
-        inGroup(group.groupId).some((t) => membership(t.id) || t.join_requests_open || accessOf(t, group).request_asked_at)
+        inGroup(group.groupId).some(
+          (t) => membership(t.id) || t.join_requests_open || accessOf(t, group).request_asked_at || pages?.hasReading(t.id),
+        )
       );
     },
 
@@ -642,6 +647,7 @@ export function createDemoServingStore(
       delete rosters[teamId];
       delete settingsOf[teamId];
       chatOff.delete(teamId);
+      pages?.drop(teamId);
       requests = requests.filter((r) => r.team_id !== teamId);
       signups = signups.filter((s) => s.team_id !== teamId);
       return { ok: true, message: "Team deleted." };

@@ -227,6 +227,9 @@ begin
   )
   insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
   select _org, a.id, 'asked', _owner from asked a;
+  insert into public.team_pages (org_id, team_id, about) values (_org, _serving_group, _tag || ' about');
+  insert into public.team_page_items (org_id, team_id, kind, title, url, position)
+    values (_org, _serving_group, 'link', _tag || ' link', 'https://example.test/l', 1);
   insert into public.serving_team_settings (org_id, team_id, enabled)
     values (_org, _serving_group, true);
   insert into public.serving_signups (org_id, team_id, service_date, family_id, created_by)

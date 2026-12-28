@@ -23,6 +23,7 @@ describe("relObjectPath", () => {
       ["family-members", `family-members/${ENTITY}/avatar`],
       ["families", `families/${ENTITY}/photo`],
       ["events", `events/${ENTITY}/cover`],
+      ["teams", `teams/${ENTITY}/slides.pdf`],
     ];
     for (const [kind, expected] of cases) {
       const file = expected.split("/")[2];

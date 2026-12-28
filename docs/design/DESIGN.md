@@ -181,7 +181,7 @@ Who sees which row is decided on the server, from the signed-in person's own row
 **Page order** (`lib/groups/nav.ts`). Inside a group the pages are three clusters separated by spacing, with no section labels:
 
 1. Home, Calendar, Announcements
-2. Prayer, Lessons, Serving, Supper club (Serving only for people on a serving team; Supper club only where the group has turned it on)
+2. Prayer, Lessons, Serving, Supper club (Serving for people on a team, the people who run the group's teams, and everyone while a team takes requests to join or has something to read; Supper club only where the group has turned it on)
 3. Directory, Give, About
 
 Then, below a rule, **Group settings** for leaders only, showing the number of requests to join waiting on that group, and no number at zero.

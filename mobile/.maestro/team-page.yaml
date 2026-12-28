@@ -1,0 +1,181 @@
+# Signs in to the demo build as EMAIL and opens the Welcome Team, whose page has an
+# About, a link and a PDF. A member who is not on the team reads them and is shown no
+# way to change them. The church admin, who leads that group in the demo, changes
+# About, adds a link, changes its title, moves it, deletes it, and sees what the Add
+# PDF form says with nothing chosen. No message shows after a change. ROLE is "member"
+# or "admin"; SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- scrollUntilVisible:
+    element:
+      id: "group-serving"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-serving"
+- extendedWaitUntil:
+    visible:
+      id: "serving-team-b0000000-0000-0000-0000-000000000002"
+    timeout: 30000
+- tapOn:
+    id: "serving-team-b0000000-0000-0000-0000-000000000002"
+- scrollUntilVisible:
+    element:
+      id: "team-item-2"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Files and links"
+- assertVisible:
+    id: "team-item-1"
+- takeScreenshot: ${SHOT}-1-team-page
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - assertNotVisible:
+          id: "team-about-edit"
+      - assertNotVisible:
+          id: "team-item-more-1"
+      - assertNotVisible:
+          id: "team-add-link"
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "team-about-edit"
+          direction: UP
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "team-about-edit"
+      - extendedWaitUntil:
+          visible:
+            id: "team-about-text"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-edit-about
+      # The form opens with the cursor at the end; a tap would move it into the text.
+      - eraseText: 300
+      - inputText: "We open the doors at nine."
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "We open the doors at nine."
+          timeout: 30000
+      - assertNotVisible:
+          id: "serving-notice"
+      - scrollUntilVisible:
+          element:
+            id: "team-add-link"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "team-add-link"
+      - extendedWaitUntil:
+          visible:
+            id: "team-item-title"
+          timeout: 30000
+      - tapOn:
+          id: "team-item-title"
+      - inputText: "Door plan"
+      - tapOn:
+          id: "team-item-link"
+      - inputText: "http://a.test"
+      # The form's title has the same words; its button is the higher of the two.
+      - tapOn:
+          text: "Add link"
+          index: 0
+      - extendedWaitUntil:
+          visible: "Enter a link that starts with https://."
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-3-add-link
+      - tapOn:
+          id: "team-item-link"
+      - eraseText: 40
+      - inputText: "https://plan.example.test"
+      - tapOn:
+          text: "Add link"
+          index: 0
+      - scrollUntilVisible:
+          element:
+            id: "team-item-more-3"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible: "Door plan"
+      - tapOn:
+          id: "team-item-more-3"
+      - extendedWaitUntil:
+          visible: "Edit title"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-4-item-actions
+      - tapOn: "Edit title"
+      - extendedWaitUntil:
+          visible:
+            id: "team-item-title"
+          timeout: 30000
+      - assertNotVisible:
+          id: "team-item-link"
+      - tapOn:
+          id: "team-item-title"
+      - eraseText: 40
+      - inputText: "Door rota"
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "Door rota"
+          timeout: 30000
+      - tapOn:
+          id: "team-item-more-3"
+      - tapOn: "Move up"
+      # The moved link is second, so the last item is the PDF.
+      - extendedWaitUntil:
+          visible:
+            id: "team-item-3"
+            text: "Name tag guide.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-5-moved
+      - tapOn:
+          id: "team-item-more-2"
+      - tapOn: "Delete"
+      - extendedWaitUntil:
+          visible: "Delete Door rota?"
+          timeout: 10000
+      - tapOn: "Delete"
+      - extendedWaitUntil:
+          notVisible: "Door rota"
+          timeout: 30000
+      - assertNotVisible:
+          id: "team-item-3"
+      - tapOn:
+          id: "team-add-pdf"
+      - extendedWaitUntil:
+          visible:
+            id: "team-item-choose-pdf"
+          timeout: 30000
+      - tapOn:
+          text: "Add PDF"
+          index: 0
+      - extendedWaitUntil:
+          visible: "Title is required."
+          timeout: 10000
+      - assertVisible: "Choose a PDF."
+      - takeScreenshot: ${SHOT}-6-add-pdf
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible:
+            id: "team-add-pdf"
+          timeout: 30000

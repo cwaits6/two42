@@ -51,7 +51,7 @@ export default function Serving() {
     }, [refresh, setNotice]),
   );
 
-  const list = state.status === "ready" ? servingList(state.data, manages) : null;
+  const list = state.status === "ready" ? servingList(state.data) : null;
   const none = list !== null && list.signUp.length === 0 && list.roster.length === 0;
 
   return (

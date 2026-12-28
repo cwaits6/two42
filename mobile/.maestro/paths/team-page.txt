@@ -1,0 +1,15 @@
+# A team's About, links and PDFs. The serving screens, routes, data and demo
+# files it shares with the areas and teams flows have their rows with those
+# groups.
+# Exact names: this feature's own files under folders other groups cover.
+areas teams team-page|mobile/src/screens/serving/TeamReading.tsx
+areas teams team-page|mobile/src/screens/serving/TeamPageForm.tsx
+areas teams team-page|mobile/src/screens/serving/TeamAboutForm.tsx
+areas teams team-page|mobile/src/screens/serving/TeamItemForm.tsx
+areas teams team-page|mobile/src/screens/serving/LinkedText.tsx
+areas teams team-page|mobile/src/screens/serving/pickPdf.ts
+team-page|mobile/src/data/teamPage*
+team-page|mobile/src/demo/teamPage*
+team-page|mobile/src/shared/teamPage.ts
+team-page|mobile/src/shared/pdfContent.ts
+team-page|mobile/src/shared/webLinks.ts

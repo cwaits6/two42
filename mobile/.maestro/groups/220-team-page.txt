@@ -1,0 +1,7 @@
+# A team's About, links and PDFs: a member reads them on a team they are not
+# on, and an editor writes About, adds, renames, moves and deletes a link, and
+# sees the PDF form. In the demo the one team with something to read is in the
+# group the church admin leads, so both of its runs are a pull request's; the
+# leader's own group has no team.
+pr|team-page-member|team-page.yaml|member
+pr|team-page-church-admin|team-page.yaml|admin

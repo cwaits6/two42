@@ -39,6 +39,7 @@ jest.mock("@/services", () => ({
     servingAskToJoin: jest.fn(),
     servingCancelRequest: jest.fn(),
     servingAnswerRequest: jest.fn(),
+    teamReading: jest.fn(),
   },
 }));
 
@@ -55,6 +56,7 @@ const teamNote = jest.mocked(backend.servingTeamNote);
 const requests = jest.mocked(backend.servingTeamRequests);
 const askToJoin = jest.mocked(backend.servingAskToJoin);
 const cancelRequest = jest.mocked(backend.servingCancelRequest);
+const reading = jest.mocked(backend.teamReading);
 const answerRequest = jest.mocked(backend.servingAnswerRequest);
 
 const TODAY = "2026-11-04";
@@ -134,6 +136,7 @@ beforeEach(() => {
   sheetRequest.set(null);
   teamPageNotice.take();
   readTeam.mockResolvedValue(read());
+  reading.mockResolvedValue({ about: { text: null }, items: [] });
   readTeams.mockResolvedValue({
     today: TODAY,
     teams: [],
@@ -735,5 +738,50 @@ describe("a team's tools for whoever runs it", () => {
     expect(await screen.findByText("Removed Noah Sampleton from Serving Team.")).toBeTruthy();
     alert.mockRestore();
     sheet.mockRestore();
+  });
+});
+
+describe("what the team's page holds to read", () => {
+  const FILLED = { about: { text: "What we do." }, items: [{ id: "i1", kind: "link" as const, title: "Slides", url: "https://slides.test" }] };
+  /** The order the texts come in on the page. */
+  const placeOf = (text: string) => JSON.stringify(screen.toJSON()).indexOf(`"${text}"`);
+
+  it("comes after the dates and before the team's members", async () => {
+    reading.mockResolvedValue(FILLED);
+    await renderTeam();
+    await screen.findByText("Slides");
+    await screen.findByText("Team members");
+    const places = ["Sun, Nov 22", "About", "Files and links", "Team members"].map(placeOf);
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  it("shows someone who can open the page only for it the description, the sections and the members, and no dates", async () => {
+    reading.mockResolvedValue(FILLED);
+    readTeam.mockResolvedValue(outside({ signups_on: false }, { description: "Runs the class." }));
+    await renderTeam();
+    expect(await screen.findByText("Slides")).toBeTruthy();
+    expect(screen.getByText("Runs the class.")).toBeTruthy();
+    expect(screen.getByText("Team members")).toBeTruthy();
+    expect(screen.queryByText("Edit About")).toBeNull();
+    expect(screen.queryByText(/sign up|Signing up|Past dates|Ask to join/i)).toBeNull();
+  });
+
+  it.each([
+    ["the team's lead", read({ membership: { is_leader: true }, access: access({ signups_on: false }) }), []],
+    ["someone with Manage teams, on no team", outside({ signups_on: false, sees_dates: true }), ["teams"]],
+  ])("lets %s add to an empty page while sign-ups are off", async (_who, data, permissions) => {
+    readTeam.mockResolvedValue(data);
+    await renderTeam(permissions);
+    await fireEvent.press(await screen.findByText("Add link"));
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ params: { teamId: "t1", kind: "link" } }));
+    expect(screen.getByText("Edit About")).toBeTruthy();
+  });
+
+  it("reads the page again when a form leaves it changed, with no message", async () => {
+    teamPageNotice.leave({ ok: true, message: "" });
+    await renderTeam();
+    await waitFor(() => expect(readTeam).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("serving-notice")).toBeNull();
   });
 });

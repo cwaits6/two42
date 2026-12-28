@@ -81,6 +81,8 @@ describe("the privacy policy", () => {
     "A note sent with a team's open dates is seen by the people on that team, its leads, the group's leaders and members they let manage teams.",
     "Keeps notes the person sent with a team's open dates, without their name.",
     "You can turn off Supper club notices in Settings.",
+    "What is added to a team's page: its About, links and PDFs. Everyone in the group can read them. They stay until someone who can edit the page deletes them or the team is deleted.",
+    "Keeps what the person added to a team's page: its About, links and PDFs.",
   ])("covers serving and Supper club notices: %s", (sentence) => {
     expect(privacyText).toContain(sentence);
   });

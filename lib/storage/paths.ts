@@ -12,11 +12,14 @@
 // person's photo of that kind stays stored. `messages` keys are
 // `<org_id>/messages/<conversation_id>/<file>` in the message-photos bucket;
 // `reports` keys are `<org_id>/reports/<report_id>/<n>.jpg` in report-photos.
-export const STORAGE_KINDS = ["profiles", "family-members", "families", "events", "messages", "reports"] as const;
+// `teams` keys are `<org_id>/teams/<team_id>/<item_id>.pdf` in team-files, and
+// delete_person() leaves them on purpose: a team's PDF stays when the person
+// who added it goes.
+export const STORAGE_KINDS = ["profiles", "family-members", "families", "events", "messages", "reports", "teams"] as const;
 
 export type StorageKind = (typeof STORAGE_KINDS)[number];
 
-export type StorageBucket = "avatars" | "event-images" | "message-photos" | "report-photos";
+export type StorageBucket = "avatars" | "event-images" | "message-photos" | "report-photos" | "team-files";
 
 /**
  * Signed-URL lifetime. One hour matches the upload path's

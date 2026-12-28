@@ -5277,6 +5277,58 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"team_page_items": {
+                  Row: {
+                    "created_at": string,"id": string,"kind": string,"org_id": string,"position": number,"team_id": string,"title": string,"url": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"kind": string,"org_id"?: string,"position": number,"team_id": string,"title": string,"url"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"kind"?: string,"org_id"?: string,"position"?: number,"team_id"?: string,"title"?: string,"url"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "team_page_items_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_page_items_team_fkey"
+      columns: ["team_id","org_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"team_pages": {
+                  Row: {
+                    "about": string,"org_id": string,"team_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "about": string,"org_id"?: string,"team_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "about"?: string,"org_id"?: string,"team_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "team_pages_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_pages_team_fkey"
+      columns: ["team_id","org_id"]
+isOneToOne: false
+      referencedRelation: "teams"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"team_permissions": {
                   Row: {
                     "granted_at": string,"granted_by": string | null,"group_id": string,"org_id": string,"permission": Database["public"]['Enums']["group_permission"],"team_id": string
@@ -5479,6 +5531,9 @@ isOneToOne: false
 "app_request_org_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"can_add_team_file":
+{ Args: { "_name": string }; Returns: boolean
+                           },
 "can_answer_team_requests":
 { Args: { "_team_id": string }; Returns: boolean
                            },
@@ -5487,6 +5542,9 @@ isOneToOne: false
                            },
 "can_delete_event":
 { Args: { "_event_id": string }; Returns: boolean
+                           },
+"can_edit_team_page":
+{ Args: { "_team_id": string }; Returns: boolean
                            },
 "can_manage_event":
 { Args: { "_event_id": string }; Returns: boolean
@@ -5499,6 +5557,12 @@ isOneToOne: false
                            },
 "can_read_conversation":
 { Args: { "_conversation_id": string }; Returns: boolean
+                           },
+"can_read_team_file":
+{ Args: { "_name": string }; Returns: boolean
+                           },
+"can_read_team_page":
+{ Args: { "_team_id": string }; Returns: boolean
                            },
 "can_review_reports":
 { Args: { "_conversation_id": string }; Returns: boolean
@@ -6757,6 +6821,9 @@ isOneToOne: false
               "profile_id": string
             }[]
                            },
+"team_about_save":
+{ Args: { "_about": string,"_team_id": string }; Returns: undefined
+                           },
 "team_chat_set":
 { Args: { "_on": boolean,"_team_id": string }; Returns: undefined
                            },
@@ -6764,6 +6831,18 @@ isOneToOne: false
 { Args: { "_team_id": string }; Returns: {
               "family_id": string
             }[]
+                           },
+"team_has_reading":
+{ Args: { "_org_id": string,"_team_id": string }; Returns: boolean
+                           },
+"team_item_delete":
+{ Args: { "_item_id": string }; Returns: undefined
+                           },
+"team_item_rename":
+{ Args: { "_item_id": string,"_title": string }; Returns: undefined
+                           },
+"team_items_reorder":
+{ Args: { "_ids": (string)[],"_team_id": string }; Returns: undefined
                            },
 "team_join_notices_claim":
 { Args: { "_limit": number,"_org_id": string,"_skip"?: (string)[] }; Returns: Json
@@ -6787,6 +6866,15 @@ isOneToOne: false
 { Args: { "_group_id": string }; Returns: {
               "asked_at": string,"profile_id": string,"request_id": string,"team_id": string
             }[]
+                           },
+"team_link_add":
+{ Args: { "_team_id": string,"_title": string,"_url": string }; Returns: string
+                           },
+"team_page_lock":
+{ Args: { "_team_id": string }; Returns: string
+                           },
+"team_pdf_add":
+{ Args: { "_item_id": string,"_org_id": string,"_team_id": string,"_title": string }; Returns: undefined
                            },
 "team_request_approvers":
 { Args: { "_team_id": string }; Returns: string[]

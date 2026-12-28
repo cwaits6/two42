@@ -1,6 +1,6 @@
 // Removes the stored files storage_cleanup_pending lists, one church at a time.
-// delete_person() and the triggers that run when a conversation, a report or an
-// event is deleted, or an event's cover photo changes, write a row for each file
+// delete_person() and the triggers that run when a conversation, a report, an
+// event or a PDF of a team's page is deleted, or an event's cover photo changes, write a row for each file
 // nobody can use any more, in the same transaction, and a row goes only once
 // Storage confirms its file removed. The
 // job runs on the service key, so the org_id predicate on each chain is the
@@ -22,6 +22,7 @@ export const SWEPT_BUCKETS = [
   { bucket: "message-photos", kind: "messages" },
   { bucket: "report-photos", kind: "reports" },
   { bucket: "event-images", kind: "events" },
+  { bucket: "team-files", kind: "teams" },
 ] as const;
 
 export type SweptBucket = (typeof SWEPT_BUCKETS)[number]["bucket"];

@@ -109,54 +109,60 @@ describe("servingList", () => {
   });
 
   it("splits teams people sign up for from rosters, and leaves out a plain team", () => {
-    const list = servingList(read({}), false);
+    const list = servingList(read({}));
     expect(list.signUp.map((t) => t.name)).toEqual(["Serving Team"]);
     expect(list.roster.map((t) => t.name)).toEqual(["Welcome Team"]);
   });
 
   it("gives someone who is not on a sign-up team no coverage line and no line about who signs up", () => {
-    const [card] = servingList(read({}), false).signUp;
+    const [card] = servingList(read({})).signUp;
     expect(card.lines).toEqual([]);
     expect(card.opens).toBe(true);
   });
 
   it("gives the coverage line only to someone who sees the team's dates", () => {
-    expect(servingList(read({ s: false }), false).signUp[0].lines[0]).toBe("1 of 4 dates covered · next open Sun, Nov 15");
+    expect(servingList(read({ s: false })).signUp[0].lines[0]).toBe("1 of 4 dates covered · next open Sun, Nov 15");
     // A settings row that came anyway is not read for someone the server says sees no dates.
     const stray = { ...read({}), settings: { s: ROLLING } };
-    expect(servingList(stray, false).signUp[0].lines).toEqual([]);
+    expect(servingList(stray).signUp[0].lines).toEqual([]);
   });
 
   it("tells a member they are on the team", () => {
-    expect(servingList(read({ s: false }), false).signUp[0].lines[1]).toBe("You're on this team");
+    expect(servingList(read({ s: false })).signUp[0].lines[1]).toBe("You're on this team");
   });
 
   it("marks the team lead's own team, with neither line", () => {
-    const [card] = servingList(read({ s: true }), false).signUp;
+    const [card] = servingList(read({ s: true })).signUp;
     expect(card.lead).toBe(true);
     expect(card.lines).toHaveLength(1);
   });
 
   it("says nothing more to someone who manages teams", () => {
-    expect(servingList(read({}, true), true).signUp[0].lines).toHaveLength(1);
+    expect(servingList(read({}, true)).signUp[0].lines).toHaveLength(1);
   });
 
   it("opens a card exactly when the server says the page is open", () => {
-    expect(servingList(read({}), false).roster[0]).toMatchObject({ opens: false, lines: ["Greets people"], showEmptyRoster: true });
-    expect(servingList(read({ w: false }), false).roster[0]).toMatchObject({ opens: true, lines: ["Greets people", "You're on this team"] });
-    expect(servingList(read({}, true), true).roster[0].opens).toBe(true);
-    expect(servingList(read({ w: true }), false).roster[0].opens).toBe(true);
-    expect(servingList(read({}, false, { s: { can_open: false } }), false).signUp[0].opens).toBe(false);
+    expect(servingList(read({})).roster[0]).toMatchObject({ opens: false, lines: ["Greets people"], showEmptyRoster: true });
+    expect(servingList(read({ w: false })).roster[0]).toMatchObject({ opens: true, lines: ["Greets people", "You're on this team"] });
+    expect(servingList(read({}, true)).roster[0].opens).toBe(true);
+    expect(servingList(read({ w: true })).roster[0].opens).toBe(true);
+    expect(servingList(read({}, false, { s: { can_open: false } })).signUp[0].opens).toBe(false);
   });
 
   it("lists a team with sign-ups off for the people on it and for whoever manages teams", () => {
-    expect(servingList(read({ k: true }), false).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
-    expect(servingList(read({ k: false }), false).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
-    expect(servingList(read({}, true), true).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
+    expect(servingList(read({ k: true })).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
+    expect(servingList(read({ k: false })).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
+    expect(servingList(read({}, true)).roster.map((t) => t.name)).toEqual(["Welcome Team", "Kitchen"]);
+  });
+
+  it("lists a team that is no serving role for someone who can open it only because it has something to read", () => {
+    const [, kitchen] = servingList(read({}, false, { k: { can_open: true } })).roster;
+    expect(kitchen).toMatchObject({ name: "Kitchen", opens: true });
+    expect(kitchen.lines).not.toContain("You can ask to join");
   });
 
   it("says You can ask to join on a team that takes requests, on either list, and lists a plain team that does", () => {
-    const list = servingList(taking(taking(read({}), "s"), "k"), false);
+    const list = servingList(taking(taking(read({}), "s"), "k"));
     expect(list.signUp[0].lines).toEqual(["You can ask to join"]);
     expect(list.roster.map((t) => [t.name, t.lines, t.opens])).toEqual([
       ["Welcome Team", ["Greets people"], false],
@@ -165,13 +171,13 @@ describe("servingList", () => {
   });
 
   it("offers nothing to ask to someone on the team or someone who can answer for it", () => {
-    expect(servingList(taking(read({ s: false }), "s"), false).signUp[0].lines).not.toContain("You can ask to join");
-    expect(servingList(taking(read({}, true), "s"), true).signUp[0].lines).not.toContain("You can ask to join");
+    expect(servingList(taking(read({ s: false }), "s")).signUp[0].lines).not.toContain("You can ask to join");
+    expect(servingList(taking(read({}, true), "s")).signUp[0].lines).not.toContain("You can ask to join");
   });
 
   it("says Request sent while the viewer's request waits, and keeps the team listed after it stops taking requests", () => {
     const waiting = read({}, false, { k: { request_asked_at: "2026-11-03T15:00:00Z", can_open: true } });
-    expect(servingList(waiting, false).roster.map((t) => [t.name, t.lines, t.opens])).toEqual([
+    expect(servingList(waiting).roster.map((t) => [t.name, t.lines, t.opens])).toEqual([
       ["Welcome Team", ["Greets people"], false],
       ["Kitchen", ["Request sent"], true],
     ]);

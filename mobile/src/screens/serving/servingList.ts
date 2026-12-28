@@ -63,11 +63,10 @@ const lines = (...all: (string | null | false | undefined)[]) => all.filter((lin
 
 /**
  * The Serving page's two lists: teams people sign up for, and the rest. With
- * sign-ups off a team is listed for the people on it, the people who can edit
- * it, everyone while it takes requests, and a person whose request waits:
- * the card is their way to the team's page.
+ * sign-ups off a serving role is listed for everyone, and any other team for
+ * each person who can open its page: the card is their way to it.
  */
-export function servingList(read: ServingIndexRead, manages: boolean): ServingList {
+export function servingList(read: ServingIndexRead): ServingList {
   const access = (team: ServingTeam) => read.access[team.id];
   const enabled = (team: ServingTeam) => access(team)?.signups_on === true;
   const lead = (team: ServingTeam) => read.memberships[team.id] === true;
@@ -96,11 +95,7 @@ export function servingList(read: ServingIndexRead, manages: boolean): ServingLi
   });
 
   const roster = read.teams
-    .filter(
-      (team) =>
-        !enabled(team) &&
-        (team.is_serving_role || manages || member(team) || team.join_requests_open || !!access(team)?.request_asked_at),
-    )
+    .filter((team) => !enabled(team) && (team.is_serving_role || access(team)?.can_open === true))
     .map(
       (team): TeamCard => ({
         id: team.id,

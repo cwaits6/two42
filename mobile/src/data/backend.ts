@@ -39,6 +39,7 @@ import type { LessonWritesBackend } from "./lessonWrites";
 import type { GroupSettingsBackend } from "./groupSettingsBackend";
 import type { PeopleBackend } from "./peopleBackend";
 import type { ServingBackend } from "./servingBackend";
+import type { TeamPageBackend } from "./teamPageBackend";
 import type { SupperBackend } from "./supperBackend";
 import type { SupperLeaderBackend } from "./supperLeaderBackend";
 import type { HouseholdAdded, HouseholdSearch, SetupFinished, SetupSave } from "./setupWrites";
@@ -301,4 +302,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventTellBackend & CoverPhotoBackend & CancelledEventsBackend & EventHostsBackend & AnswerNoticesBackend & HostMessagesBackend & AttendeeListBackend & EventItemsBackend & EventLocationsBackend & GettingThereBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & TeamPageBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventTellBackend & CoverPhotoBackend & CancelledEventsBackend & EventHostsBackend & AnswerNoticesBackend & HostMessagesBackend & AttendeeListBackend & EventItemsBackend & EventLocationsBackend & GettingThereBackend & LinkBackend & PeopleBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;

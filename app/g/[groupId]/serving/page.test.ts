@@ -119,6 +119,18 @@ describe("ServingPage for a member who is not on the team", () => {
   });
 });
 
+describe("ServingPage and a team with something to read", () => {
+  it("lists it under Teams with a link, though it is no serving role and takes no requests", async () => {
+    const { text, links } = await render({
+      teams: [team("Class team", { description: "Runs the class." })],
+      serving_team_access: [access("Class team", { signups_on: false })],
+    });
+    expect(text).toContain("Teams");
+    expect(text).toContain("Runs the class.");
+    expect(links).toEqual(["/g/group/serving/Class team"]);
+  });
+});
+
 describe("ServingPage for the people of a team with sign-ups off", () => {
   afterEach(() => Object.assign(viewer, { role: "member", permissions: [] }));
 
