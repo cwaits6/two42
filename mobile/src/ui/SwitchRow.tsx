@@ -35,7 +35,7 @@ export function SwitchRow({
         value={value}
         onValueChange={onChange}
         disabled={disabled}
-        style={Platform.OS === "android" && styles.target}
+        style={Platform.OS === "android" && [styles.target, disabled && styles.locked]}
         trackColor={{ true: colors.clay }}
         // Android's own thumb is teal when on; iPhone's is already white.
         thumbColor={Platform.OS === "android" ? colors.white : undefined}
@@ -52,4 +52,6 @@ const styles = StyleSheet.create({
   text: { flex: 1, gap: 2 },
   // Android draws the switch smaller than a touch target; the space around it takes the touch too.
   target: { minWidth: MIN_TARGET, minHeight: MIN_TARGET },
+  // The colors set above replace the grey Android gives a disabled switch; iPhone's fades by itself.
+  locked: { opacity: 0.5 },
 });
