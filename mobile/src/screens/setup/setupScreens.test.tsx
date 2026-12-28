@@ -24,13 +24,15 @@ jest.mock("expo-router", () => ({
     },
   },
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
+  // Mounted counts as focused: a test leaves a step by unmounting it.
+  useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual("react").useEffect(effect, [effect]),
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 // The native module's stand-in answers every call with one fixed value.
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ reload: mockReload }) }));
 jest.mock("@/services", () => ({
-  backend: { findHouseholds: jest.fn(), addOwnHousehold: jest.fn(), finishSetup: jest.fn() },
+  backend: { findHouseholds: jest.fn(), addOwnHousehold: jest.fn(), finishSetup: jest.fn(), joinMayBeStored: jest.fn() },
 }));
 
 const mocked = jest.mocked(backend);
@@ -83,6 +85,7 @@ const MATCH = { id: "h1", family_name: "Sampleton Family", members: [{ name: "Av
 beforeEach(() => {
   jest.clearAllMocks();
   jest.restoreAllMocks();
+  mocked.joinMayBeStored.mockResolvedValue(true);
 });
 
 /** Opens the relationship menu and picks this label; returns the menu's labels. */
@@ -389,6 +392,86 @@ describe("joining a household", () => {
     expect(await screen.findByText("You’re in this household.")).toBeTruthy();
     expect(screen.queryByText("Choose a different household")).toBeNull();
     expect(screen.getByTestId("relationship-choice").props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  describe("after a finish whose answer never came", () => {
+    const failure = { ok: false as const, message: "Couldn't finish.", peopleSaved: false };
+    const held = () => screen.queryByText("Choose a different household") === null;
+    /** Joins, then fails a finish that can't say whether the join was stored. */
+    async function finishUnanswered() {
+      mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [MATCH] });
+      const Steps = () => {
+        const [work, setWork] = useState(false);
+        return (
+          <>
+            <Pressable onPress={() => setWork(!work)}>
+              <Text>Switch step</Text>
+            </Pressable>
+            {work ? <Work /> : <Household />}
+            <Lister />
+          </>
+        );
+      };
+      await render(
+        <SetupProvider start={start(null)}>
+          <Steps />
+        </SetupProvider>,
+      );
+      await fireEvent.press(screen.getByText("Find my household"));
+      await fireEvent.press(await screen.findByText("Join this household"));
+      await chooseRelationship("Spouse");
+      await fireEvent.press(screen.getByText("List Pip"));
+      await fireEvent.press(screen.getByText("Switch step"));
+      mocked.finishSetup.mockResolvedValue({ ...failure, profileSaved: true });
+      await fireEvent.press(screen.getByText("Finish setup"));
+    }
+
+    it("asks again on the Household step, and unlocks once the server says it wasn't stored", async () => {
+      await finishUnanswered();
+      expect(mocked.joinMayBeStored).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(mocked.joinMayBeStored).toHaveBeenCalledWith(viewer, "h1");
+      expect(held()).toBe(true);
+      await fireEvent.press(screen.getByText("Switch step"));
+      mocked.joinMayBeStored.mockResolvedValue(false);
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(held()).toBe(false);
+      expect(screen.getByTestId("relationship-choice").props.accessibilityState).not.toMatchObject({ disabled: true });
+    });
+
+    it.each([
+      ["unlocks when a later finish says it wasn't stored", false, false],
+      ["stays held when a later finish stops before the profile", null, true],
+    ])("%s", async (_name, profileSaved, stays) => {
+      await finishUnanswered();
+      mocked.finishSetup.mockResolvedValue({ ...failure, profileSaved });
+      await fireEvent.press(screen.getByText("Finish setup"));
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(held()).toBe(stays);
+    });
+
+    it("never unlocks once people are stored", async () => {
+      await finishUnanswered();
+      mocked.finishSetup.mockResolvedValue({ ...failure, profileSaved: true, peopleSaved: true });
+      await fireEvent.press(screen.getByText("Finish setup"));
+      mocked.finishSetup.mockResolvedValue({ ...failure, profileSaved: false });
+      await fireEvent.press(screen.getByText("Finish setup"));
+      mocked.joinMayBeStored.mockResolvedValue(false);
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(held()).toBe(true);
+      expect(mocked.joinMayBeStored).not.toHaveBeenCalled();
+    });
+
+    it("ignores an answer that comes after they left the step", async () => {
+      await finishUnanswered();
+      let answer: (held: boolean) => void = () => {};
+      mocked.joinMayBeStored.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await fireEvent.press(screen.getByText("Switch step"));
+      await fireEvent.press(screen.getByText("Switch step"));
+      await act(async () => answer(false));
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(held()).toBe(true);
+    });
   });
 
   it("can still be changed when the finish stored nothing", async () => {

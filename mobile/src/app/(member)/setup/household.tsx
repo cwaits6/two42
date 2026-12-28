@@ -1,6 +1,6 @@
-import { useRouter, type Href } from "expo-router";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { Icon } from "@/ui/Icon";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { HouseholdMatch } from "@/data/setupWrites";
@@ -28,11 +28,13 @@ const OWN_HOUSEHOLD_HELP = "For a home of your own. You can add the people you l
 
 export default function Household() {
   const {
+    viewer,
     profile,
     fields,
     household,
     setHousehold,
     joinStored,
+    setJoinStored,
     matches,
     setMatches,
     people,
@@ -53,6 +55,23 @@ export default function Household() {
   const canAddPeople =
     household !== null &&
     (household.joined ? household.relationship === "spouse" : household.added || canChangeHousehold(profile));
+
+  // A finish that failed offline holds the join without knowing it was stored,
+  // so the server is asked again each time the member comes back to this step.
+  const heldHousehold = household?.joined && joinStored && stored.size === 0 ? household.id : null;
+  useFocusEffect(
+    useCallback(() => {
+      if (!heldHousehold) return;
+      let left = false;
+      void backend.joinMayBeStored(viewer, heldHousehold).then((held) => {
+        // An answer from before the member moved on could undo a later finish.
+        if (!left && !held) setJoinStored(false);
+      });
+      return () => {
+        left = true;
+      };
+    }, [viewer, heldHousehold, setJoinStored]),
+  );
 
   async function find() {
     if (!surname) {

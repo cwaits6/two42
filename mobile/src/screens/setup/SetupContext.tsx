@@ -53,9 +53,9 @@ export type Setup = {
   setPhoto: (stored: string | null) => void;
   household: SetupHousehold | null;
   setHousehold: (household: SetupHousehold | null) => void;
-  /** A finish stored the join. The people entered belong to it, so it can't change here after that. */
+  /** A finish stored the join, or may have. The people entered belong to it, so it can't change here while this is set. */
   joinStored: boolean;
-  markJoinStored: () => void;
+  setJoinStored: (stored: boolean) => void;
   /** Null until the member searches under their current last name. */
   matches: HouseholdMatch[] | null;
   /** `surname` is the one the search was sent with. */
@@ -106,7 +106,7 @@ export function SetupProvider({ start, children }: { start: SetupStart; children
     household,
     setHousehold,
     joinStored,
-    markJoinStored: () => setJoinStored(household?.joined ?? false),
+    setJoinStored,
     // Matches belong to the last name they were found under, so a search that
     // answers after the name changed is never offered.
     matches: found && found.surname === setupSurname(fields.last_name) ? found.matches : null,

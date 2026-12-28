@@ -230,7 +230,7 @@ describe("finishSetup", () => {
     });
   });
 
-  const failed = (profileSaved: boolean, peopleSaved: boolean) => ({
+  const failed = (profileSaved: boolean | null, peopleSaved: boolean) => ({
     ok: false,
     message: "Couldn't finish setting up your profile. Try again.",
     profileSaved,
@@ -288,7 +288,7 @@ describe("finishSetup", () => {
 
   it("stops before the profile when the claimed birthday can't be cleared", async () => {
     const { client, calls } = recordingClient({ "family_members.update": { error: { code: "42501" } } });
-    await expect(finishSetup(client, viewer, { ...save, removesBirthday: true })).resolves.toEqual(failed(false, false));
+    await expect(finishSetup(client, viewer, { ...save, removesBirthday: true })).resolves.toEqual(failed(null, false));
     expect(steps(calls)).toEqual(["family_members.update"]);
   });
 

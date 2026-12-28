@@ -64,12 +64,13 @@ export type SetupSave = {
 /**
  * `birthdayKept` says the household record still lists a birthday the member removed.
  * `profileSaved` on a failure says the profile was stored before it, the household and relationship with it.
+ * It is null when the attempt stopped before sending the profile, so an earlier attempt's answer still holds.
  * `peopleSaved` on a failure says the people were stored before it, so a retry need not send them again.
  * Sending them again is safe all the same: a person whose key is already stored is skipped.
  */
 export type SetupFinished =
   | { ok: true; birthdayKept: boolean }
-  | { ok: false; message: string; profileSaved: boolean; peopleSaved: boolean };
+  | { ok: false; message: string; profileSaved: boolean | null; peopleSaved: boolean };
 
 const SEARCH_FAILED = "Couldn't search for your household. Try again.";
 const SEARCH_SIGNED_OUT = "Couldn't search for your household. Sign in again, then try again.";
@@ -133,12 +134,22 @@ const FINISH_FAILED = "Couldn't finish setting up your profile. Try again.";
 const NO_BIRTHDAY = { birth_month: null, birth_day: null, birth_year: null };
 
 /**
+ * Whether a profile save that failed may have stored the join anyway: its
+ * answer can be lost after the write. Unless the server says the household
+ * isn't on the profile, the join counts as stored.
+ */
+export async function joinMayBeStored(client: SupabaseClient, viewer: Viewer, householdId: string): Promise<boolean> {
+  const { data, error } = await client.from("profiles").select("family_id").eq("id", viewer.userId).maybeSingle();
+  return error || !data ? true : data.family_id === householdId;
+}
+
+/**
  * Saves setup in the web wizard's order: the claimed household record's
  * birthday, the profile, the anniversary, the listed people, and only then
  * the flag that ends setup, so a failure part-way leaves the member in setup.
  */
 export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: SetupSave): Promise<SetupFinished> {
-  let profileSaved = false;
+  let profileSaved: boolean | null = null;
   let peopleSaved = false;
   const failed = (step: string, error: unknown): SetupFinished => {
     logError("Profile setup failed", error ?? { code: "no_rows" }, { route: ROUTE, step });
@@ -173,12 +184,8 @@ export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: 
     .select("id");
   // A refused update matches no rows and reports no error.
   if (profileError || !saved || saved.length === 0) {
-    // The answer can be lost after the row is stored. Unless the server says the
-    // household isn't on the profile, a join counts as stored; a retry sends it again.
-    if (save.profile.relationship) {
-      const { data: now, error } = await client.from("profiles").select("family_id").eq("id", viewer.userId).maybeSingle();
-      profileSaved = error || !now ? true : now.family_id === save.profile.family_id;
-    }
+    // Only a join is held on the Household step, so only a join needs the read.
+    profileSaved = save.profile.relationship ? await joinMayBeStored(client, viewer, save.profile.family_id) : false;
     return failed("profiles", profileError);
   }
   profileSaved = true;

@@ -17,7 +17,7 @@ import { Screen } from "@/ui/Screen";
 const REREAD_WAIT_MS = 10_000;
 
 export default function Work() {
-  const { viewer, profile, fields, change, locks, household, people, stored, markStored, markJoinStored, anniversary } = useSetup();
+  const { viewer, profile, fields, change, locks, household, people, stored, markStored, setJoinStored, anniversary } = useSetup();
   const { reload } = useMember();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -45,7 +45,8 @@ export default function Work() {
         setupSave(fields, profile, locks, household, people, stored, anniversary),
       );
       if (!result.ok) {
-        if (result.profileSaved) markJoinStored();
+        // People are stored only after the join, so once any are it stays held.
+        if (result.profileSaved !== null) setJoinStored(household.joined && (result.profileSaved || stored.size > 0));
         if (result.peopleSaved) markStored(people.map((person) => person.key));
         setFailure(result.message);
         setBusy(false);
@@ -53,7 +54,7 @@ export default function Work() {
       }
       setSaved(true);
       // This screen's own record of the save is lost if the member goes back before the reread ends setup.
-      markJoinStored();
+      setJoinStored(household.joined);
       markStored(people.map((person) => person.key));
       if (result.birthdayKept) Alert.alert("Profile set up.", CLAIMED_BIRTHDAY_KEPT);
     }

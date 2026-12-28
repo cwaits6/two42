@@ -361,6 +361,7 @@ describe("joining a household that was found", () => {
   it("holds the join once Finish setup stored it, and keeps the people already stored", async () => {
     failing.table = "family_members";
     failing.times = 1;
+    stored.profile = { family_id: "f2" };
     await joinAsSpouseWithLily();
     await finish();
     expect(toast.error).toHaveBeenCalled();
@@ -395,6 +396,24 @@ describe("joining a household that was found", () => {
     await finish();
     expect(profileWrite()).toMatchObject({ family_id: "f2", relationship: "child" });
     expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+  });
+
+  it("lets the join change again on going back, once the server says it wasn't stored", async () => {
+    failing.table = "profiles";
+    stored.profile = null;
+    await join();
+    await choose("relationship", "Parent");
+    await finish();
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(false);
+    await click("Continue");
+    stored.profile = { family_id: null };
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(true);
+    failing.table = undefined;
+    await choose("relationship", "Child");
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f2", relationship: "child" });
   });
 
   it("clears a removed spouse's anniversary with them", async () => {

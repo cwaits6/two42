@@ -324,6 +324,8 @@ export function SetupWizard({
   const [relationship, setRelationship] = useState<JoinRelationship | null>(null);
   // The people entered belong to the join as stored, so it can't change after that.
   const [joinStored, setJoinStored] = useState(false);
+  // Counts the finishes and checks that settle joinStored, so only the latest one's answer is used.
+  const joinCheck = useRef(0);
   // Waits on the question before the people entered are cleared.
   const [heldChange, setHeldChange] = useState<{ relationship: JoinRelationship } | "leave" | null>(null);
   const [creatingHousehold, setCreatingHousehold] = useState(false);
@@ -546,7 +548,20 @@ export function SetupWizard({
     return error || !data ? true : data.family_id === householdId;
   };
 
+  /**
+   * A finish that failed offline holds the join without knowing it was stored,
+   * so going back to the Household step asks the server again.
+   */
+  const goBack = async () => {
+    goTo(step - 1);
+    if (STEPS[step - 2] !== "Household" || !joinStored || savedPeople.size > 0) return;
+    const check = ++joinCheck.current;
+    const held = await joinMayBeStored();
+    if (check === joinCheck.current) setJoinStored(held);
+  };
+
   const handleFinish = async () => {
+    joinCheck.current++;
     setSaving(true);
     try {
       // The church manages a locked detail; the form leaves it out of the save.
@@ -1209,7 +1224,7 @@ export function SetupWizard({
 
       <div className="flex flex-wrap-reverse items-center justify-between gap-3">
         {step > 1 ? (
-          <Button type="button" variant="outline" onClick={() => goTo(step - 1)} disabled={saving}>
+          <Button type="button" variant="outline" onClick={goBack} disabled={saving}>
             Back
           </Button>
         ) : (

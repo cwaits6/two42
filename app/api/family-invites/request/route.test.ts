@@ -27,16 +27,20 @@ function makeClient(opts: {
   invite: typeof INVITE | null;
   existing?: { status: string; signup_token: string | null; token_expires_at: string | null }[];
   insertSpy?: (payload: unknown) => void;
+  selectSpy?: (columns: string) => void;
 }) {
   return {
     from(table: string) {
       if (table === "family_invites") {
         return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({ data: opts.invite, error: null }),
-            }),
-          }),
+          select: (columns: string) => {
+            opts.selectSpy?.(columns);
+            return {
+              eq: () => ({
+                maybeSingle: async () => ({ data: opts.invite, error: null }),
+              }),
+            };
+          },
         };
       }
       if (table === "access_requests") {
@@ -94,16 +98,22 @@ describe("POST /api/family-invites/request", () => {
 
   it("files a request over an expired approval for an adult a church admin invited", async () => {
     const insertSpy = vi.fn();
+    const selectSpy = vi.fn();
     createServiceClient.mockResolvedValue(
       makeClient({
         invite: ADMIN_INVITED,
         existing: [EXPIRED],
         insertSpy,
+        selectSpy,
       }),
     );
 
     expect((await post({ token: TOKEN, name: "Sam" })).status).toBe(200);
     expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({ invite_token: TOKEN, status: "pending" }));
+    // The route casts this embedded read, so the type check can't see a column missing from it.
+    expect(selectSpy).toHaveBeenCalledWith(
+      expect.stringContaining("family_members!family_invites_family_member_id_fkey(listed_as_adult)"),
+    );
   });
 
   it("answers 409 over an expired approval for anyone else", async () => {

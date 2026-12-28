@@ -2759,6 +2759,10 @@ export function createDemoBackend(): Backend {
       return { ok: true, id };
     },
 
+    async joinMayBeStored(viewer, householdId) {
+      return profileEdits.get(viewer.userId)?.family_id === householdId;
+    },
+
     async finishSetup(viewer, save) {
       const { relationship, ...profile } = save.profile;
       profileEdits.set(viewer.userId, { ...profileEdits.get(viewer.userId), ...profile });
