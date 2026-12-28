@@ -1122,6 +1122,10 @@ Symbol an iPhone shows and the Material Symbol an Android phone shows. Android
 draws the Material Symbols font that `expo-symbols` already ships, loaded when
 the app runs, so the table needs no other package and no rebuild.
 
+An icon keeps the size it is given at every text size, on both phones. On
+Android the symbol is a letter, which would outgrow its box, so `Icon` undoes
+the phone's text scaling.
+
 | Where | Use |
 | --- | --- |
 | On a screen, and `Row`'s `icon` | `<Icon name="add" size={22} tintColor={colors.clayText} />`, `<Row icon="add" />` |
