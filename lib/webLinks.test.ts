@@ -13,6 +13,9 @@ describe("webLinks", () => {
     ["(see https://en.example.test/Acts_(book))", ["https://en.example.test/Acts_(book)"]],
     ["HTTPS://A.test/X", ["https://A.test/X"]],
     ["Http://a.test", ["http://a.test"]],
+    ["https://[2001:db8::1]", ["https://[2001:db8::1]"]],
+    ["[see https://[2001:db8::1]].", ["https://[2001:db8::1]"]],
+    ["[https://a.test/x]", ["https://a.test/x"]],
   ])("finds the addresses in %s", (text, found) => {
     expect(hrefs(text)).toEqual(found);
   });

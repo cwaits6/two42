@@ -136,6 +136,7 @@ for (const viewport of WIDTHS) {
           await about(page).getByRole("textbox").fill("We teach.\n\nThe plan is at https://plan.example.test/term.");
           await about(page).getByRole("button", { name: "Save" }).click();
           await expect(about(page).getByRole("link", { name: "https://plan.example.test/term" })).toBeVisible();
+          await expect(about(page).getByRole("button", { name: "Edit About" })).toBeFocused();
 
           await files(page).getByRole("button", { name: "Add link" }).click();
           const dialog = page.getByRole("dialog", { name: "Add link" });
@@ -172,10 +173,13 @@ for (const viewport of WIDTHS) {
 
       test("cannot add a text file named .pdf", async ({ page }) => {
         await page.goto(PAGE_PATH);
+        await expect(titles(page).first()).toBeVisible();
+        const before = await titles(page).allTextContents();
         const dialog = await addPdf(page, "Notes", Buffer.from("Only text."));
         await expect(dialog.getByText("Choose a PDF.")).toBeVisible();
         await dialog.getByRole("button", { name: "Cancel" }).click();
-        await expect(titles(page)).toHaveText(["Handout", "Slides"]);
+        await page.reload();
+        await expect(titles(page)).toHaveText(before);
       });
     });
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "expo-crypto";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { ActionSheetIOS, Alert } from "react-native";
 
@@ -35,7 +36,7 @@ jest.mock("expo-router", () => {
     useLocalSearchParams: () => mockParams,
   };
 });
-jest.mock("expo-crypto", () => ({ randomUUID: jest.fn(() => "new-id") }));
+jest.mock("expo-crypto", () => ({ randomUUID: jest.fn() }));
 jest.mock("./pickPdf", () => ({ pickPdf: jest.fn() }));
 jest.mock("@/shared/openWeb", () => ({ openAddress: jest.fn(async () => true) }));
 jest.mock("@/services", () => ({
@@ -67,6 +68,9 @@ const onChanged = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // A new id each call, so a test sees an id that is made again.
+  let made = 0;
+  jest.mocked(randomUUID).mockImplementation(() => `id-${++made}` as ReturnType<typeof randomUUID>);
   mockParams = { teamId: "t1" };
   teamPageNotice.take();
   alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
@@ -333,8 +337,8 @@ describe("the link, PDF and title forms", () => {
     expect(screen.getByText("Couldn’t add the PDF. Try again.")).toBeTruthy();
     await press("Add PDF");
     expect(b.teamAddPdf.mock.calls).toEqual([
-      ["t1", { id: "new-id", title: "Guide", pdf }],
-      ["t1", { id: "new-id", title: "Guide", pdf }],
+      ["t1", { id: "id-1", title: "Guide", pdf }],
+      ["t1", { id: "id-1", title: "Guide", pdf }],
     ]);
     expect(mockBack).toHaveBeenCalledTimes(1);
   });

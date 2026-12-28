@@ -5,7 +5,7 @@ import { StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import { backend } from "@/services";
-import { TEAM_PAGE_COPY as COPY, linkProblem, titleProblem } from "@/shared/teamPage";
+import { TEAM_PAGE_COPY as COPY, linkAddress, linkProblem, titleProblem } from "@/shared/teamPage";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
@@ -50,7 +50,7 @@ export function TeamItemForm() {
     };
     setProblems(found);
     if (found.title || found.target) return null;
-    if (kind === "link") return backend.teamAddLink(teamId, { title: title.trim(), url: url.trim() });
+    if (kind === "link") return backend.teamAddLink(teamId, { title: title.trim(), url: linkAddress(url) });
     if (kind === "title") return backend.teamRenameItem(params.itemId ?? "", title.trim());
     const { id, pdf } = chosen!;
     return backend.teamAddPdf(teamId, { id, title: title.trim(), pdf });

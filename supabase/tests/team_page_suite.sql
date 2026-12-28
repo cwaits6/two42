@@ -319,6 +319,10 @@ select is(pg_temp.files(who), '0', who || ' cannot open a file nobody has checke
 select is(pg_temp.list_pdf(pg_temp.id('pdf4'), 'No file'), 'TP001', 'a PDF with no stored file is not listed');
 select is(pg_temp.list_pdf(pg_temp.id('pdf1'), 'Slides', 'team', 'org_b'), 'TP001', 'nor one of a team in another church');
 select is(pg_temp.list_pdf(pg_temp.id('pdf1'), t), '23514', 'nor one with a title that is empty or too long') from unnest(array[' ', repeat('a', 81)]) t;
+savepoint stale;
+update storage.objects set created_at = now() - interval '23 hours' where name = pg_temp.key(pg_temp.id('pdf1'));
+select is(pg_temp.list_pdf(pg_temp.id('pdf1'), 'Late'), 'TP001', 'a file the nightly job may be taking is not listed');
+rollback to stale;
 select is(pg_temp.list_pdf(pg_temp.id('pdf1'), 'Slids'), 'ok', 'a checked file is listed');
 select is(pg_temp.list_pdf(pg_temp.id('pdf1'), 'Slides'), 'ok', 'a repeat is no error');
 select is(pg_temp.titles(), 'L-lea,L-mgr,L-ava,Slides', 'once, at the end, with the title sent last');

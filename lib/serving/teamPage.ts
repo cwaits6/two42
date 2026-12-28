@@ -68,8 +68,13 @@ export function titleProblem(title: string): string | null {
   return length > TITLE_MAX ? TEAM_PAGE_COPY.titleTooLong : null;
 }
 
+/** The address as it is saved. The database takes the scheme in lower case only. */
+export function linkAddress(url: string): string {
+  return url.trim().replace(/^https:/i, "https:");
+}
+
 export function linkProblem(url: string): string | null {
-  const link = url.trim();
+  const link = linkAddress(url);
   if (!/^https:\/\/[^\s/?#]+\S*$/.test(link)) return TEAM_PAGE_COPY.linkInvalid;
   return characters(link) > LINK_MAX ? TEAM_PAGE_COPY.linkTooLong : null;
 }

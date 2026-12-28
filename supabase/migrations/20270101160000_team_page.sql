@@ -256,6 +256,14 @@ begin
   if found then
     return;
   end if;
+  -- The nightly settle queues an unlisted file after a day and takes no team
+  -- lock. A new item takes only a younger file, so the two never pick the same one.
+  if not exists (
+    select 1 from storage.objects o
+    where o.bucket_id = 'team-files' and o.name = _key
+      and o.created_at > pg_catalog.now() - interval '23 hours') then
+    raise exception 'no such team or file' using errcode = 'TP001';
+  end if;
   select count(*), coalesce(max(i.position), 0) into _count, _last
   from public.team_page_items i
   where i.team_id = _team_id and i.org_id = _org_id;
@@ -546,7 +554,7 @@ comment on function public.team_items_reorder(uuid, uuid[]) is
 comment on function public.team_item_delete(uuid) is
   'Deletes a link or a PDF; its file is queued by the trigger. One that is gone, or of another church, is no error and changes nothing. TP001 when the caller cannot change its team''s page. Tenant anchor: team_page_lock(); the item must be in that org.';
 comment on function public.team_pdf_add(uuid, uuid, uuid, text) is
-  'Lists a stored PDF at the end of the team''s list, after the web app''s server has read the file and checked its content. TP001 when there is no such team or file, or the file waits to be removed; TP002 when the team has 10 items. A repeat lists nothing twice and sets the title it was sent with. Tenant anchor: _org_id, matched on every row and in the file''s key. service_role only; the caller checks can_edit_team_page() first.';
+  'Lists a stored PDF at the end of the team''s list, after the web app''s server has read the file and checked its content. TP001 when there is no such team or file, the file waits to be removed, or a file not yet listed is 23 hours old or more; TP002 when the team has 10 items. A repeat lists nothing twice and sets the title it was sent with. Tenant anchor: _org_id, matched on every row and in the file''s key. service_role only; the caller checks can_edit_team_page() first.';
 comment on function public.can_read_team_file(text) is
   'The read policy''s rule for the team-files bucket: an item lists a PDF under exactly this key, and the caller can read its team''s page. Org resolved from auth.uid().';
 comment on function public.can_add_team_file(text) is

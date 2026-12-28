@@ -15,6 +15,8 @@ function withoutClosing(address: string): string {
   let kept = address;
   while (CLOSES.test(kept)) {
     if (kept.endsWith(")") && kept.split("(").length >= kept.split(")").length) break;
+    // The brackets around an IPv6 host are part of the address.
+    if (kept.endsWith("]") && kept.split("[").length >= kept.split("]").length) break;
     kept = kept.slice(0, -1);
   }
   return kept;

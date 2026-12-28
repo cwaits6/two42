@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboutProblem, linkFailure, linkProblem, movedOrder, pdfFailure, titleProblem } from "./teamPage";
+import { aboutProblem, linkAddress, linkFailure, linkProblem, movedOrder, pdfFailure, titleProblem } from "./teamPage";
 
 describe("the limits", () => {
   it("takes 5,000 characters of About, an emoji as one, and not 5,001", () => {
@@ -21,6 +21,11 @@ describe("the limits", () => {
     expect(linkProblem(` ${start} `)).toBeNull();
     expect(linkProblem(start + "a".repeat(2048 - start.length))).toBeNull();
     expect(linkProblem(start + "a".repeat(2049 - start.length))).toBe("Link can be up to 2,048 characters.");
+  });
+
+  it("takes a scheme typed with capitals, and saves it in lower case", () => {
+    expect(linkProblem("HTTPS://a.test/X")).toBeNull();
+    expect(linkAddress(" Https://a.test/X ")).toBe("https://a.test/X");
   });
 
   it.each(["", "http://a.test", "a.test", "javascript:alert(1)", "https://", "https:///a", "https://a b"])("refuses the link %j", (link) => {

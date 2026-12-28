@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -35,6 +35,13 @@ export function TeamAbout({ teamId, read, canEdit }: TeamAboutProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  // Closing the editor removes the focused button, so focus goes back to the one that opened it.
+  useEffect(() => {
+    if (draft === null && wasEditing.current) editButton.current?.focus();
+    wasEditing.current = draft !== null;
+  }, [draft]);
   if (read !== seen) {
     setSeen(read);
     setText(read.text);
@@ -49,16 +56,19 @@ export function TeamAbout({ teamId, read, canEdit }: TeamAboutProps) {
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (draft === null) return;
+    if (draft === null || saving) return;
     const found = aboutProblem(draft);
     setProblem(found);
     if (found) return;
     setSaving(true);
-    const { error } = await createClient().rpc("team_about_save", { _team_id: teamId, _about: draft });
-    setSaving(false);
-    if (error) {
+    try {
+      const { error } = await createClient().rpc("team_about_save", { _team_id: teamId, _about: draft });
+      if (error) throw error;
+    } catch {
       toast.error(COPY.aboutNotSaved);
       return;
+    } finally {
+      setSaving(false);
     }
     setText(draft.trim() || null);
     close();
@@ -72,7 +82,7 @@ export function TeamAbout({ teamId, read, canEdit }: TeamAboutProps) {
           {COPY.about}
         </h2>
         {canEdit && draft === null && (
-          <Button variant="outline" disabled={read.failed} onClick={() => setDraft(text ?? "")}>
+          <Button ref={editButton} variant="outline" disabled={read.failed} onClick={() => setDraft(text ?? "")}>
             {COPY.editAbout}
           </Button>
         )}
