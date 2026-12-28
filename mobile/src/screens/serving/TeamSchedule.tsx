@@ -24,6 +24,7 @@ import { Text } from "@/ui/Text";
 
 import { AskToJoin } from "./AskToJoin";
 import { Notice } from "./Notice";
+import { TeamReading } from "./TeamReading";
 import { TeamRequests } from "./TeamRequests";
 import { cancelPrompt, SIGN_UPS_OFF, teamPage, type ScheduleRow, type TeamPage } from "./servingTeam";
 import { sheetOutcome, sheetRequest } from "./sheet";
@@ -167,12 +168,13 @@ export function TeamSchedule({
     refreshNote();
   });
 
-  // Team settings, Ask the team and Add person leave their answer here as they close.
+  // The page's forms and Add person leave their answer here as they close.
   useFocusEffect(
     useCallback(() => {
       const left = teamPageNotice.take();
       if (!left) return;
-      setNotice(left);
+      // An answer with no words is confirmed by what the page shows next.
+      setNotice(left.message ? left : null);
       if (!left.ok) return;
       refresh();
       refreshChat();
@@ -181,7 +183,6 @@ export function TeamSchedule({
   );
 
   function landed(result: ServingWriteResult) {
-    // An answer with no words is confirmed by what the page shows next.
     setNotice(result.message ? result : null);
     refresh();
     publishServingChange();
@@ -455,6 +456,7 @@ export function TeamSchedule({
           />
         </RowGroup>
       ) : null}
+      <TeamReading teamId={teamId} canEdit={page.canManage} reread={reread} onChanged={refresh} />
       {page.canManage && rosterRead && tools.noRosterLine ? (
         <Text variant="callout" color={colors.muted}>
           {tools.noRosterLine}

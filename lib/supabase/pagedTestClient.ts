@@ -26,7 +26,7 @@ export function hasEq(read: PagedRead, column: string, value: unknown): boolean 
  * cut to the `.range()` window, and to the API's row limit when a read asks
  * for no window, so a read that does not page comes back short. Every other
  * builder method chains. `single`/`maybeSingle` answer the table's row in
- * `singles`; `rpc` answers from `rpcs`. Each `from()` is kept in `reads`.
+ * `singles`, or fails when that is a failure; `rpc` answers from `rpcs`. Each `from()` is kept in `reads`.
  */
 export function pagedTestClient({
   tables = {},
@@ -48,7 +48,8 @@ export function pagedTestClient({
         ? { data: rows.slice(window[0], window[1] + 1), error: null }
         : { data: null, error: rows.error };
     };
-    const one = async () => ({ data: single ?? null, error: null });
+    const failed = (single as Partial<Failure> | null | undefined)?.error;
+    const one = async () => (failed ? { data: null, error: failed } : { data: single ?? null, error: null });
     const chain: Record<string, unknown> = new Proxy(
       {},
       {

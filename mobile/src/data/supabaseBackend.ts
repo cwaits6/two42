@@ -89,6 +89,7 @@ import {
 import { readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
 import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
 import { readEmailReach, readTeamNote, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRequests, readTeamRequestsOpen, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
+import { createSupabaseTeamPage } from "./teamPage";
 import { answerRequest, askToJoin, cancelRequest, setTeamRequests, deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
 import { createSupabaseSupper } from "./supperWrites";
 import { createSupabaseSupperLeader } from "./supperLeaderWrites";
@@ -1068,6 +1069,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     servingMoveTeam: (groupId, team, other) => moveTeam(client, groupId, team, other),
     servingSaveLinkMode: (viewer, groupId, mode) => saveLinkMode(client, viewer, groupId, mode),
     servingStats: (viewer, group, start, end) => readServingStats(client, viewer, group, start, end),
+    ...createSupabaseTeamPage(client),
     ...createSupabaseSupper(client),
     ...createSupabaseSupperLeader(client),
     ...createSupabaseEventWrites(client),

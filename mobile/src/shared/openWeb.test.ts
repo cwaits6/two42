@@ -3,7 +3,7 @@ import { Alert } from "react-native";
 
 import { webUrl } from "@/config";
 
-import { HELP_URL, openWeb, setWebSignIn, SIGN_IN_WAIT_MS } from "./openWeb";
+import { HELP_URL, openAddress, openWeb, setWebSignIn, SIGN_IN_WAIT_MS } from "./openWeb";
 
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "opened" })) }));
 jest.mock("@/log", () => ({ logWarn: jest.fn(), logError: jest.fn() }));
@@ -73,5 +73,23 @@ describe("openWeb", () => {
     jest.mocked(WebBrowser.openBrowserAsync).mockRejectedValueOnce(new Error("no browser"));
     await openWeb("/admin");
     expect(alert).toHaveBeenCalledWith("Couldn't open the page", "Check your connection and try again.");
+  });
+});
+
+describe("openAddress", () => {
+  it("opens an address as it is, with no sign-in", async () => {
+    const signIn = jest.fn(async () => SIGNED_IN);
+    setWebSignIn(signIn);
+    expect(await openAddress("https://slides.example.test/1")).toBe(true);
+    expect(opened()).toEqual(["https://slides.example.test/1"]);
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it("answers false, with no alert of its own, when it can't be opened", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    alert.mockClear();
+    jest.mocked(WebBrowser.openBrowserAsync).mockRejectedValueOnce(new Error("no browser"));
+    expect(await openAddress("https://slides.example.test/1")).toBe(false);
+    expect(alert).not.toHaveBeenCalled();
   });
 });

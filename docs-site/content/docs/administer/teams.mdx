@@ -1,6 +1,6 @@
 ---
 title: Teams
-description: How a leader, or a member with Manage teams, sets up a group's serving teams, team leads, serving dates and serving notices, how a leader gives a team permissions, and who changes the prayer team.
+description: How a leader, or a member with Manage teams, sets up a group's serving teams, team leads, serving dates and serving notices, how to give a team a page with a write-up, links and PDFs, how a leader gives a team permissions, and who changes the prayer team.
 sources:
   - "app/g/[groupId]/settings/teams/**"
   - "app/g/[groupId]/settings/serving/**"
@@ -8,6 +8,12 @@ sources:
   - "components/serving/TeamJoinRequests.tsx"
   - "lib/serving/teamRequests.ts"
   - "supabase/migrations/20270101140000_team_join_requests.sql"
+  - "supabase/migrations/20270101160000_team_page.sql"
+  - "components/serving/TeamAbout.tsx"
+  - "components/serving/TeamFiles.tsx"
+  - "components/serving/TeamItemDialog.tsx"
+  - "lib/serving/teamPage.ts"
+  - "app/api/teams/**"
   - "lib/serving/dates.ts"
   - "lib/serving/config.ts"
   - "app/g/[groupId]/serving/[teamId]/**"
@@ -35,7 +41,7 @@ sources:
 
 A team is a set of members within a group who take turns serving. Teams belong to one group, and everyone on a team must be in that group. Leaders, and members a leader gives **Manage teams**, manage them in **Group settings** → **Teams**. See [Permissions](/docs/administer/roles#permissions).
 
-A team that is a **Serving role** is listed on the group's **Serving** page with a roster everyone in the group can see. Once a leader, a member with **Manage teams** or its team lead turns on **People can sign up**, its members take dates there. Its serving dates show to the people on the team, the group's leaders and members with **Manage teams**, and to nobody else. **Serving** shows in the menu for people on a team in the group, its leaders and members with **Manage teams**, and for everyone in the group while a team has **People can ask to join** on. See [Serving](/docs/use/serving).
+A team that is a **Serving role** is listed on the group's **Serving** page with a roster everyone in the group can see. Once a leader, a member with **Manage teams** or its team lead turns on **People can sign up**, its members take dates there. Its serving dates show to the people on the team, the group's leaders and members with **Manage teams**, and to nobody else. **Serving** shows in the menu for people on a team in the group, its leaders and members with **Manage teams**, and for everyone in the group while a team has **People can ask to join** on or has an **About**, a link or a PDF on its page. See [Serving](/docs/use/serving).
 
 ## Add a team
 
@@ -45,6 +51,40 @@ A team that is a **Serving role** is listed on the group's **Serving** page with
 4. Choose **Add team**.
 
 Use **Move up** and **Move down** to set the order teams are listed in. Choose **Edit** to change a team.
+
+## Add a write-up, links and PDFs
+
+A team's page under **Serving** has two sections for what the team wants people to read: **About**, and **Files and links**. The team's leads, the group's leaders and members with **Manage teams** can change them, on the web and in the iPhone app. Nobody else can, and a church admin gets no right to from that role.
+
+Everyone in the group can read what you add, also people who aren't on the team and while **People can sign up** is off. Once a team has something to read, everyone in the group has **Serving** in the menu, finds the team there and can open its page and see who is on it. A team that isn't a **Serving role** is then listed under **Teams**. The people who can change the page always see both sections; everyone else sees a section once it has something in it.
+
+### Write About
+
+1. Open the team under **Serving** and select **Edit About**.
+2. Write up to 5,000 characters. Leave an empty line to start a new paragraph. A web address becomes a link.
+3. Select **Save**.
+
+To clear it, delete the text and select **Save**. The team's short **Description** is separate and stays as it is. If two people save at the same time, the last save stays.
+
+### Add links and PDFs
+
+A team can have up to 10 links and PDFs together.
+
+- **Add link**: a **Title** of up to 80 characters and a **Link** that starts with `https://`, up to 2,048 characters. Use it for slides, a shared document or a sign-up form.
+- **Add PDF**: a **Title** and a **PDF** of 10 MB or smaller. two42 checks that the file really is a PDF.
+
+A new one goes at the end of the list. Each has a menu with **Edit title**, **Move up**, **Move down** and **Delete**. The address of a link and the file of a PDF can't be changed: delete the item and add a new one.
+
+A PDF can't be opened by anyone once you delete it or its team. Its file is removed from storage then, or by that night's clean-up.
+
+What you add stays with the team until someone deletes it or the team is deleted, also when you leave the group or delete your account. When a team moves to another group, its About, links and PDFs go with it: the new group's members can read them and the old group's can't.
+
+If something can't be added, two42 says why:
+
+- "Choose a PDF." when the file isn't one, whatever its name.
+- "Choose a PDF of 10 MB or smaller."
+- "Enter a link that starts with https://."
+- "A team can have up to 10 files and links. Delete one to add another."
 
 ## Turn a team's chat on or off
 

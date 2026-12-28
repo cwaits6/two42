@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/client", () => ({
 
 vi.mock("browser-image-compression", () => ({ default: async (file: File) => file }));
 
-const { deleteImage, mintSignedUrl, mintSignedUrls, uploadImage } = await import("@/lib/storage/upload");
+const { deleteImage, mintSignedUrl, mintSignedUrls, signTeamPdf, uploadImage, uploadTeamPdf } = await import("@/lib/storage/upload");
 const { loggedLines } = await import("@/lib/log/testing");
 
 const BASE = "http://127.0.0.1:54321/storage/v1/object/public";
@@ -181,5 +181,49 @@ describe("a refused upload or delete", () => {
     expect(loggedLines(logged)).toEqual([
       { level: "error", what, step: "avatars", code: "403", ref: expect.any(String) },
     ]);
+  });
+});
+
+describe("a team's PDFs", () => {
+  const upload = vi.fn();
+  const createSignedUrl = vi.fn();
+  const from = vi.fn((bucket: string) => {
+    void bucket;
+    return { upload, createSignedUrl };
+  });
+  const org = { current: ORG as string | null };
+  const KEY = `${ORG}/teams/team-1/item-1.pdf`;
+
+  beforeEach(() => {
+    from.mockClear();
+    upload.mockReset().mockResolvedValue({ error: null });
+    createSignedUrl.mockReset().mockResolvedValue({ data: { signedUrl: "https://signed" }, error: null });
+    org.current = ORG;
+    createClient.mockReturnValue({ storage: { from }, rpc: async () => ({ data: org.current, error: null }) });
+  });
+
+  it("uploads under the church's own prefix, as a PDF whatever type the file has, never over a stored one and never cached", async () => {
+    const file = new Blob(["%PDF-"]);
+    expect(await uploadTeamPdf("team-1", "item-1", file)).toBe(true);
+    expect(from).toHaveBeenCalledWith("team-files");
+    expect(upload).toHaveBeenCalledWith(KEY, expect.any(Blob), { contentType: "application/pdf", upsert: false, cacheControl: "0" });
+    const sent = upload.mock.calls[0][1] as Blob;
+    expect([sent.type, sent.size]).toEqual(["application/pdf", file.size]);
+  });
+
+  it("says when it was not stored, also when the church can't be read", async () => {
+    upload.mockResolvedValue({ error: { message: "refused" } });
+    expect(await uploadTeamPdf("team-1", "item-1", new Blob([]))).toBe(false);
+    org.current = null;
+    upload.mockClear();
+    expect(await uploadTeamPdf("team-1", "item-1", new Blob([]))).toBe(false);
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("signs a PDF for one minute, and gives nothing when it can't", async () => {
+    expect(await signTeamPdf("team-1", "item-1")).toBe("https://signed");
+    expect(createSignedUrl).toHaveBeenCalledWith(KEY, 60);
+    createSignedUrl.mockResolvedValue({ data: null, error: { message: "gone" } });
+    expect(await signTeamPdf("team-1", "item-1")).toBeNull();
   });
 });

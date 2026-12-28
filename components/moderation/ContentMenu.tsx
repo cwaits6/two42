@@ -19,17 +19,20 @@ export function ContentMenu({
   items,
   className,
   returnFocus,
+  label = "More actions",
 }: {
   items: readonly ContentMenuItem[];
   className?: string;
   returnFocus?: RefObject<HTMLElement | null>;
+  /** Names the button where a page has a menu on each of several rows. */
+  label?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   if (items.length === 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button ref={trigger} variant="ghost" size="icon" className={className} aria-label="More actions" />}
+        render={<Button ref={trigger} variant="ghost" size="icon" className={className} aria-label={label} />}
       >
         <Ellipsis aria-hidden="true" />
       </DropdownMenuTrigger>

@@ -38,13 +38,27 @@ async function pageUrl(path: string): Promise<string> {
   }
 }
 
+async function openInApp(url: string): Promise<void> {
+  // The in-app browser takes a plain color, read when it opens, not a dynamic one.
+  const scheme = Appearance.getColorScheme() === "dark" ? "dark" : "light";
+  await WebBrowser.openBrowserAsync(url, { controlsColor: palette[scheme].clayText });
+}
+
+/** Opens an address someone added, as it is, in the in-app browser, which shows PDFs too. False when it can't be. */
+export async function openAddress(url: string): Promise<boolean> {
+  try {
+    await openInApp(url);
+    return true;
+  } catch (error) {
+    logWarn("Address could not be opened", error, { route: "/web" });
+    return false;
+  }
+}
+
 /** Opens a page of the web app (a path) or the help site (a full URL) in the in-app browser. */
 export async function openWeb(pathOrUrl: string): Promise<void> {
   try {
-    const url = pathOrUrl.startsWith("https://") ? pathOrUrl : await pageUrl(pathOrUrl);
-    // The in-app browser takes a plain color, read when it opens, not a dynamic one.
-    const scheme = Appearance.getColorScheme() === "dark" ? "dark" : "light";
-    await WebBrowser.openBrowserAsync(url, { controlsColor: palette[scheme].clayText });
+    await openInApp(pathOrUrl.startsWith("https://") ? pathOrUrl : await pageUrl(pathOrUrl));
   } catch (error) {
     logWarn("Web page could not be opened", error, { route: "/web" });
     Alert.alert("Couldn't open the page", "Check your connection and try again.");

@@ -18,7 +18,7 @@ function handoff() {
   };
 }
 
-/** Left for a team's own page by Team settings, Email the team and Add person. */
+/** Left for a team's own page by its forms and Add person. One with no words only has the page read again. */
 export const teamPageNotice = handoff();
 /** Left for the Serving list by a team's own page that closed with a cancelled request. */
 export const servingListNotice = handoff();

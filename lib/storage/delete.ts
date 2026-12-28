@@ -146,42 +146,71 @@ export function removeReportPhotoObjects(orgId: string, keys: string[]): Promise
   );
 }
 
-/** How many waiting event photos one call removes; the nightly job removes the rest. */
-const PENDING_EVENT_PHOTOS = 100;
+/** How many waiting files one call removes; the nightly job removes the rest. */
+const PENDING_FILES = 100;
 
 /**
- * Removes the church's event photos that a changed or removed cover photo, or a
- * deleted event, left in storage_cleanup_pending. A trigger wrote each of those
- * rows, so this can only remove a file its event has already stopped using.
- * Every key there is `<org_id>/events/…`, so anything else is refused. The
- * newest go first: a row the nightly job has yet to clear must not hold up the
- * file the caller just let go of. `orgId` must come from a validated anchor.
- *
- * @returns the keys still stored. Never throws, for the reason above.
+ * Removes the church's files of one bucket that wait in storage_cleanup_pending.
+ * A trigger wrote each of those rows, so this can only remove a file its event
+ * or team page has already stopped using. The newest go first: a row the nightly
+ * job has yet to clear must not hold up the file the caller just let go of.
  */
-export async function removePendingEventPhotos(orgId: string): Promise<string[]> {
+async function removePending(bucket: StorageBucket, refuses: Refuses, orgId: string): Promise<string[]> {
   try {
     const service = await createServiceClient();
     const { data, error } = await service
       .from("storage_cleanup_pending")
       .select("object_key")
       .eq("org_id", orgId)
-      .eq("bucket", "event-images")
+      .eq("bucket", bucket)
       .order("created_at", { ascending: false })
-      .limit(PENDING_EVENT_PHOTOS);
+      .limit(PENDING_FILES);
     if (error) {
-      logError("removePendingEventPhotos: read failed", error, { ids: { org: orgId } });
+      logError("removePending: read failed", error, { step: stepOf(bucket), ids: { org: orgId } });
       return [];
     }
     return await removeObjects(
-      "event-images",
-      (key, org) => !key.startsWith(`${org}/events/`),
+      bucket,
+      refuses,
       orgId,
       data.map((row) => row.object_key),
       true,
     );
   } catch (err) {
-    logError("removePendingEventPhotos", err, { ids: { org: orgId } });
+    logError("removePending", err, { step: stepOf(bucket), ids: { org: orgId } });
     return [];
   }
+}
+
+/**
+ * Removes the church's event photos that a changed or removed cover photo, or a
+ * deleted event, left waiting. Every key there is `<org_id>/events/…`, so
+ * anything else is refused. `orgId` must come from a validated anchor.
+ *
+ * @returns the keys still stored. Never throws, for the reason above.
+ */
+export function removePendingEventPhotos(orgId: string): Promise<string[]> {
+  return removePending("event-images", (key, org) => !key.startsWith(`${org}/events/`), orgId);
+}
+
+const outsideTeams: Refuses = (key, org) => !key.startsWith(`${org}/teams/`);
+
+/**
+ * Removes the church's PDFs that a deleted item, team or group left waiting.
+ * Every key there is `<org_id>/teams/…`, so anything else is refused. `orgId`
+ * must come from a validated anchor.
+ *
+ * @returns the keys still stored. Never throws, for the reason above.
+ */
+export function removePendingTeamFiles(orgId: string): Promise<string[]> {
+  return removePending("team-files", outsideTeams, orgId);
+}
+
+/**
+ * Removes one upload for a team's page that was refused, so no item lists it.
+ * `orgId` must come from a validated anchor. The nightly job removes one that
+ * stays.
+ */
+export function removeTeamFile(orgId: string, key: string): Promise<string[]> {
+  return removeObjects("team-files", outsideTeams, orgId, [key], false);
 }

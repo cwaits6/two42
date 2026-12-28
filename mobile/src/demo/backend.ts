@@ -88,7 +88,8 @@ import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
 import { createDemoChurchGroups } from "./churchAdminGroups";
 import { createDemoChurchSettings } from "./churchSettings";
 import { createDemoGroupSettingsStore } from "./groupSettings";
-import { createDemoServingStore, demoGroupTeams, demoTeamGroup } from "./serving";
+import { createDemoServingStore, DEMO_WELCOME_TEAM, demoGroupTeams, demoTeamGroup } from "./serving";
+import { createDemoTeamPages } from "./teamPage";
 import { createDemoCancelledEvents } from "./cancelledEvents";
 import { createDemoEventAnswers } from "./eventAnswers";
 import { createDemoAnswerNotices } from "./answerNotices";
@@ -1479,13 +1480,14 @@ export function createDemoBackend(): Backend {
   });
 
   // Held by name so the demo's Messages can ask them whose chats are on and who is on a team.
+  const teamPages = createDemoTeamPages(DEMO_WELCOME_TEAM);
   const serving = createDemoServingStore(() => me().id, {
     name: named,
     household: (id) => {
       const { family_id, relationship } = profileOf(id);
       return { family_id, relationship };
     },
-  }, deletions);
+  }, deletions, teamPages);
   const groupSettings = createDemoGroupSettingsStore({
     me: () => me().id,
     group: (groupId) => allGroups().find((g) => g.id === groupId),
@@ -1668,6 +1670,7 @@ export function createDemoBackend(): Backend {
 
   const backend: Backend = {
     ...serving.backend,
+    ...teamPages.backend,
     ...createDemoSupper(() => me().id, supperStore, deletions, groupSettings.aboutHosting),
     ...createDemoSupperLeader(supperStore),
     ...createDemoMessages({

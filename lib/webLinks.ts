@@ -1,0 +1,35 @@
+// Finds the web addresses in plain text, so a page can show them as links.
+
+export interface TextPart {
+  text: string;
+  /** Where the part links to, always http or https; null for plain text. */
+  href: string | null;
+}
+
+const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+const CLOSES = /[.,;:!?'’”)\]}]$/;
+
+/** The address without the punctuation that ends the sentence around it. A bracket it opened itself stays. */
+function withoutClosing(address: string): string {
+  let kept = address;
+  while (CLOSES.test(kept)) {
+    if (kept.endsWith(")") && kept.split("(").length >= kept.split(")").length) break;
+    kept = kept.slice(0, -1);
+  }
+  return kept;
+}
+
+export function webLinks(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let read = 0;
+  for (const match of text.matchAll(ADDRESS)) {
+    const address = withoutClosing(match[0]);
+    // The scheme or "www." alone is no address.
+    if (!/^(?:https?:\/\/|www\.)[^\s/?#.]/i.test(address)) continue;
+    if (match.index > read) parts.push({ text: text.slice(read, match.index), href: null });
+    parts.push({ text: address, href: /^www\./i.test(address) ? `https://${address}` : address });
+    read = match.index + address.length;
+  }
+  if (read < text.length) parts.push({ text: text.slice(read), href: null });
+  return parts;
+}

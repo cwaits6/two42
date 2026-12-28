@@ -8,7 +8,9 @@ import {
   groupPathsByBucket,
   orgObjectPath,
   parseStoragePublicUrl,
+  relObjectPath,
 } from "@/lib/storage/paths";
+import { PDF_LINK_SECONDS, TEAM_FILES_BUCKET } from "@/lib/serving/teamPage";
 import { logError, logWarn, stepOf } from "@/lib/log";
 
 export type ImageUploadType = "avatar" | "event" | "family";
@@ -55,12 +57,13 @@ async function resolveOrgPrefixedPath(
   supabase: SupabaseClient,
   label: string,
   path: string,
+  extension = "jpg",
 ): Promise<string> {
   const orgId = await resolveRequestOrgId(supabase, { label });
   if (!orgId) {
     throw new Error(`${label} failed: could not resolve organization`);
   }
-  return `${orgObjectPath(orgId, path)}.jpg`;
+  return `${orgObjectPath(orgId, path)}.${extension}`;
 }
 
 /**
@@ -154,6 +157,46 @@ export async function deleteImage(
     );
   }
   return { removed };
+}
+
+// ── A team's PDFs ───────────────────────────────────────────────────────────
+
+/**
+ * Uploads a PDF for a team's page as it is. It opens for nobody until
+ * POST /api/teams/[teamId]/files has read it and listed it.
+ *
+ * @returns whether it was stored
+ */
+export async function uploadTeamPdf(teamId: string, itemId: string, file: Blob): Promise<boolean> {
+  try {
+    const supabase = createClient();
+    const key = await resolveOrgPrefixedPath(supabase, "uploadTeamPdf", relObjectPath("teams", teamId, itemId), "pdf");
+    // Storage goes by the Blob's own type, which is empty on a computer that doesn't know .pdf.
+    const pdf = new Blob([file], { type: "application/pdf" });
+    const { error } = await supabase.storage
+      .from(TEAM_FILES_BUCKET)
+      // No caching: a deleted PDF must not open from a cache.
+      .upload(key, pdf, { contentType: "application/pdf", upsert: false, cacheControl: "0" });
+    if (error) logError("uploadTeamPdf: upload failed", error, { ids: { team: teamId, item: itemId } });
+    return !error;
+  } catch (err) {
+    logError("uploadTeamPdf", err, { ids: { team: teamId, item: itemId } });
+    return false;
+  }
+}
+
+/** A short-lived address for a listed PDF, made when it is tapped; null when it can't be opened. */
+export async function signTeamPdf(teamId: string, itemId: string): Promise<string | null> {
+  try {
+    const supabase = createClient();
+    const key = await resolveOrgPrefixedPath(supabase, "signTeamPdf", relObjectPath("teams", teamId, itemId), "pdf");
+    const { data, error } = await supabase.storage.from(TEAM_FILES_BUCKET).createSignedUrl(key, PDF_LINK_SECONDS);
+    if (error) logWarn("signTeamPdf: signing failed", error, { ids: { team: teamId, item: itemId } });
+    return data?.signedUrl ?? null;
+  } catch (err) {
+    logError("signTeamPdf", err, { ids: { team: teamId, item: itemId } });
+    return null;
+  }
 }
 
 // ── Signed reads ────────────────────────────────────────────────────────────

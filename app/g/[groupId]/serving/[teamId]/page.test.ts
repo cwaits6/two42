@@ -27,6 +27,8 @@ vi.mock("@/components/serving/TeamRoster", () => ({ TeamRoster: () => null }));
 vi.mock("@/components/serving/EmailTeamButton", () => ({ EmailTeamButton: () => null }));
 vi.mock("@/components/serving/ServingSettingsDialog", () => ({ ServingSettingsDialog: () => null }));
 vi.mock("@/components/serving/AskToJoin", () => ({ AskToJoin: () => null }));
+vi.mock("@/components/serving/TeamAbout", () => ({ TeamAbout: () => null }));
+vi.mock("@/components/serving/TeamFiles", () => ({ TeamFiles: () => null }));
 vi.mock("@/components/serving/TeamJoinRequests", () => ({ TeamJoinRequests: () => null }));
 
 const { default: ServingSchedulePage } = await import("./page");
@@ -38,6 +40,8 @@ const { TeamNote } = await import("@/components/serving/TeamNote");
 const { EmailTeamButton } = await import("@/components/serving/EmailTeamButton");
 const { ServingSettingsDialog } = await import("@/components/serving/ServingSettingsDialog");
 const { AskToJoin } = await import("@/components/serving/AskToJoin");
+const { TeamAbout } = await import("@/components/serving/TeamAbout");
+const { TeamFiles } = await import("@/components/serving/TeamFiles");
 const { TeamJoinRequests } = await import("@/components/serving/TeamJoinRequests");
 const { ErrorState } = await import("@/components/states/ErrorState");
 const { redirect } = await import("next/navigation");
@@ -487,5 +491,103 @@ describe("ServingSchedulePage and the requests to join the team", () => {
       open: true,
       help: "Members of the group who aren't on this team can ask to join it. Requests wait on the team's page until someone approves or declines them.",
     });
+  });
+});
+
+describe("ServingSchedulePage and what the team's page holds to read", () => {
+  afterEach(() => {
+    Object.assign(viewer, { role: "leader", permissions: ["teams"] });
+    vi.mocked(redirect).mockClear();
+    vi.mocked(logError).mockClear();
+  });
+  const member = () => Object.assign(viewer, { role: "member", permissions: [] });
+  const ITEMS = [{ id: "i1", kind: "link", title: "Slides", url: "https://slides.example.test" }];
+  const ABOUT = { about: "What we do." };
+  const failed = { error: { code: "57014", message: "timeout" } };
+  const off = { ...OUTSIDER, signups_on: false };
+  const outside = { ...SINGLES, team_members: null, serving_team_settings: null };
+  const order = (elements: Element[]) =>
+    elements
+      .map((element) => element.type)
+      .filter((type) => [ServingSchedule, TeamAbout, TeamFiles, TeamRoster, TeamMemberList].includes(type as never));
+  /** The classes of the box right around a section, or around the pair. */
+  const boxAround = (elements: Element[], type: unknown) =>
+    elements
+      .filter((element) => [element.props?.children].flat().some((child) => (child as Element | null)?.type === type))
+      .at(-1)?.props?.className as string | undefined;
+
+  it("shows a member the sections that hold something, with no way to edit, before the team's members", async () => {
+    member();
+    const { elements, propsOf, fake } = await render(
+      { team_members: ROSTER, team_page_items: ITEMS },
+      { ...outside, team_pages: ABOUT },
+      off,
+    );
+    expect(redirect).not.toHaveBeenCalled();
+    expect(propsOf(TeamAbout)).toEqual({ teamId: "team", read: { text: "What we do.", failed: false }, canEdit: false });
+    expect(propsOf(TeamFiles)).toEqual({ teamId: "team", items: ITEMS, canEdit: false });
+    expect(order(elements)).toEqual([TeamAbout, TeamFiles, TeamMemberList]);
+    for (const table of ["team_pages", "team_page_items"]) {
+      const calls = fake.readsOf(table)[0].calls;
+      expect(calls).toContainEqual(["eq", "org_id", "org"]);
+      expect(calls).toContainEqual(["eq", "team_id", "team"]);
+    }
+  });
+
+  it("leaves an empty section out for a member, and gives the other the full width", async () => {
+    member();
+    const about = await render({ team_members: ROSTER }, { ...outside, team_pages: ABOUT }, off);
+    expect(about.propsOf(TeamFiles)).toBeUndefined();
+    expect(boxAround(about.elements, TeamAbout) ?? "").not.toContain("grid-cols-2");
+    const files = await render({ team_members: ROSTER, team_page_items: ITEMS }, outside, off);
+    expect(files.propsOf(TeamAbout)).toBeUndefined();
+    expect(boxAround(files.elements, TeamFiles) ?? "").not.toContain("grid-cols-2");
+  });
+
+  it.each([
+    ["a leader", { role: "leader", permissions: ["teams"] }, { ...SINGLES, team_members: null }],
+    ["someone with Manage teams", { role: "member", permissions: ["teams"] }, { ...SINGLES, team_members: null }],
+    ["the team's lead", { role: "member", permissions: [] }, { ...SINGLES, team_members: { is_leader: true } }],
+  ])("shows %s both sections while they are empty, to edit", async (_who, group, singles) => {
+    Object.assign(viewer, group);
+    const { propsOf } = await render({ team_members: ROSTER, group_members: [], serving_signups: [] }, singles);
+    expect(propsOf(TeamAbout)).toEqual({ teamId: "team", read: { text: null, failed: false }, canEdit: true });
+    expect(propsOf(TeamFiles)).toEqual({ teamId: "team", items: [], canEdit: true });
+  });
+
+  it("puts them after the dates and before the team's people, across both columns side by side", async () => {
+    const { elements } = await render(
+      { team_members: ROSTER, group_members: [], serving_signups: [], team_page_items: ITEMS },
+      { ...SINGLES, team_pages: ABOUT },
+    );
+    expect(order(elements)).toEqual([ServingSchedule, TeamAbout, TeamFiles, TeamRoster]);
+    expect(boxAround(elements, TeamAbout)).toContain("@4xl:grid-cols-2");
+    expect(elements.some((element) => String(element.props?.className).includes("@4xl:col-span-2 @4xl:col-start-1 @4xl:row-start-3"))).toBe(true);
+  });
+
+  it("leaves no second column for a person who sees no dates", async () => {
+    member();
+    const { elements } = await render({ team_members: ROSTER }, { ...outside, team_pages: ABOUT }, off);
+    expect(elements.some((element) => String(element.props?.className).includes("minmax(0,3fr)"))).toBe(false);
+  });
+
+  it("says which section couldn't be loaded and shows the rest of the page, to a member too", async () => {
+    member();
+    const { propsOf } = await render({ team_members: ROSTER, team_page_items: failed }, { ...outside, team_pages: failed }, off);
+    expect(propsOf(TeamAbout)).toMatchObject({ read: { text: null, failed: true }, canEdit: false });
+    expect(propsOf(TeamFiles)).toMatchObject({ items: null, canEdit: false });
+    expect(propsOf(TeamMemberList)).toBeDefined();
+    expect(vi.mocked(logError).mock.calls.map(([what]) => what)).toEqual([
+      "team About read failed",
+      "team links and PDFs read failed",
+    ]);
+  });
+
+  it("says what the team's members get while sign-ups are off, and not to someone kept from the dates while they are on", async () => {
+    member();
+    const given = { team_members: ROSTER, team_permissions: [{ permission: "prayer" }] };
+    const line = (elements: Element[]) => elements.some((e) => [e.props?.children].flat().includes("Members get: "));
+    expect(line((await render(given, outside, { ...off, on_team: true })).elements)).toBe(true);
+    expect(line((await render(given, outside, OUTSIDER)).elements)).toBe(false);
   });
 });

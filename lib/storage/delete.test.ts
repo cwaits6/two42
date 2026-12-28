@@ -39,7 +39,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 const logged = vi.spyOn(console, "log").mockImplementation(() => {});
 
-const { removeAvatarObjects, removeMessagePhotoObjects, removePendingEventPhotos, removeReportPhotoObjects, REMOVE_BATCH } = await import("./delete");
+const { removeAvatarObjects, removeMessagePhotoObjects, removePendingEventPhotos, removePendingTeamFiles, removeReportPhotoObjects, removeTeamFile, REMOVE_BATCH } = await import("./delete");
 const { loggedLines } = await import("@/lib/log/testing");
 
 const ORG = "a0000000-0000-4000-8000-000000000001";
@@ -250,6 +250,37 @@ describe("removePendingEventPhotos", () => {
     expect(await removePendingEventPhotos(ORG)).toEqual([]);
     waiting.error = { message: "down" };
     expect(await removePendingEventPhotos(ORG)).toEqual([]);
+    expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("a team's PDFs", () => {
+  const TEAM = "f0000000-0000-4000-8000-000000000006";
+  const key = (org: string, file: string, kind = "teams") => `${org}/${kind}/${TEAM}/${file}.pdf`;
+
+  beforeEach(() => {
+    waiting.rows = [];
+    waiting.error = null;
+    waiting.asked = [];
+  });
+
+  it("removes the church's waiting PDFs and clears their rows, and refuses any other key", async () => {
+    const refused = [key(OTHER, "a"), key(ORG, "a", "events")];
+    waiting.rows = [...refused, key(ORG, "a")].map((object_key) => ({ object_key }));
+    expect(await removePendingTeamFiles(ORG)).toEqual(refused);
+    expect(waiting.asked).toEqual([
+      ["storage_cleanup_pending", ["org_id", ORG], ["bucket", "team-files"], ["created_at", { ascending: false }], 100],
+    ]);
+    expect(from).toHaveBeenCalledWith("team-files");
+    expect(remove).toHaveBeenCalledWith([key(ORG, "a")]);
+    expect(cleared.map((row) => row.keys)).toEqual([[key(ORG, "a")]]);
+  });
+
+  it("removes a refused upload, never one of another church", async () => {
+    expect(await removeTeamFile(ORG, key(ORG, "a"))).toEqual([]);
+    expect(remove).toHaveBeenCalledWith([key(ORG, "a")]);
+    remove.mockClear();
+    expect(await removeTeamFile(ORG, key(OTHER, "a"))).toEqual([key(OTHER, "a")]);
     expect(remove).not.toHaveBeenCalled();
   });
 });

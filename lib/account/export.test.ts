@@ -422,6 +422,16 @@ it("leaves out the notes they sent with a team's open dates, which are the team'
   expect(JSON.stringify(await buildAccountExport(ORG, "ada"))).not.toContain("Her note to the team");
 });
 
+it("leaves out what a team's page holds, which names nobody as its author", async () => {
+  const { tables } = setup();
+  createServiceClient.mockResolvedValue(fakeService(tables).client);
+  tables.team_pages = [{ org_id: ORG, team_id: "t-setup", about: "What the team does" }];
+  tables.team_page_items = [{ id: "i1", org_id: ORG, team_id: "t-setup", kind: "link", title: "Her slides", url: "https://slides.test" }];
+  const file = JSON.stringify(await buildAccountExport(ORG, "ada"));
+  expect(file).not.toContain("What the team does");
+  expect(file).not.toContain("Her slides");
+});
+
 it("includes their anonymous prayer requests, found by the hash and opened, newest first", async () => {
     setup();
     const data = await buildAccountExport(ORG, "ada");

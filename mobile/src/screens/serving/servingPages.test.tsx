@@ -46,6 +46,7 @@ jest.mock("@/services", () => ({
     servingTeams: jest.fn(),
     servingTeam: jest.fn(),
     servingTeamNote: jest.fn(),
+    teamReading: jest.fn(async () => ({ about: { text: null }, items: [] })),
     servingTeamPeople: jest.fn(),
     teamChat: jest.fn(),
     servingCancelRequest: jest.fn(),

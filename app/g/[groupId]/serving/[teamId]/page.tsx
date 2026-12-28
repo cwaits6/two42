@@ -29,10 +29,13 @@ import {
 } from "@/components/serving/ServingSchedule";
 import { ServingHistory, type HistoryEntry } from "@/components/serving/ServingHistory";
 import { EmailTeamButton } from "@/components/serving/EmailTeamButton";
+import { TeamAbout } from "@/components/serving/TeamAbout";
+import { TeamFiles } from "@/components/serving/TeamFiles";
 import { TeamNote } from "@/components/serving/TeamNote";
 import { AskToJoin } from "@/components/serving/AskToJoin";
 import { TeamJoinRequests, type TeamJoinRequestRow } from "@/components/serving/TeamJoinRequests";
 import { canAsk, requestSettingHelp, type TeamAccess } from "@/lib/serving/teamRequests";
+import type { TeamPageItem } from "@/lib/serving/teamPage";
 import { teamNote, type TeamNote as TeamNoteView, type TeamNoteRow } from "@/lib/serving/teamNote";
 import { ChatEntry } from "@/components/messages/ChatEntry";
 import { getMessagesOn } from "@/lib/messages/web";
@@ -143,7 +146,13 @@ export default async function ServingSchedulePage({
 
   const managesTeams = can(group, "teams");
 
-  const [{ data: membership }, prayerTeam, { data: givenRows, error: givenError }] = await Promise.all([
+  const [
+    { data: membership },
+    prayerTeam,
+    { data: givenRows, error: givenError },
+    { data: aboutRow, error: aboutError },
+    { data: itemRows, error: itemsError },
+  ] = await Promise.all([
     supabase
       .from("team_members")
       .select("is_leader")
@@ -153,7 +162,19 @@ export default async function ServingSchedulePage({
     // getPrayerTeam logs its own failure; undefined is treated as this team.
     getPrayerTeam(supabase, profile.org_id, group.id).catch(() => undefined),
     supabase.from("team_permissions").select("permission").eq("team_id", teamId).eq("group_id", group.id),
+    supabase.from("team_pages").select("about").eq("org_id", profile.org_id).eq("team_id", teamId).maybeSingle(),
+    supabase
+      .from("team_page_items")
+      .select("id, kind, title, url")
+      .eq("org_id", profile.org_id)
+      .eq("team_id", teamId)
+      .order("position")
+      .order("created_at")
+      .order("id"),
   ]);
+  // Each section says it couldn't load, and the rest of the page still shows.
+  if (aboutError) logError("team About read failed", aboutError, { route: "/g/[groupId]/serving/[teamId]" });
+  if (itemsError) logError("team links and PDFs read failed", itemsError, { route: "/g/[groupId]/serving/[teamId]" });
   // Unread, the team is treated as giving permissions, which keeps its roster a leader's.
   if (givenError) logError("team permissions read failed", givenError, { route: "/g/[groupId]/serving/[teamId]" });
   const given = givenError
@@ -505,6 +526,19 @@ export default async function ServingSchedulePage({
   const showsRequests = joinRequests === null || joinRequests.length > 0;
   const hasNotice = signingUpOff || offersAsk || showsRequests;
 
+  // The people who can edit the page always see both sections; everyone else, those with something in them.
+  const items = itemsError ? null : ((itemRows ?? []) as TeamPageItem[]);
+  const showsAbout = canManageServing || !!aboutError || !!aboutRow?.about;
+  const showsFiles = canManageServing || !items || items.length > 0;
+  const reading = (showsAbout || showsFiles) && (
+    <div className={showsAbout && showsFiles ? "space-y-10 @4xl:grid @4xl:grid-cols-2 @4xl:items-start @4xl:gap-x-10 @4xl:space-y-0" : undefined}>
+      {showsAbout && (
+        <TeamAbout teamId={teamId} read={{ text: aboutRow?.about ?? null, failed: !!aboutError }} canEdit={canManageServing} />
+      )}
+      {showsFiles && <TeamFiles teamId={teamId} items={items} canEdit={canManageServing} />}
+    </div>
+  );
+
   return (
     <PageContainer size="wide" className="@container">
       <PageHeader
@@ -524,8 +558,16 @@ export default async function ServingSchedulePage({
       />
 
       {/* One column in reading order where the page area is narrow. Where it is wide, the note and
-          the dates are on the left and the chat, the team's people and its past dates on the right. */}
-      <div className="max-w-2xl @4xl:grid @4xl:max-w-none @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @4xl:grid-rows-[auto_1fr] @4xl:items-start @4xl:gap-x-10">
+          the dates are on the left and the chat, the team's people and its past dates on the right,
+          with About and the files under both. With no dates to show, a column would stand empty, so
+          the page stays one column across the full width. */}
+      <div
+        className={
+          showDates
+            ? "max-w-2xl @4xl:grid @4xl:max-w-none @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @4xl:grid-rows-[auto_1fr_auto] @4xl:items-start @4xl:gap-x-10"
+            : "max-w-2xl @4xl:max-w-none"
+        }
+      >
         <div className="@4xl:col-start-1 @4xl:row-start-1">
           {showsRequests && <TeamJoinRequests requests={joinRequests} />}
 
@@ -550,52 +592,62 @@ export default async function ServingSchedulePage({
 
         {/* With nothing above it the dates start level with the chat, not below it. The second row
             takes the height they add, so the team's people stay at the top of their column. */}
-        <div className={hasNotice ? "@4xl:col-start-1 @4xl:row-start-2" : "@4xl:col-start-1 @4xl:row-span-2 @4xl:row-start-1"}>
-          {!showDates ? null : scheduleUnavailable ? (
-            <ErrorState thing="the schedule" />
-          ) : (
-            <>
-              {signupsOn && canManageServing && (
-                <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
-                  <EmailTeamButton
-                    teamId={teamId}
-                    teamName={team.name}
-                    openDates={dates.filter((d) => !entries[d])}
-                    today={today}
-                    emailReach={emailReach}
-                  />
-                  {teamSettings}
-                </div>
-              )}
+        {showDates && (
+          <div className={hasNotice ? "@4xl:col-start-1 @4xl:row-start-2" : "@4xl:col-start-1 @4xl:row-span-2 @4xl:row-start-1"}>
+            {scheduleUnavailable ? (
+              <ErrorState thing="the schedule" />
+            ) : (
+              <>
+                {signupsOn && canManageServing && (
+                  <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+                    <EmailTeamButton
+                      teamId={teamId}
+                      teamName={team.name}
+                      openDates={dates.filter((d) => !entries[d])}
+                      today={today}
+                      emailReach={emailReach}
+                    />
+                    {teamSettings}
+                  </div>
+                )}
 
-              {note !== undefined && <TeamNote note={note} today={today} />}
+                {note !== undefined && <TeamNote note={note} today={today} />}
 
-              <ServingSchedule
-                teamId={teamId}
-                teamName={team.name}
-                dates={dates}
-                today={today}
-                entries={entries}
-                userId={user.id}
-                spouse={spouse}
-                extraWeeks={settings?.extra_weeks ?? 0}
-                canSignUp={canSignUp}
-                canManage={canManageServing}
-                canAssign={canAssign}
-                // The people the add-without-account insert policy admits: Manage members or a church
-                // admin. A team lead with neither doesn't get it.
-                canAddNew={canAssign && (can(group, "members") || profile.role === "admin")}
-                groupId={group.id}
-                groupName={group.name}
-                teamMembers={canAssign ? assignable : undefined}
-                groupMembers={canAssign ? rosterCandidates.map((p) => toAssignable(p)) : undefined}
-              />
-            </>
-          )}
-        </div>
+                <ServingSchedule
+                  teamId={teamId}
+                  teamName={team.name}
+                  dates={dates}
+                  today={today}
+                  entries={entries}
+                  userId={user.id}
+                  spouse={spouse}
+                  extraWeeks={settings?.extra_weeks ?? 0}
+                  canSignUp={canSignUp}
+                  canManage={canManageServing}
+                  canAssign={canAssign}
+                  // The people the add-without-account insert policy admits: Manage members or a church
+                  // admin. A team lead with neither doesn't get it.
+                  canAddNew={canAssign && (can(group, "members") || profile.role === "admin")}
+                  groupId={group.id}
+                  groupName={group.name}
+                  teamMembers={canAssign ? assignable : undefined}
+                  groupMembers={canAssign ? rosterCandidates.map((p) => toAssignable(p)) : undefined}
+                />
+              </>
+            )}
+          </div>
+        )}
 
-        <div className="mt-10 @4xl:col-start-2 @4xl:row-start-2 @4xl:mt-0">
-          {showDates && given !== undefined && given.length > 0 && (
+        {reading && (
+          <div className={showDates ? "mt-10 @4xl:col-span-2 @4xl:col-start-1 @4xl:row-start-3" : undefined}>{reading}</div>
+        )}
+
+        <div
+          className={
+            showDates ? "mt-10 @4xl:col-start-2 @4xl:row-start-2 @4xl:mt-0" : reading ? "mt-10" : undefined
+          }
+        >
+          {(showDates || !signupsOn) && given !== undefined && given.length > 0 && (
             <p className="text-base text-muted-foreground">
               Members get: {given.map((permission) => PERMISSION_COPY[permission].name).join(", ")}
             </p>
