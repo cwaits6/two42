@@ -933,6 +933,16 @@ describe("New message", () => {
     expect(messageable).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps its list of people while the setting is asked again on the return to the app", async () => {
+    await render(inGroup(<NewMessage />));
+    expect(await screen.findByText("Ann Lee")).toBeTruthy();
+    enabled.mockReturnValue(new Promise(() => {}));
+    await act(async () => changes.forEach((run) => run("active")));
+    expect(enabled).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Ann Lee")).toBeTruthy();
+    expect(screen.queryByLabelText("Loading people")).toBeNull();
+  });
+
   it("starts a direct message with the one person chosen", async () => {
     startDirect.mockResolvedValue({ ok: true, conversationId: "c9" });
     await render(inGroup(<NewMessage />));
