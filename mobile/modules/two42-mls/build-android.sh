@@ -75,15 +75,24 @@ unset CFLAGS TARGET_CFLAGS
 export ANDROID_NDK_ROOT="$ndk"
 export PATH="$wrappers:$host/bin:$PATH"
 
-# Emptied first, so a file the build no longer makes does not stay behind.
-rm -rf android/src/main/jniLibs
-build() {
-  local target=$1 abi=$2
-  (cd rust && cargo build --release --locked --lib --target "$target")
-  mkdir -p "android/src/main/jniLibs/$abi"
-  cp "rust/target/$target/release/libtwo42_mls_core.so" "android/src/main/jniLibs/$abi/"
-}
-build aarch64-linux-android arm64-v8a
-build x86_64-linux-android x86_64
+# cargo does not see a change of the compiler behind that bare name, so C built
+# by another NDK or wrapper is cleared here.
+built_with="$PWD/rust/target/android-cc.txt"
+compilers=$(echo "NDK $ndk_version" && cat "$wrappers"/*)
+if [ "$(cat "$built_with" 2>/dev/null)" != "$compilers" ]; then
+  rm -rf rust/target/aarch64-linux-android rust/target/x86_64-linux-android
+  echo "$compilers" >"$built_with"
+fi
+
+(cd rust && cargo build --release --locked --lib --target aarch64-linux-android)
+(cd rust && cargo build --release --locked --lib --target x86_64-linux-android)
+
+# Emptied only now, so a failed build leaves the old libraries, and a file the
+# build no longer makes does not stay behind.
+libs=android/src/main/jniLibs
+rm -rf "$libs"
+mkdir -p "$libs/arm64-v8a" "$libs/x86_64"
+cp rust/target/aarch64-linux-android/release/libtwo42_mls_core.so "$libs/arm64-v8a/"
+cp rust/target/x86_64-linux-android/release/libtwo42_mls_core.so "$libs/x86_64/"
 
 ./write-checksums.sh

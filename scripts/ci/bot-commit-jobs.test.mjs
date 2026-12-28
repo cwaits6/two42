@@ -147,6 +147,20 @@ describe("the jobs that make the files", () => {
     expect(j.steps[compare]["continue-on-error"]).toBeUndefined();
   });
 
+  it("starts for a push to main that changes any path either library is checked for", () => {
+    const workflow = workflows["mobile-mls-binaries.yml"];
+    const { env } = job("mobile-mls-binaries.yml", "changes").job.steps.find((s) => s.id === "diff");
+    const checked = `${env.IOS_PATHS} ${env.ANDROID_PATHS} ${env.NOTICES_PATHS}`.split(" ");
+    expect(checked).toContain("mobile/modules/two42-mls/ios/Frameworks/*");
+    expect(checked).toContain("mobile/modules/two42-mls/android/src/main/jniLibs/*");
+    // paths-changed.sh's "*" crosses folders; the filter needs "**" for that.
+    const started = workflow.on.push.paths;
+    const covered = (path) =>
+      started.includes(path.replace(/\/\*$/, "/**")) ||
+      (/\/build-(ios|android)\.sh$/.test(path) && started.includes("mobile/modules/two42-mls/build-*.sh"));
+    expect(checked.filter((path) => !covered(path))).toEqual([]);
+  });
+
   it("keeps the required checks' names", () => {
     expect(job("mobile-mls-binaries.yml", "test").job.name).toBe("MLS crate tests");
     expect(job("mobile-mls-binaries.yml", "android").job.name).toBe("MLS library for Android");
