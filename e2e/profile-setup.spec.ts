@@ -8,7 +8,7 @@ import { GROUP_B, PASSWORD, PERSONAS } from "./fixtures/personas";
 // and the household they add.
 test.describe.configure({ mode: "serial" });
 
-const DB_CONTAINER = "supabase_db_small-group-hub";
+const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const NEWCOMER = {
   id: "0e2e0000-0000-4000-8000-000000000341",
   email: "newcomer.setup@example.test",

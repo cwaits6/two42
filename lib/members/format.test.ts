@@ -444,6 +444,7 @@ describe("memberRowsFromSnapshot", () => {
           relationship: "child",
           is_class_member: false,
           claimed_profile_id: null,
+          listed_as_adult: false,
         },
       ],
     };
@@ -625,6 +626,7 @@ describe("memberRowsFromSnapshot birth_year", () => {
     relationship: "child",
     is_class_member: false,
     claimed_profile_id: null,
+    listed_as_adult: false,
     ...overrides,
   });
   const yearOf = (m: SnapshotFamilyMember) =>
@@ -635,6 +637,10 @@ describe("memberRowsFromSnapshot birth_year", () => {
 
   it("leaves a child's year blank, even if the row still holds one", () => {
     expect(yearOf(member({}))).toBeNull();
+  });
+
+  it("keeps the year of an adult a church admin invited, listed as Child", () => {
+    expect(yearOf(member({ listed_as_adult: true }))).toBe(2001);
   });
 
   it("keeps the year of a child with an account and of an adult", () => {

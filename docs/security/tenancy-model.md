@@ -611,7 +611,8 @@ another member can't read a stored column the directory doesn't show.
 `family_directory_people(_family_id)`, a `SECURITY DEFINER` function that
 gates on `household_visible()`, the policy's own rule, and returns only what
 the directory uses: no `birth_year` for anyone, and a child without an account
-(`relationship = 'child'` with no `claimed_profile_id`) under their preferred name
+(`relationship = 'child'` with no `claimed_profile_id` and not `listed_as_adult`,
+which a church admin's invite sets) under their preferred name
 alone when they have one. `is_child_without_account()` is the one SQL statement
 of that rule, read by this function, the `family_members` and
 `family_invites` triggers, and the `family_members_retire_child_details()`
@@ -1931,7 +1932,9 @@ A child without an account never has a `family_invites` row, so their email can'
 sign up through that match: `family_invites_refuse_child()` raises `HP002` on any
 write naming one, including the service role's, and
 `family_members_retire_child_invites()` removes the invite and its unused access
-request from a person who becomes one. The refusal locks the member row `FOR SHARE`,
+request from a person who becomes one. An adult a church admin invited isn't one, even
+listed as Child: `family_members.listed_as_adult` says so, and
+`family_members_keep_listed_as_adult()` keeps client roles from setting it. The refusal locks the member row `FOR SHARE`,
 so an invite racing a relabel can't commit alongside it. The same trigger raises `HP003`
 on an invite naming someone outside its `family_id`: the composite FK ties org, not
 household, and a claim links its accepter to the person named.

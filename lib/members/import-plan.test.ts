@@ -62,6 +62,7 @@ function familyMember(
     relationship: "child",
     is_class_member: true,
     claimed_profile_id: null,
+    listed_as_adult: false,
     ...overrides,
   };
 }
@@ -2183,6 +2184,31 @@ describe("a child without an account", () => {
         );
         expect(plan.rows[0].warnings).toContain(INVITE_ENDS);
       }
+    });
+
+    it("keeps the invite and the year of an adult a church admin invited", () => {
+      const plan = planImport(
+        [childRow({ birth_year: 1970 })],
+        snapshotWith(child({ relationship: "other", birth_year: 1970, listed_as_adult: true }))
+      );
+      expect(plan.rows[0].warnings).toEqual([]);
+      expect(plan.rows[0].changes).toEqual({ relationship: ["other", "child"] });
+    });
+
+    it.each([
+      ["the same birthday", 19],
+      ["another birthday", 20],
+    ])("plans a file again after adding a child with an invited adult's name and %s", (_, day) => {
+      const adult = child({ relationship: "other", birth_year: 1970, listed_as_adult: true });
+      const rows = [childRow({ line: 1, birth_year: 1970 }), childRow({ line: 2, birth_day: day })];
+      const first = planImport(rows, snapshotWith(adult));
+      expect(first.summary.error).toBe(0);
+      expect(first.summary.create).toBe(1);
+
+      const added = child({ id: "m2", birth_day: day });
+      const again = planImport(rows, snapshotWith({ ...adult, relationship: "child" }, added));
+      expect(again.summary.error).toBe(0);
+      expect(again.writes).toEqual([]);
     });
 
     it("leaves the invite out of it when no one becomes a child without an account", () => {

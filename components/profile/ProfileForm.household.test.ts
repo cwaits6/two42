@@ -81,13 +81,19 @@ const listing = (over: Partial<HouseholdListing> = {}): HouseholdListing => ({
 
 let root: Root;
 
-async function mount(over: Partial<Profile> = {}, withoutAccount = true) {
+async function mount(over: Partial<Profile> = {}, withoutAccount = true, householdsWithPrimary: string[] | null = null) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () =>
     root.render(
-      createElement(ProfileForm, { profile: { ...ELI, ...over }, families: FAMILIES, isAdmin: true, withoutAccount }),
+      createElement(ProfileForm, {
+        profile: { ...ELI, ...over },
+        families: FAMILIES,
+        isAdmin: true,
+        withoutAccount,
+        householdsWithPrimary,
+      }),
     ),
   );
 }
@@ -198,16 +204,78 @@ describe("the household of a member without an account", () => {
     expect(writes.mock.calls[0][1]).toMatchObject({ relationship: "sibling" });
     expect(writes.mock.calls[0][1]).not.toHaveProperty("family_id");
   });
+});
 
-  it("asks no relationship of someone with an account", async () => {
-    db.listings = [listing()];
-    await mount({ email: "eli@example.com" }, false);
-    await choose("family_id", "The Okafor Family");
+describe("the household of a person with an account", () => {
+  const FIVE = ["Child", "Spouse", "Parent", "Sibling", "Other"];
+  const WITH_ACCOUNT = { email: "eli@example.com" };
+  const labels = async () => (await options("relationship")).map((o) => o.textContent);
+
+  it("shows the stored relationship, and none outside a household", async () => {
+    await mount({ ...WITH_ACCOUNT, family_id: "okafor", relationship: "sibling" }, false, ["okafor"]);
+    expect(field("relationship")?.textContent).toContain("Sibling");
+    await act(async () => root.unmount());
+    await mount(WITH_ACCOUNT, false, []);
     expect(field("relationship")).toBeNull();
+  });
+
+  it("changes Primary to Child in one write, and still offers Primary back", async () => {
+    await mount({ ...WITH_ACCOUNT, family_id: "okafor", relationship: "primary" }, false, []);
+    await choose("relationship", "Child");
+    await submit();
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(writes.mock.calls[0][1]).toMatchObject({ relationship: "child" });
+    expect(writes.mock.calls[0][1]).not.toHaveProperty("family_id");
+    expect(await labels()).toEqual(["Primary", ...FIVE]);
+  });
+
+  it("saves nothing for a move, or from no household, until a relationship is chosen", async () => {
+    for (const family_id of ["okafor", null]) {
+      await mount({ ...WITH_ACCOUNT, family_id, relationship: "child" }, false, ["okafor", "nash"]);
+      await choose("family_id", "Nash");
+      expect(field("relationship")?.textContent).toContain("Choose a relationship");
+      await submit();
+      expect(document.getElementById("relationship-error")?.textContent).toBe("Choose their relationship.");
+      expect(writes).not.toHaveBeenCalled();
+      await act(async () => root.unmount());
+      document.body.innerHTML = "";
+    }
+    await mount({ ...WITH_ACCOUNT, family_id: "okafor", relationship: "child" }, false, ["okafor", "nash"]);
+    await choose("family_id", "Nash");
+    await choose("relationship", "Parent");
+    await submit();
+    expect(writes.mock.calls[0][1]).toMatchObject({ family_id: "nash", relationship: "parent" });
+  });
+
+  it("brings the stored relationship back with the saved household", async () => {
+    await mount({ ...WITH_ACCOUNT, family_id: "okafor", relationship: "child" }, false, []);
+    await choose("family_id", "Nash");
+    await choose("family_id", "The Okafor Family");
+    expect(field("relationship")?.textContent).toContain("Child");
+  });
+
+  it("offers Primary where nobody else with an account is, and only there", async () => {
+    await mount({ ...WITH_ACCOUNT, family_id: "okafor", relationship: "child" }, false, ["okafor"]);
+    expect(await labels()).toEqual(FIVE);
+    await act(async () => root.unmount());
+    await mount({ ...WITH_ACCOUNT, family_id: "okafor", relationship: "child" }, false, ["okafor"]);
+    await choose("family_id", "Nash");
+    expect(await labels()).toEqual(["Primary", ...FIVE]);
+  });
+
+  it("offers no Primary when the households with one weren't given", async () => {
+    await mount({ ...WITH_ACCOUNT, family_id: "okafor", relationship: "child" }, false);
+    expect(await labels()).toEqual(FIVE);
+  });
+
+  it("never asks whether they are someone the household lists", async () => {
+    db.listings = [listing()];
+    await mount(WITH_ACCOUNT, false, []);
+    await placeAsChild();
     await submit();
     expect(dialog()).toBeNull();
-    expect(writes.mock.calls[0][1]).toMatchObject({ family_id: "okafor" });
-    expect(writes.mock.calls[0][1]).not.toHaveProperty("relationship");
+    expect(writes.mock.calls.map(([name]) => name)).toEqual(["profiles"]);
+    expect(writes.mock.calls[0][1]).toMatchObject({ family_id: "okafor", relationship: "child" });
   });
 });
 

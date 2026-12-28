@@ -318,6 +318,7 @@ describe("demo first-time setup", () => {
         ],
       },
     ]);
+    await expect(backend.joinMayBeStored(viewer, search.matches[0].id)).resolves.toBe(false);
     const finished = await backend.finishSetup(viewer, {
       profile: profileOf(search.matches[0].id),
       removesBirthday: false,
@@ -325,6 +326,7 @@ describe("demo first-time setup", () => {
       people: [],
     });
     expect(finished).toEqual({ ok: true, birthdayKept: false });
+    await expect(backend.joinMayBeStored(viewer, search.matches[0].id)).resolves.toBe(true);
     const after = (await backend.viewer())!;
     expect(after.setupCompleted).toBe(true);
     const own = (await backend.ownProfile(after))!;

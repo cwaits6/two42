@@ -109,7 +109,7 @@ import { createNativeSafety } from "./messages/safetyNative";
 import { createSupabaseContentReports } from "./contentReports";
 import { createSupabaseWebSignIn } from "@/auth/webSignIn";
 import { PROFILE_COLUMNS } from "./profileColumns";
-import { addOwnHousehold, findHouseholds, finishSetup } from "./setupWrites";
+import { addOwnHousehold, findHouseholds, finishSetup, joinMayBeStored } from "./setupWrites";
 import type {
   Announcement,
   DirectoryHousehold,
@@ -981,6 +981,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     findHouseholds: (lastName) => findHouseholds(client, lastName),
     addOwnHousehold: (familyName) => addOwnHousehold(client, familyName),
     finishSetup: (viewer, save) => finishSetup(client, viewer, save),
+    joinMayBeStored: (viewer, householdId) => joinMayBeStored(client, viewer, householdId),
     groupRoster: (viewer, groupId) => readGroupRoster(client, viewer, groupId),
     liveDirectory: (viewer) => live.read(viewer),
     setLiveHidden: (field, hidden) => live.setHidden(field, hidden),

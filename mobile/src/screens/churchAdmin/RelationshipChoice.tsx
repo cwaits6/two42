@@ -8,16 +8,18 @@ import { LISTED_RELATIONSHIPS } from "./householdRules";
 
 const PRIMARY = { value: "primary" as const, label: "Primary" };
 
-/** How a member without an account is related to their household. Primary is offered only where it is already saved. */
+/** How someone is related to a household, chosen in a native menu. `offerPrimary` says whether Primary is one of the choices. */
 export function RelationshipChoice({
   value,
-  offerPrimary,
+  offerPrimary = false,
+  help,
   error,
   onChange,
   disabled,
 }: {
   value: FamilyMemberRelationship | null;
-  offerPrimary: boolean;
+  offerPrimary?: boolean;
+  help?: string;
   error: string | null;
   onChange: (relationship: FamilyMemberRelationship) => void;
   disabled?: boolean;
@@ -35,8 +37,13 @@ export function RelationshipChoice({
   return (
     <>
       <RowGroup>
-        <Row label="Relationship" detail={chosen} disabled={disabled} onPress={open} accessibilityHint={error ?? undefined} testID="relationship-choice" />
+        <Row label="Relationship" detail={chosen} disabled={disabled} onPress={open} accessibilityHint={error ?? help} testID="relationship-choice" />
       </RowGroup>
+      {help ? (
+        <Text variant="callout" color={colors.muted}>
+          {help}
+        </Text>
+      ) : null}
       {error ? (
         <Text variant="caption" color={colors.danger} accessibilityRole="alert">
           {error}

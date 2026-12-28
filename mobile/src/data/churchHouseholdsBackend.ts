@@ -34,6 +34,8 @@ export type ListedPerson = {
   birth_day: number | null;
   birth_year: number | null;
   claimed_profile_id: string | null;
+  /** A church admin invited them, so they are an adult even when listed as Child. */
+  listed_as_adult: boolean;
   /** Tied to a member without an account, whom the household already counts as a member. */
   isMemberWithoutAccount?: boolean;
 };

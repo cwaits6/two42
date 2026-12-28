@@ -28,7 +28,7 @@ const HOUSEHOLD = "/profile/admin/households/[id]";
 
 const HOUSEHOLD_COLUMNS =
   "id, family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year";
-const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, claimed_profile_id";
+const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, claimed_profile_id, listed_as_adult";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
   throw new ReadError(logError(what, error, { route, step }));

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isUuid } from "@/lib/groups/active";
+import { isExpiredUnusedLink } from "@/lib/households/spentInvite";
 import { createServiceClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/log";
 
@@ -38,7 +39,9 @@ export async function POST(request: Request) {
   // returns, and every read and write below scopes to its org_id.
   const { data: invite, error: inviteError } = await service
     .from("family_invites")
-    .select("id, org_id, token, invite_email, accepted_at")
+    .select(
+      "id, org_id, token, invite_email, accepted_at, family_members!family_invites_family_member_id_fkey(listed_as_adult)",
+    )
     .eq("token", token)
     .maybeSingle();
   if (inviteError) {
@@ -55,11 +58,10 @@ export async function POST(request: Request) {
 
   const { data: existing, error: existingError } = await service
     .from("access_requests")
-    .select("id")
+    .select("status, signup_token, token_expires_at")
     .eq("org_id", invite.org_id)
     .ilike("email", invite.invite_email.replace(/[\\%_]/g, "\\$&"))
-    .in("status", ["pending", "approved"])
-    .limit(1);
+    .in("status", ["pending", "approved"]);
   if (existingError) {
     logError(
       "family-invites/request: existing request lookup failed",
@@ -68,7 +70,12 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ error: "Failed to submit the request" }, { status: 500 });
   }
-  if (existing && existing.length > 0) {
+  // Only an adult a church admin invited can be invited again after the setup
+  // link ran out, so only their expired approval makes way for a new request.
+  const now = new Date();
+  const listing = invite.family_members as unknown as { listed_as_adult: boolean } | null;
+  const invitedByAdmin = listing?.listed_as_adult === true;
+  if ((existing ?? []).some((r) => !(invitedByAdmin && isExpiredUnusedLink(r, now)))) {
     return NextResponse.json({ error: "A request for this email is already in." }, { status: 409 });
   }
 

@@ -237,6 +237,8 @@ export type Backend = {
   addOwnHousehold(familyName: string): Promise<HouseholdAdded>;
   /** Saves first-time setup and, only when every write lands, marks it finished. */
   finishSetup(viewer: Viewer, save: SetupSave): Promise<SetupFinished>;
+  /** False only when the server says this household isn't on the member's profile. */
+  joinMayBeStored(viewer: Viewer, householdId: string): Promise<boolean>;
   /** Every reply the member has given, for the calendar's List to place on its dates. */
   ownReplies(viewer: Viewer): Promise<ReplyRow[]>;
   /** A new calendar subscription link's token. Making one stops the member's earlier link. */

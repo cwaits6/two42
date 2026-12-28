@@ -112,7 +112,9 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
   const childWithoutAccount = isChildWithoutAccount({
     relationship,
     claimed_profile_id: member?.claimed_profile_id,
+    listed_as_adult: member?.listed_as_adult,
   });
+  const hasGrade = relationship === "child" && !member?.listed_as_adult;
   const birthday = {
     month: birthMonth,
     day: birthDay,
@@ -226,7 +228,7 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
       relationship,
       ...birthdayColumns(birthday),
       graduation_year:
-        relationship !== "child"
+        !hasGrade
           ? null
           : !gradeChanged
             ? (member?.graduation_year ?? null)
@@ -390,6 +392,7 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
                   isChildWithoutAccount({
                     relationship: next,
                     claimed_profile_id: member?.claimed_profile_id,
+                    listed_as_adult: member?.listed_as_adult,
                   })
                 ) {
                   setErrors((prev) => ({
@@ -412,7 +415,7 @@ export function FamilyMemberForm({ member, family, today, onSaved, onCancel, onC
             </Select>
           </div>
 
-          {relationship === "child" && (
+          {hasGrade && (
             <div className="space-y-2">
               <Label htmlFor="grade" className="text-base">
                 Grade

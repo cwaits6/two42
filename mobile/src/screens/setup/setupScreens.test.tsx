@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useState } from "react";
-import { Pressable, Text } from "react-native";
+import { ActionSheetIOS, Alert, Pressable, Text, type AlertButton } from "react-native";
 
 import Gender from "@/app/(member)/setup/gender";
 import Household from "@/app/(member)/setup/household";
@@ -14,16 +14,25 @@ import { SetupProvider, useSetup, type SetupStart } from "./SetupContext";
 const mockPush = jest.fn();
 const mockReload = jest.fn();
 
+let mockScreenOptions: { gestureEnabled?: boolean; headerBackVisible?: boolean } = {};
+
 jest.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: ({ options }: { options: typeof mockScreenOptions }) => {
+      mockScreenOptions = options;
+      return null;
+    },
+  },
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
+  // Mounted counts as focused: a test leaves a step by unmounting it.
+  useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual("react").useEffect(effect, [effect]),
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 // The native module's stand-in answers every call with one fixed value.
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ reload: mockReload }) }));
 jest.mock("@/services", () => ({
-  backend: { findHouseholds: jest.fn(), addOwnHousehold: jest.fn(), finishSetup: jest.fn() },
+  backend: { findHouseholds: jest.fn(), addOwnHousehold: jest.fn(), finishSetup: jest.fn(), joinMayBeStored: jest.fn() },
 }));
 
 const mocked = jest.mocked(backend);
@@ -73,7 +82,22 @@ const start = (familyId: string | null, householdName: string | null = null): Se
 
 const MATCH = { id: "h1", family_name: "Sampleton Family", members: [{ name: "Ava Sampleton", relationship: "primary" }] };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.restoreAllMocks();
+  mocked.joinMayBeStored.mockResolvedValue(true);
+});
+
+/** Opens the relationship menu and picks this label; returns the menu's labels. */
+async function chooseRelationship(label: string) {
+  let labels: string[] = [];
+  jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(({ options }, pick) => {
+    labels = options;
+    pick(options.indexOf(label));
+  });
+  await fireEvent.press(screen.getByTestId("relationship-choice"));
+  return labels;
+}
 
 describe("Gender step", () => {
   it("says how gender shows in the directory, in the step's intro and the notice under it", async () => {
@@ -114,7 +138,7 @@ describe("Household step", () => {
     expect(await screen.findByText("Is one of these your household?")).toBeTruthy();
     expect(screen.getByText("Ava Sampleton")).toBeTruthy();
     await fireEvent.press(screen.getByText("Join this household"));
-    expect(screen.getByText("You’re in this household.")).toBeTruthy();
+    await chooseRelationship("Spouse");
     expect(screen.getByText("People in your household")).toBeTruthy();
     await fireEvent.press(screen.getByText("Continue"));
     expect(mockPush).toHaveBeenCalledWith("/setup/work");
@@ -219,6 +243,7 @@ describe("Household step", () => {
       </SetupProvider>,
     );
     expect(screen.getByText("You’re in this household.")).toBeTruthy();
+    expect(screen.queryByTestId("relationship-choice")).toBeNull();
     expect(screen.queryByText("People in your household")).toBeNull();
     expect(screen.queryByText("Add spouse")).toBeNull();
     await fireEvent.press(screen.getByText("Continue"));
@@ -236,6 +261,251 @@ describe("Household step", () => {
     await fireEvent.press(screen.getByText("Find my household"));
     await fireEvent.press(await screen.findByText("Add household"));
     expect(await screen.findByText("People in your household")).toBeTruthy();
+  });
+});
+
+describe("joining a household", () => {
+  const Lister = () => {
+    const { addPerson, people, setAnniversary, anniversary } = useSetup();
+    return (
+      <>
+        <Pressable
+          onPress={() => {
+            addPerson({ ...EMPTY_PERSON, first_name: "Pip" }, "child");
+            setAnniversary({ month: "6", day: "12", year: "" });
+          }}
+        >
+          <Text>List Pip</Text>
+        </Pressable>
+        <Text>{`Listed ${people.length}, month ${anniversary.month || "none"}`}</Text>
+      </>
+    );
+  };
+  async function join() {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [MATCH] });
+    await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+        <Lister />
+        <Work />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    await fireEvent.press(await screen.findByText("Join this household"));
+  }
+  const alertAnswering = (label: string) =>
+    jest.spyOn(Alert, "alert").mockImplementation((_title, _message, buttons?: AlertButton[]) => {
+      buttons?.find((button) => button.text === label)?.onPress?.();
+    });
+  const detail = () => screen.getByTestId("relationship-choice").props.accessibilityLabel;
+
+  it("asks how they are related, with nothing chosen, and won't continue without it", async () => {
+    await join();
+    expect(detail()).toBe("Relationship, Choose a relationship");
+    expect(screen.getByText("Choose Child if you live with your parents, whatever your age.")).toBeTruthy();
+    expect(screen.queryByText("You’re in this household.")).toBeNull();
+    expect(screen.queryByText("People in your household")).toBeNull();
+    await fireEvent.press(screen.getByText("Continue"));
+    expect(screen.getByText("Choose your relationship.")).toBeTruthy();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(await chooseRelationship("Child")).toEqual(["Child", "Spouse", "Parent", "Sibling", "Other", "Cancel"]);
+    expect(screen.queryByText("Choose your relationship.")).toBeNull();
+    await fireEvent.press(screen.getByText("Continue"));
+    expect(mockPush).toHaveBeenCalledWith("/setup/work");
+  });
+
+  it.each([
+    ["Child", "child"],
+    ["Spouse", "spouse"],
+    ["Parent", "parent"],
+    ["Sibling", "sibling"],
+    ["Other", "other"],
+  ])("stores %s with the household, and shows the people section only to a spouse", async (label, relationship) => {
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    await join();
+    await chooseRelationship(label);
+    expect(!!screen.queryByText("People in your household")).toBe(relationship === "spouse");
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup.mock.calls[0][1].profile).toMatchObject({ family_id: "h1", relationship });
+  });
+
+  it("goes back to the list without another search, with the relationship cleared", async () => {
+    await join();
+    await chooseRelationship("Parent");
+    await fireEvent.press(screen.getByText("Choose a different household"));
+    expect(screen.getByText("Is one of these your household?")).toBeTruthy();
+    expect(mocked.findHouseholds).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText("Join this household"));
+    expect(detail()).toBe("Relationship, Choose a relationship");
+  });
+
+  it("lets them make a household of their own instead, and sends no relationship for it", async () => {
+    mocked.addOwnHousehold.mockResolvedValue({ ok: true, id: "h2" });
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    await join();
+    await fireEvent.press(screen.getByText("Choose a different household"));
+    expect(screen.getByText("For a home of your own. You can add the people you live with next.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("I have my own household"));
+    expect(mocked.addOwnHousehold).toHaveBeenCalledWith("Sampleton Family");
+    expect(await screen.findByText("Household added.")).toBeTruthy();
+    expect(screen.queryByTestId("relationship-choice")).toBeNull();
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup.mock.calls[0][1].profile).not.toHaveProperty("relationship");
+  });
+
+  it.each([
+    ["the relationship changes", () => chooseRelationship("Child")],
+    ["they choose a different household", () => fireEvent.press(screen.getByText("Choose a different household"))],
+  ])("asks before clearing the people entered when %s", async (_name, change) => {
+    await join();
+    await chooseRelationship("Spouse");
+    await fireEvent.press(screen.getByText("List Pip"));
+    const alert = alertAnswering("Cancel");
+    await change();
+    expect(alert.mock.calls[0].slice(0, 2)).toEqual(["Remove the people you added?", "The people you entered here won't be saved."]);
+    expect(alert.mock.calls[0][2]?.map((button) => button.text)).toEqual(["Cancel", "Remove them"]);
+    expect(screen.getByText("Listed 1, month 6")).toBeTruthy();
+    expect(detail()).toBe("Relationship, Spouse");
+    alertAnswering("Remove them");
+    await change();
+    expect(screen.getByText("Listed 0, month none")).toBeTruthy();
+    expect(screen.queryByText("People in your household")).toBeNull();
+  });
+
+  it("asks nothing when nobody was entered or the same relationship is chosen", async () => {
+    const alert = jest.spyOn(Alert, "alert");
+    await join();
+    await chooseRelationship("Spouse");
+    await chooseRelationship("Child");
+    await chooseRelationship("Spouse");
+    await fireEvent.press(screen.getByText("List Pip"));
+    await chooseRelationship("Spouse");
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByText("Listed 1, month 6")).toBeTruthy();
+  });
+
+  it.each([false, true])("keeps a stored join as it is after a finish that failed (people stored: %s)", async (peopleSaved) => {
+    mocked.finishSetup.mockResolvedValue({ ok: false, message: "Couldn't finish.", profileSaved: true, peopleSaved });
+    await join();
+    await chooseRelationship("Spouse");
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(await screen.findByText("You’re in this household.")).toBeTruthy();
+    expect(screen.queryByText("Choose a different household")).toBeNull();
+    expect(screen.getByTestId("relationship-choice").props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  it("saves nothing from Work for a joined household with no relationship", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [MATCH] });
+    const Steps = () => {
+      const [work, setWork] = useState(false);
+      return (
+        <>
+          <Pressable onPress={() => setWork(true)}>
+            <Text>Switch step</Text>
+          </Pressable>
+          {work ? <Work /> : <Household />}
+        </>
+      );
+    };
+    await render(
+      <SetupProvider start={start(null)}>
+        <Steps />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    await fireEvent.press(await screen.findByText("Join this household"));
+    await fireEvent.press(screen.getByText("Switch step"));
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup).not.toHaveBeenCalled();
+  });
+
+  describe("after a finish whose answer never came", () => {
+    const failure = { ok: false as const, message: "Couldn't finish.", peopleSaved: false };
+    const held = () => screen.queryByText("Choose a different household") === null;
+    /** Joins, then fails a finish that can't say whether the join was stored. */
+    async function finishUnanswered() {
+      mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [MATCH] });
+      const Steps = () => {
+        const [work, setWork] = useState(false);
+        return (
+          <>
+            <Pressable onPress={() => setWork(!work)}>
+              <Text>Switch step</Text>
+            </Pressable>
+            {work ? <Work /> : <Household />}
+            <Lister />
+          </>
+        );
+      };
+      await render(
+        <SetupProvider start={start(null)}>
+          <Steps />
+        </SetupProvider>,
+      );
+      await fireEvent.press(screen.getByText("Find my household"));
+      await fireEvent.press(await screen.findByText("Join this household"));
+      await chooseRelationship("Spouse");
+      await fireEvent.press(screen.getByText("List Pip"));
+      await fireEvent.press(screen.getByText("Switch step"));
+      mocked.finishSetup.mockResolvedValue({ ...failure, profileSaved: true });
+      await fireEvent.press(screen.getByText("Finish setup"));
+    }
+
+    it("asks again on the Household step, and unlocks once the server says it wasn't stored", async () => {
+      await finishUnanswered();
+      expect(mocked.joinMayBeStored).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(mocked.joinMayBeStored).toHaveBeenCalledWith(viewer, "h1");
+      expect(held()).toBe(true);
+      await fireEvent.press(screen.getByText("Switch step"));
+      mocked.joinMayBeStored.mockResolvedValue(false);
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(held()).toBe(false);
+      expect(screen.getByTestId("relationship-choice").props.accessibilityState).not.toMatchObject({ disabled: true });
+    });
+
+    it.each([
+      ["unlocks when a later finish says it wasn't stored", false, false],
+      ["stays held when a later finish stops before the profile", null, true],
+    ])("%s", async (_name, profileSaved, stays) => {
+      await finishUnanswered();
+      mocked.finishSetup.mockResolvedValue({ ...failure, profileSaved });
+      await fireEvent.press(screen.getByText("Finish setup"));
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(held()).toBe(stays);
+    });
+
+    it("never unlocks once people are stored", async () => {
+      await finishUnanswered();
+      mocked.finishSetup.mockResolvedValue({ ...failure, profileSaved: true, peopleSaved: true });
+      await fireEvent.press(screen.getByText("Finish setup"));
+      mocked.finishSetup.mockResolvedValue({ ...failure, profileSaved: false });
+      await fireEvent.press(screen.getByText("Finish setup"));
+      mocked.joinMayBeStored.mockResolvedValue(false);
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(held()).toBe(true);
+      expect(mocked.joinMayBeStored).not.toHaveBeenCalled();
+    });
+
+    it("ignores an answer that comes after they left the step", async () => {
+      await finishUnanswered();
+      let answer: (held: boolean) => void = () => {};
+      mocked.joinMayBeStored.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await fireEvent.press(screen.getByText("Switch step"));
+      await fireEvent.press(screen.getByText("Switch step"));
+      await act(async () => answer(false));
+      await fireEvent.press(screen.getByText("Switch step"));
+      expect(held()).toBe(true);
+    });
+  });
+
+  it("can still be changed when the finish stored nothing", async () => {
+    mocked.finishSetup.mockResolvedValue({ ok: false, message: "Couldn't finish.", profileSaved: false, peopleSaved: false });
+    await join();
+    await chooseRelationship("Spouse");
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(await screen.findByText("Couldn't finish.")).toBeTruthy();
+    expect(screen.getByText("Choose a different household")).toBeTruthy();
   });
 });
 
@@ -263,6 +533,7 @@ describe("Work step", () => {
     mocked.finishSetup.mockResolvedValueOnce({
       ok: false,
       message: "Couldn't finish setting up your profile. Try again.",
+      profileSaved: true,
       peopleSaved: false,
     });
     await open();
@@ -273,6 +544,19 @@ describe("Work step", () => {
     await fireEvent.press(screen.getByText("Finish setup"));
     expect(mocked.finishSetup).toHaveBeenCalledTimes(2);
     expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("can't be left while Finish setup is saving", async () => {
+    let answer: (result: Awaited<ReturnType<typeof backend.finishSetup>>) => void = () => {};
+    mocked.finishSetup.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    expect(mockScreenOptions).toMatchObject({ gestureEnabled: true, headerBackVisible: true });
+    // The press settles only when the save does.
+    const pressed = fireEvent.press(screen.getByText("Finish setup"));
+    await waitFor(() => expect(mockScreenOptions).toMatchObject({ gestureEnabled: false, headerBackVisible: false }));
+    answer({ ok: false, message: "Couldn't finish.", profileSaved: false, peopleSaved: false });
+    await pressed;
+    await waitFor(() => expect(mockScreenOptions).toMatchObject({ gestureEnabled: true, headerBackVisible: true }));
   });
 
   it("only rereads the member when Finish setup is pressed again after a save that landed", async () => {
@@ -298,6 +582,7 @@ describe("Work step", () => {
     mocked.finishSetup.mockResolvedValueOnce({
       ok: false,
       message: "Couldn't finish setting up your profile. Try again.",
+      profileSaved: true,
       peopleSaved: false,
     });
     const List = () => {

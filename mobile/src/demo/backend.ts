@@ -1885,6 +1885,7 @@ export function createDemoBackend(): Backend {
               birth_day: p.birth_day ?? null,
               birth_year: p.birth_year ?? null,
               claimed_profile_id: claims.get(p.id) ?? null,
+              listed_as_adult: false,
               isMemberWithoutAccount: claims.has(p.id) && !memberSignsIn(claims.get(p.id)!),
             })),
         add(payload) {
@@ -2469,6 +2470,7 @@ export function createDemoBackend(): Backend {
                 birth_day: p.birth_day ?? null,
                 claimed_profile_id: null,
                 graduation_year: p.graduation_year ?? null,
+                listed_as_adult: false,
               })),
             people: peopleIn(h.id).filter((p) => shown.has(p.id) || p.noAccount),
           };
@@ -2757,8 +2759,14 @@ export function createDemoBackend(): Backend {
       return { ok: true, id };
     },
 
+    async joinMayBeStored(viewer, householdId) {
+      return profileEdits.get(viewer.userId)?.family_id === householdId;
+    },
+
     async finishSetup(viewer, save) {
-      profileEdits.set(viewer.userId, { ...profileEdits.get(viewer.userId), ...save.profile });
+      const { relationship, ...profile } = save.profile;
+      profileEdits.set(viewer.userId, { ...profileEdits.get(viewer.userId), ...profile });
+      if (relationship) relationshipEdits.set(viewer.userId, relationship);
       for (const listed of save.people) {
         const stored = `${save.profile.family_id}:${listed.key}`;
         if (setupKeys.has(stored)) continue;
@@ -2902,6 +2910,7 @@ export function createDemoBackend(): Backend {
         graduation_year: found.graduation_year ?? null,
         is_class_member: found.is_class_member ?? false,
         claimed_profile_id: null,
+        listed_as_adult: false,
         avatar_url: null,
       };
     },

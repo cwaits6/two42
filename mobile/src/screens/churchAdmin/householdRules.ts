@@ -107,14 +107,14 @@ export function listedPersonFormOf(person: ListedPerson | null): ListedPersonFor
 }
 
 /** Whether the form asks for a birth year: a child without an account has none. */
-export function asksBirthYear(form: Pick<ListedPersonForm, "relationship">, person: Pick<ListedPerson, "claimed_profile_id"> | null): boolean {
-  return !isChildWithoutAccount({ relationship: form.relationship, claimed_profile_id: person?.claimed_profile_id });
+export function asksBirthYear(form: Pick<ListedPersonForm, "relationship">, person: Pick<ListedPerson, "claimed_profile_id" | "listed_as_adult"> | null): boolean {
+  return !isChildWithoutAccount({ ...person, relationship: form.relationship });
 }
 
 /** What the web's Add someone form sends, or the errors it shows first. */
 export function listedPersonInput(
   form: ListedPersonForm,
-  person: Pick<ListedPerson, "claimed_profile_id"> | null,
+  person: Pick<ListedPerson, "claimed_profile_id" | "listed_as_adult"> | null,
   today: Date = new Date(),
 ): { input: ListedPersonInput } | { errors: ListedPersonErrors } {
   const first = titleCaseName(form.first_name);

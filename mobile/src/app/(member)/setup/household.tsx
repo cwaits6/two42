@@ -1,10 +1,11 @@
-import { useRouter, type Href } from "expo-router";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { Icon } from "@/ui/Icon";
-import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useCallback, useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
 
 import type { HouseholdMatch } from "@/data/setupWrites";
-import { useSetup } from "@/screens/setup/SetupContext";
+import { RelationshipChoice } from "@/screens/churchAdmin/RelationshipChoice";
+import { useSetup, type SetupHousehold } from "@/screens/setup/SetupContext";
 import { DateFields, Failure, StepIntro } from "@/screens/setup/parts";
 import {
   ADDABLE,
@@ -15,7 +16,7 @@ import {
   type SetupErrors,
 } from "@/screens/setupForm";
 import { backend } from "@/services";
-import { canChangeHousehold } from "@/shared/household";
+import { canChangeHousehold, isJoinRelationship } from "@/shared/household";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -23,9 +24,26 @@ import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
+const OWN_HOUSEHOLD_HELP = "For a home of your own. You can add the people you live with next.";
+
 export default function Household() {
-  const { profile, fields, household, setHousehold, matches, setMatches, people, removePerson, stored, anniversary, setAnniversary } =
-    useSetup();
+  const {
+    viewer,
+    profile,
+    fields,
+    household,
+    setHousehold,
+    joinStored,
+    setJoinStored,
+    matches,
+    setMatches,
+    people,
+    removePerson,
+    clearPeople,
+    stored,
+    anniversary,
+    setAnniversary,
+  } = useSetup();
   const router = useRouter();
   const [errors, setErrors] = useState<SetupErrors>({});
   const [busy, setBusy] = useState<"find" | "add" | null>(null);
@@ -34,7 +52,26 @@ export default function Household() {
   const hasSpouse = people.some((person) => person.relationship === "spouse");
   // The database refuses anyone else's additions, which would leave them stuck
   // in setup. Whoever adds a household is its primary.
-  const canAddPeople = household !== null && (household.added || canChangeHousehold(profile));
+  const canAddPeople =
+    household !== null &&
+    (household.joined ? household.relationship === "spouse" : household.added || canChangeHousehold(profile));
+
+  // A finish that failed offline holds the join without knowing it was stored,
+  // so the server is asked again each time the member comes back to this step.
+  const heldHousehold = household?.joined && joinStored && stored.size === 0 ? household.id : null;
+  useFocusEffect(
+    useCallback(() => {
+      if (!heldHousehold) return;
+      let left = false;
+      void backend.joinMayBeStored(viewer, heldHousehold).then((held) => {
+        // An answer from before the member moved on could undo a later finish.
+        if (!left && !held) setJoinStored(false);
+      });
+      return () => {
+        left = true;
+      };
+    }, [viewer, heldHousehold, setJoinStored]),
+  );
 
   async function find() {
     if (!surname) {
@@ -54,8 +91,25 @@ export default function Household() {
   }
 
   function join(match: HouseholdMatch) {
-    setHousehold({ id: match.id, name: match.family_name, added: false });
+    setHousehold({ id: match.id, name: match.family_name, added: false, joined: true, relationship: null });
     setErrors({});
+  }
+
+  /** Changes the join, asking first when that clears people already added. */
+  function changeJoin(next: SetupHousehold | null) {
+    const apply = () => {
+      clearPeople();
+      setHousehold(next);
+      setErrors({});
+    };
+    if (people.length === 0) {
+      apply();
+      return;
+    }
+    Alert.alert("Remove the people you added?", "The people you entered here won't be saved.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove them", style: "destructive", onPress: apply },
+    ]);
   }
 
   async function add() {
@@ -69,12 +123,16 @@ export default function Household() {
       setFailure(result.message);
       return;
     }
-    setHousehold({ id: result.id, name, added: true });
+    setHousehold({ id: result.id, name, added: true, joined: false, relationship: null });
     setErrors({});
   }
 
   function next() {
-    const found = householdErrors(household !== null, hasSpouse ? anniversary : undefined);
+    const found = householdErrors(
+      household !== null,
+      hasSpouse ? anniversary : undefined,
+      household?.joined ? household.relationship : undefined,
+    );
     setErrors(found);
     if (Object.keys(found).length === 0) router.push("/setup/work" as Href);
   }
@@ -94,11 +152,34 @@ export default function Household() {
             <Icon name="checkCircleFilled" size={24} tintColor={colors.clayText} />
             <View style={styles.text}>
               <Text variant="bodyStrong">{household.name ?? "Your household"}</Text>
-              <Text variant="callout" color={colors.muted}>
-                {household.added ? "Household added." : "You’re in this household."}
-              </Text>
+              {!household.joined || joinStored ? (
+                <Text variant="callout" color={colors.muted}>
+                  {household.added ? "Household added." : "You’re in this household."}
+                </Text>
+              ) : null}
             </View>
           </AdaptiveRow>
+          {household.joined ? (
+            <>
+              <RelationshipChoice
+                value={household.relationship}
+                help="Choose Child if you live with your parents, whatever your age."
+                error={errors.relationship ?? null}
+                onChange={(next) => {
+                  if (isJoinRelationship(next) && next !== household.relationship) changeJoin({ ...household, relationship: next });
+                }}
+                disabled={joinStored}
+              />
+              {joinStored ? null : (
+                <Button
+                  kind="secondary"
+                  label="Choose a different household"
+                  onPress={() => changeJoin(null)}
+                  testID="setup-different-household"
+                />
+              )}
+            </>
+          ) : null}
         </Card>
       ) : matches === null ? (
         <Card>
@@ -134,11 +215,16 @@ export default function Household() {
           ))}
           <Button
             kind="secondary"
-            label="Add a new household"
+            label="I have my own household"
+            accessibilityHint={OWN_HOUSEHOLD_HELP}
             busy={busy === "add"}
             disabled={!!busy}
             onPress={add}
+            testID="setup-own-household"
           />
+          <Text variant="callout" color={colors.muted}>
+            {OWN_HOUSEHOLD_HELP}
+          </Text>
           {unresolved}
         </>
       ) : (

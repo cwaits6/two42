@@ -33,9 +33,12 @@ vi.mock("@/lib/supabase/client", () => ({
 
 const { useRelabelToChild } = await import("./useRelabelToChild");
 
-type Member = Pick<FamilyMember, "id" | "relationship" | "birth_year" | "claimed_profile_id">;
+type Member = Pick<
+  FamilyMember,
+  "id" | "relationship" | "birth_year" | "claimed_profile_id" | "listed_as_adult"
+>;
 
-const SPOUSE: Member = { id: "m1", relationship: "spouse", birth_year: 1990, claimed_profile_id: null };
+const SPOUSE: Member = { id: "m1", relationship: "spouse", birth_year: 1990, claimed_profile_id: null, listed_as_adult: false };
 const NOTHING_TO_LOSE: Member = { ...SPOUSE, birth_year: null };
 
 const save = vi.fn<() => Promise<boolean>>();
@@ -92,6 +95,7 @@ describe("useRelabelToChild", () => {
   it.each<[string, Member, FamilyMemberRelationship]>([
     ["stays an adult", SPOUSE, "sibling"],
     ["is already a child without an account", { ...NOTHING_TO_LOSE, relationship: "child" }, "child"],
+    ["was invited by a church admin", { ...SPOUSE, relationship: "other", listed_as_adult: true }, "child"],
     ["has an account", { ...SPOUSE, claimed_profile_id: "p1" }, "child"],
   ])("saves without asking when the person %s", async (_case, member, relationship) => {
     await mount(member, relationship);

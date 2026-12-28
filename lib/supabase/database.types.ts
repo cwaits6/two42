@@ -2199,14 +2199,14 @@ isOneToOne: false
                   ]
                 },"family_members": {
                   Row: {
-                    "avatar_url": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"claimed_profile_id": string | null,"created_at": string,"family_id": string,"first_name": string,"graduation_year": number | null,"id": string,"is_class_member": boolean,"last_name": string | null,"org_id": string,"preferred_name": string | null,"relationship": string,"setup_key": string | null,"updated_at": string
+                    "avatar_url": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"claimed_profile_id": string | null,"created_at": string,"family_id": string,"first_name": string,"graduation_year": number | null,"id": string,"is_class_member": boolean,"last_name": string | null,"listed_as_adult": boolean,"org_id": string,"preferred_name": string | null,"relationship": string,"setup_key": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "avatar_url"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"claimed_profile_id"?: string | null,"created_at"?: string,"family_id": string,"first_name": string,"graduation_year"?: number | null,"id"?: string,"is_class_member"?: boolean,"last_name"?: string | null,"org_id"?: string,"preferred_name"?: string | null,"relationship": string,"setup_key"?: string | null,"updated_at"?: string
+                    "avatar_url"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"claimed_profile_id"?: string | null,"created_at"?: string,"family_id": string,"first_name": string,"graduation_year"?: number | null,"id"?: string,"is_class_member"?: boolean,"last_name"?: string | null,"listed_as_adult"?: boolean,"org_id"?: string,"preferred_name"?: string | null,"relationship": string,"setup_key"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "avatar_url"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"claimed_profile_id"?: string | null,"created_at"?: string,"family_id"?: string,"first_name"?: string,"graduation_year"?: number | null,"id"?: string,"is_class_member"?: boolean,"last_name"?: string | null,"org_id"?: string,"preferred_name"?: string | null,"relationship"?: string,"setup_key"?: string | null,"updated_at"?: string
+                    "avatar_url"?: string | null,"birth_day"?: number | null,"birth_month"?: number | null,"birth_year"?: number | null,"claimed_profile_id"?: string | null,"created_at"?: string,"family_id"?: string,"first_name"?: string,"graduation_year"?: number | null,"id"?: string,"is_class_member"?: boolean,"last_name"?: string | null,"listed_as_adult"?: boolean,"org_id"?: string,"preferred_name"?: string | null,"relationship"?: string,"setup_key"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -6311,6 +6311,8 @@ isOneToOne: false
                            },
 "is_child_without_account":
 { Args: { "_claimed_profile_id": string,"_relationship": string }; Returns: boolean
+                           } |
+{ Args: { "_claimed_profile_id": string,"_listed_as_adult": boolean,"_relationship": string }; Returns: boolean
                            },
 "is_group_leader":
 { Args: { "_group_id": string }; Returns: boolean
@@ -6355,6 +6357,9 @@ isOneToOne: false
                            },
 "key_packages_upload":
 { Args: { "_device_id": string,"_key_packages": (string)[] }; Returns: number
+                           },
+"mark_invited_listings_as_adult":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "member_account_invite_arm":
 { Args: { "_org_id": string,"_request_id": string,"_token_hash": string }; Returns: undefined

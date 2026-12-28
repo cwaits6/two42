@@ -513,7 +513,11 @@ export function HouseholdsManager() {
     setShowMemberForm(true);
   }
 
-  const memberIsChildWithoutAccount = isChildWithoutAccount({ relationship: memberForm.relationship });
+  const memberIsChildWithoutAccount = isChildWithoutAccount({
+    relationship: memberForm.relationship,
+    claimed_profile_id: editingMember?.claimed_profile_id,
+    listed_as_adult: editingMember?.listed_as_adult,
+  });
   const relabel = useRelabelToChild({
     member: editingMember,
     relationship: memberForm.relationship,
@@ -1122,7 +1126,13 @@ export function HouseholdsManager() {
                           onValueChange={(v) => {
                             const relationship = v as FamilyMemberRelationship;
                             setMemberForm({ ...memberForm, relationship });
-                            if (isChildWithoutAccount({ relationship })) {
+                            if (
+                              isChildWithoutAccount({
+                                relationship,
+                                claimed_profile_id: editingMember?.claimed_profile_id,
+                                listed_as_adult: editingMember?.listed_as_adult,
+                              })
+                            ) {
                               setMemberBirthErrors((prev) =>
                                 birthdayErrorsWithoutYear(prev, {
                                   month: memberForm.birth_month,

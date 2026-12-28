@@ -92,12 +92,28 @@ describe("demo church admin", () => {
 
   it("invites someone new and refuses an address with an account or an invite", async () => {
     const { backend, viewer } = await signIn(ADMIN);
-    const invite = { email: "new.person@example.test", firstName: "new", lastName: "person", householdId: null };
+    const invite = { email: "new.person@example.test", firstName: "new", lastName: "person", householdId: null, relationship: null };
     expect(await backend.invitePerson(invite)).toEqual({ ok: true });
     expect((await backend.churchPeople(viewer)).invited.map((i) => i.name)).toContain("New Person");
     expect((await backend.invitePerson(invite)).ok).toBe(false);
     expect(await backend.invitePerson({ ...invite, email: MEMBER })).toMatchObject({ fieldErrors: { email: expect.stringContaining("already has an account") } });
     expect(await backend.invitePerson({ ...invite, email: "" })).toMatchObject({ fieldErrors: { email: "Enter an email address." } });
+  });
+
+  it("needs a relationship for an invite into a household", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const [household] = await backend.churchHouseholds(viewer);
+    const invite = { email: "sky.newcomb@example.test", firstName: "Sky", lastName: "Newcomb", householdId: household.id, relationship: null };
+    expect(await backend.invitePerson(invite)).toMatchObject({ fieldErrors: { relationship: "Choose their relationship." } });
+    expect(await backend.invitePerson({ ...invite, relationship: "child" as const })).toEqual({ ok: true });
+  });
+
+  it("names the households where someone else is Primary, never counting the person asked about", async () => {
+    const { backend, viewer } = await signIn(ADMIN);
+    const { profile } = (await backend.churchMember(viewer, HENRY))!;
+    expect(profile.relationship).toBe("primary");
+    expect(await backend.householdsWithPrimary(viewer, viewer.userId)).toContain(profile.family_id);
+    expect(await backend.householdsWithPrimary(viewer, HENRY)).not.toContain(profile.family_id);
   });
 
   it("counts only people with an account as joined, with a church admin's address edits", async () => {

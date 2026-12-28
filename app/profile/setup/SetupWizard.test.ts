@@ -9,7 +9,11 @@ import type { ProfileRecords } from "@/lib/integrations/records/labels";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const writes: { table: string; values: Record<string, unknown>; column: string; id: string }[] = [];
-const failing: { table?: string; times: number } = { times: Infinity };
+const failing: { table?: string; column?: string; times: number } = { times: Infinity };
+/** A policy that filters the profile write out answers with no error and no row. */
+const noRow = { profile: false };
+/** What the profile reads as stored in; null when the read fails too. */
+const stored: { profile: { family_id: string | null } | null } = { profile: { family_id: null } };
 const upserts: { table: string; rows: Record<string, unknown>[]; options: Record<string, unknown> }[] = [];
 // What the claimed household record still holds after the clear.
 const claimed: { kept: { id: string }[] } = { kept: [] };
@@ -19,13 +23,17 @@ vi.mock("@/lib/supabase/client", () => ({
     rpc,
     from: (table: string) => ({
       update: (values: Record<string, unknown>) => ({
-        eq: async (column: string, id: string) => {
+        eq: (column: string, id: string) => {
           writes.push({ table, values, column, id });
-          return { error: table === failing.table ? { code: "XX000" } : null };
+          const error = table === failing.table || (failing.column ?? "") in values ? { code: "XX000" } : null;
+          return Object.assign(Promise.resolve({ error }), {
+            select: async () => ({ data: error ? null : noRow.profile ? [] : [{ id }], error }),
+          });
         },
       }),
       select: () => ({
         eq: (column: string, id: string) => ({
+          maybeSingle: async () => ({ data: stored.profile, error: stored.profile ? null : { code: "" } }),
           not: () => ({
             limit: async () => ({
               data: column === "claimed_profile_id" && id === "p1" ? claimed.kept : [],
@@ -101,8 +109,11 @@ async function type(id: string, value: string) {
 beforeEach(() => {
   writes.length = 0;
   failing.table = undefined;
+  failing.column = undefined;
   failing.times = Infinity;
   upserts.length = 0;
+  noRow.profile = false;
+  stored.profile = { family_id: null };
   claimed.kept = [];
   vi.clearAllMocks();
   vi.stubGlobal("scrollTo", () => {});
@@ -189,6 +200,268 @@ describe("adding a household in the setup wizard", () => {
   });
 });
 
+describe("joining a household that was found", () => {
+  const MATCHES = [
+    { id: "f2", family_name: "Lovelace Family", members: [{ name: "Grace", relationship: "primary" }] },
+    { id: "f3", family_name: "Lovelace Family", members: [] },
+  ];
+  const text = () => document.body.textContent!;
+  const hasButton = (name: string) => [...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === name);
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const profileWrite = () => writes.filter((w) => w.table === "profiles" && "family_id" in w.values).at(-1)?.values;
+
+  async function find() {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ matches: MATCHES })));
+    await mount({ ...PROFILE, family_id: null });
+    for (let step = 0; step < 3; step++) await click("Continue");
+    await click("Find my household");
+  }
+  async function join() {
+    await find();
+    await act(async () => field("household").click());
+  }
+  async function joinAsSpouseWithLily() {
+    await join();
+    await choose("relationship", "Spouse");
+    await click("Add child");
+    await type("add_first_name", "Lily");
+    await click("Add child");
+  }
+  async function finish() {
+    await click("Continue");
+    await click("Finish setup");
+  }
+
+  it("asks for the relationship, with nothing chosen and no Primary", async () => {
+    await join();
+    expect(field("relationship").textContent).toContain("Choose a relationship");
+    expect(text()).toContain("Choose Child if you live with your parents, whatever your age.");
+    expect(text()).not.toContain("You're in this household.");
+    expect(document.activeElement).toBe(field("relationship"));
+    expectRequiredConvention();
+    await act(async () => field("relationship").click());
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual([
+      "Child",
+      "Spouse",
+      "Parent",
+      "Sibling",
+      "Other",
+    ]);
+  });
+
+  it("stays on the step with an error until one is chosen", async () => {
+    await join();
+    await click("Continue");
+    expect(document.getElementById("relationship-error")?.textContent).toBe("Choose your relationship.");
+    expect(document.activeElement).toBe(field("relationship"));
+    expect(hasButton("Finish setup")).toBe(false);
+    await choose("relationship", "Child");
+    expect(document.getElementById("relationship-error")).toBeNull();
+    await click("Continue");
+    expect(hasButton("Finish setup")).toBe(true);
+  });
+
+  it.each([
+    ["Child", "child", false],
+    ["Spouse", "spouse", true],
+    ["Parent", "parent", false],
+    ["Sibling", "sibling", false],
+    ["Other", "other", false],
+  ])("saves %s with the household, and shows who lives there to a Spouse only", async (label, stored, adds) => {
+    await join();
+    expect(text()).not.toContain("People in your household");
+    await choose("relationship", label);
+    expect(text().includes("People in your household")).toBe(adds);
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f2", relationship: stored });
+    expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+  });
+
+  it("goes back to the households found, with neither chosen", async () => {
+    await join();
+    await choose("relationship", "Child");
+    await click("Choose a different household");
+    expect(dialog()).toBeNull();
+    expect(text()).toContain("Is one of these your household?");
+    expect(field("relationship")).toBeNull();
+    await click("Continue");
+    expect(document.getElementById("household-error")).not.toBeNull();
+    await act(async () => field("household").click());
+    expect(field("relationship").textContent).toContain("Choose a relationship");
+  });
+
+  it("offers their own household beside the ones found, and no way back from it", async () => {
+    await find();
+    expect(hasButton("Add a new household")).toBe(false);
+    expect(text()).toContain("For a home of your own. You can add the people you live with next.");
+    await click("I have my own household");
+    expect(rpc).toHaveBeenCalledWith("create_own_household", { _family_name: "Lovelace Family" });
+    expect(text()).toContain("Household added.");
+    expect(field("relationship")).toBeNull();
+    expect(hasButton("Choose a different household")).toBe(false);
+    expect(text()).toContain("People in your household");
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f-new" });
+    expect(profileWrite()).not.toHaveProperty("relationship");
+  });
+
+  const CHANGES: [string, () => Promise<void>][] = [
+    ["the relationship", () => choose("relationship", "Child")],
+    ["the household", () => click("Choose a different household")],
+  ];
+
+  it.each(CHANGES)("asks before a change of %s clears the people entered, and Cancel keeps it all", async (_what, change) => {
+    await joinAsSpouseWithLily();
+    await change();
+    expect(dialog()?.textContent).toContain("Remove the people you added?");
+    expect(dialog()?.textContent).toContain("The people you entered here won't be saved.");
+    await click("Cancel");
+    expect(field("relationship").textContent).toContain("Spouse");
+    expect(text()).toContain("Lily");
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f2", relationship: "spouse" });
+    expect(upserts[0].rows).toEqual([expect.objectContaining({ family_id: "f2", first_name: "Lily" })]);
+  });
+
+  it("clears them for a new relationship, and saves nobody", async () => {
+    await joinAsSpouseWithLily();
+    await choose("relationship", "Child");
+    await click("Remove them");
+    expect(field("relationship").textContent).toContain("Child");
+    await choose("relationship", "Spouse");
+    expect(text()).not.toContain("Lily");
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f2", relationship: "spouse" });
+    expect(upserts).toHaveLength(0);
+  });
+
+  it("clears them for a different household, and saves nobody", async () => {
+    await joinAsSpouseWithLily();
+    await click("Choose a different household");
+    await click("Remove them");
+    expect(text()).toContain("Is one of these your household?");
+    await click("Join this household");
+    await choose("relationship", "Spouse");
+    expect(text()).not.toContain("Lily");
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f3" });
+    expect(upserts).toHaveLength(0);
+  });
+
+  it.each(CHANGES)("changes %s without asking when nobody was added, and drops an open form", async (_what, change) => {
+    await join();
+    await choose("relationship", "Spouse");
+    await click("Add child");
+    expectRequiredConvention();
+    await type("add_first_name", "Lily");
+    await change();
+    expect(dialog()).toBeNull();
+    expect(field("add_first_name")).toBeNull();
+  });
+
+  it("holds the join once Finish setup stored it, and keeps the people already stored", async () => {
+    failing.table = "family_members";
+    failing.times = 1;
+    stored.profile = { family_id: "f2" };
+    await joinAsSpouseWithLily();
+    await finish();
+    expect(toast.error).toHaveBeenCalled();
+    await click("Back");
+    expect(field("relationship").hasAttribute("disabled") || field("relationship").hasAttribute("data-disabled")).toBe(true);
+    expect(hasButton("Choose a different household")).toBe(false);
+    expect(text()).toContain("You're in this household.");
+    expect(hasButton("Remove")).toBe(true);
+    await click("Continue");
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }));
+    failing.table = "profiles";
+    failing.times = Infinity;
+    await click("Finish setup");
+    failing.table = undefined;
+    await click("Finish setup");
+    expect(upserts.at(-1)!.rows).toEqual([expect.objectContaining({ first_name: "Lily" })]);
+  });
+
+  it("keeps the join held once people are stored, whatever the profile reads afterwards", async () => {
+    failing.column = "setup_completed";
+    stored.profile = { family_id: "f9" };
+    await joinAsSpouseWithLily();
+    await finish();
+    failing.column = undefined;
+    failing.table = "profiles";
+    await click("Finish setup");
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(false);
+  });
+
+  it.each([
+    ["the join was stored although its answer was lost", { family_id: "f2" }],
+    ["nobody can say whether it was stored", null],
+  ])("holds the join when %s, and Finish setup still sends it", async (_case, profile) => {
+    failing.table = "profiles";
+    stored.profile = profile;
+    await join();
+    await choose("relationship", "Child");
+    await finish();
+    expect(toast.error).toHaveBeenCalled();
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(false);
+    failing.table = undefined;
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f2", relationship: "child" });
+    expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+  });
+
+  it("lets the join change again on going back, once the server says it wasn't stored", async () => {
+    failing.table = "profiles";
+    stored.profile = null;
+    await join();
+    await choose("relationship", "Parent");
+    await finish();
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(false);
+    await click("Continue");
+    stored.profile = { family_id: null };
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(true);
+    failing.table = undefined;
+    await choose("relationship", "Child");
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f2", relationship: "child" });
+  });
+
+  it("clears a removed spouse's anniversary with them", async () => {
+    const addSpouse = async () => {
+      await click("Add spouse");
+      await type("add_first_name", "Grace");
+      await click("Add spouse");
+    };
+    await join();
+    await choose("relationship", "Spouse");
+    await addSpouse();
+    await choose("anniversary_month", "October");
+    await type("anniversary_day", "3");
+    await type("anniversary_year", "2009");
+    await choose("relationship", "Child");
+    await click("Remove them");
+    await choose("relationship", "Spouse");
+    await addSpouse();
+    expect(field("anniversary_month").textContent).not.toContain("October");
+    expect(field("anniversary_day").value).toBe("");
+    expect(field("anniversary_year").value).toBe("");
+  });
+
+  it("can still change the join when the profile itself wasn't stored", async () => {
+    noRow.profile = true;
+    await join();
+    await choose("relationship", "Child");
+    await finish();
+    expect(toast.error).toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(true);
+  });
+});
+
 describe("the people in a household someone else placed them in", () => {
   const offered = () => document.body.textContent!.includes("People in your household");
 
@@ -196,6 +469,7 @@ describe("the people in a household someone else placed them in", () => {
     await mount({ ...PROFILE, relationship });
     for (let step = 0; step < 3; step++) await click("Continue");
     expect(document.body.textContent).toContain("You're in this household.");
+    expect(field("relationship")).toBeNull();
     expect(offered()).toBe(false);
     expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim().startsWith("Add "))).toBe(false);
     await click("Continue");

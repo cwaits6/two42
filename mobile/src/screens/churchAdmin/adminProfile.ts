@@ -25,9 +25,9 @@ export function emailChange(
 
 type Place = { familyId: string | null; relationship: FamilyMemberRelationship | null };
 
-/** The household part of the save, sent only when it changed. The relationship goes with it only for someone without an account, who can't say it themselves. */
-export function householdChange(chosen: Place, stored: Place, withoutAccount: boolean): MemberPlace {
+/** The household part of the save, sent only when it changed. Someone taken out of a household keeps the relationship they had. */
+export function householdChange(chosen: Place, stored: Place): MemberPlace {
   const moved = chosen.familyId !== stored.familyId;
-  const related = withoutAccount && chosen.familyId && (moved || chosen.relationship !== stored.relationship) ? chosen.relationship : null;
+  const related = chosen.familyId && (moved || chosen.relationship !== stored.relationship) ? chosen.relationship : null;
   return { ...(moved ? { family_id: chosen.familyId } : {}), ...(related ? { relationship: related } : {}) };
 }

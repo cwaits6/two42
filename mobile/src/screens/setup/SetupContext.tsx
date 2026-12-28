@@ -14,6 +14,7 @@ import {
   type SetupRelationship,
 } from "@/screens/setupForm";
 import type { DateParts } from "@/shared/birthday";
+import type { JoinRelationship } from "@/shared/household";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 
 /** What setup starts from: the member's profile as stored, and the household it is already in. */
@@ -26,7 +27,15 @@ export type SetupStart = {
   records: ProfileRecords | null;
 };
 
-export type SetupHousehold = { id: string; name: string | null; added: boolean };
+export type SetupHousehold = {
+  id: string;
+  name: string | null;
+  added: boolean;
+  /** Found and joined here, so it asks how they are related. It isn't stored until Finish setup. */
+  joined: boolean;
+  /** Null until chosen, and for a household they didn't join here. */
+  relationship: JoinRelationship | null;
+};
 
 /**
  * The draft every step edits. Nothing is stored until Finish setup, apart
@@ -43,7 +52,10 @@ export type Setup = {
   photo: string | null;
   setPhoto: (stored: string | null) => void;
   household: SetupHousehold | null;
-  setHousehold: (household: SetupHousehold) => void;
+  setHousehold: (household: SetupHousehold | null) => void;
+  /** A finish stored the join, or may have. The people entered belong to it, so it can't change here while this is set. */
+  joinStored: boolean;
+  setJoinStored: (stored: boolean) => void;
   /** Null until the member searches under their current last name. */
   matches: HouseholdMatch[] | null;
   /** `surname` is the one the search was sent with. */
@@ -51,12 +63,16 @@ export type Setup = {
   people: PendingPerson[];
   addPerson: (draft: PersonDraft, relationship: SetupRelationship) => void;
   removePerson: (key: string) => void;
+  /** Drops everyone entered, and the anniversary that goes with a spouse. */
+  clearPeople: () => void;
   /** Keys of the people a finish already stored. */
   stored: ReadonlySet<string>;
   markStored: (keys: string[]) => void;
   anniversary: DateParts;
   setAnniversary: (anniversary: DateParts) => void;
 };
+
+const NO_DATE: DateParts = { month: "", day: "", year: "" };
 
 const SetupContext = createContext<Setup | null>(null);
 
@@ -70,12 +86,13 @@ export function SetupProvider({ start, children }: { start: SetupStart; children
   const [fields, setFields] = useState<SetupFields>(() => setupFields(start.profile));
   const [photo, setPhoto] = useState<string | null>(start.profile.avatar_url);
   const [household, setHousehold] = useState<SetupHousehold | null>(
-    start.profile.family_id ? { id: start.profile.family_id, name: start.householdName, added: false } : null,
+    start.profile.family_id ? { id: start.profile.family_id, name: start.householdName, added: false, joined: false, relationship: null } : null,
   );
+  const [joinStored, setJoinStored] = useState(false);
   const [found, setFound] = useState<{ surname: string; matches: HouseholdMatch[] } | null>(null);
   const [people, setPeople] = useState<PendingPerson[]>([]);
   const [stored, setStored] = useState<ReadonlySet<string>>(new Set());
-  const [anniversary, setAnniversary] = useState<DateParts>({ month: "", day: "", year: "" });
+  const [anniversary, setAnniversary] = useState<DateParts>(NO_DATE);
 
   const value: Setup = {
     viewer: start.viewer,
@@ -88,6 +105,8 @@ export function SetupProvider({ start, children }: { start: SetupStart; children
     setPhoto,
     household,
     setHousehold,
+    joinStored,
+    setJoinStored,
     // Matches belong to the last name they were found under, so a search that
     // answers after the name changed is never offered.
     matches: found && found.surname === setupSurname(fields.last_name) ? found.matches : null,
@@ -99,6 +118,10 @@ export function SetupProvider({ start, children }: { start: SetupStart; children
       setPeople((current) => [...current, pendingPerson(draft, relationship, key)]);
     },
     removePerson: (key) => setPeople((current) => current.filter((person) => person.key !== key)),
+    clearPeople: () => {
+      setPeople([]);
+      setAnniversary(NO_DATE);
+    },
     stored,
     markStored: (keys) => setStored((current) => new Set([...current, ...keys])),
     anniversary,

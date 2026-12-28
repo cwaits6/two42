@@ -3,10 +3,10 @@ import type { Browser, Page } from "@playwright/test";
 import { expect, openAs, test } from "./fixtures/auth";
 import { PASSWORD, PERSONAS } from "./fixtures/personas";
 
-// Two people a household invited, who set up their accounts from setup links:
-// Rowan, whom the Seedly household listed as Spouse, and Robin, whom a church
-// admin's invite listed as Other. The hooks write the listings, invites and
-// links through the stack's own Postgres container, remove both people, and put
+// Three people who set up their accounts from setup links: Rowan, whom the
+// Seedly household listed as Spouse and invited, and Robin and Casey, whom a
+// church admin's invite listed as Other and as Child. The hooks write the listings, invites and
+// links through the stack's own Postgres container, remove all three, and put
 // back the unit and home phone the spec changes on the Seedly household; Isaac,
 // its Primary, comes from the seed.
 test.describe.configure({ mode: "serial" });
@@ -23,6 +23,7 @@ const ROWAN = {
   listing: "0e2e0000-0000-4000-8000-000000000621",
   invite: "0e2e0000-0000-4000-8000-000000000631",
   link: "e6061".repeat(12),
+  adult: false,
 };
 const ROBIN = {
   first: "Robin",
@@ -32,8 +33,19 @@ const ROBIN = {
   listing: "0e2e0000-0000-4000-8000-000000000622",
   invite: "0e2e0000-0000-4000-8000-000000000632",
   link: "e6062".repeat(12),
+  adult: true,
 };
-const PEOPLE = [ROWAN, ROBIN];
+const CASEY = {
+  first: "Casey",
+  name: "Casey Seedly",
+  email: "casey.invited.e2e@example.test",
+  relationship: "child",
+  listing: "0e2e0000-0000-4000-8000-000000000623",
+  invite: "0e2e0000-0000-4000-8000-000000000633",
+  link: "e6063".repeat(12),
+  adult: true,
+};
+const PEOPLE = [ROWAN, ROBIN, CASEY];
 const emails = PEOPLE.map((p) => `'${p.email}'`).join(",");
 const listings = PEOPLE.map((p) => `'${p.listing}'`).join(",");
 const ISAACS = `(select family_id from public.profiles where email = '${ISAAC.email}')`;
@@ -61,8 +73,8 @@ test.beforeAll(() => {
     from public.family_units where id = ${ISAACS};`);
   for (const p of PEOPLE) {
     sql(`
-      insert into public.family_members (id, org_id, family_id, first_name, last_name, relationship)
-        select '${p.listing}', org_id, family_id, '${p.first}', 'Seedly', '${p.relationship}'
+      insert into public.family_members (id, org_id, family_id, first_name, last_name, relationship, listed_as_adult)
+        select '${p.listing}', org_id, family_id, '${p.first}', 'Seedly', '${p.relationship}', ${p.adult}
         from public.profiles where email = '${ISAAC.email}';
       insert into public.family_invites (org_id, family_id, family_member_id, invite_email, token, created_by)
         select org_id, family_id, '${p.listing}', '${p.email}', '${p.invite}', id
@@ -120,6 +132,29 @@ test("someone a church admin invited is Other, and only reads the household's de
   await expect(row(page, ROBIN.name)).not.toContainText("Primary");
   await expect(page.getByText(READ_ONLY)).toBeVisible();
   await expect(page.locator("#address_line2")).toHaveCount(0);
+  await context.close();
+});
+
+test("an adult a church admin invited as Child keeps the invite while the household relabels them", async ({ browser, baseURL }) => {
+  const isaac = await openAs(browser, baseURL!, "oneGroup");
+  for (const relationship of ["Other", "Child"]) {
+    await isaac.page.goto("/profile?tab=household");
+    await isaac.page.getByRole("button", { name: `Edit ${CASEY.name}` }).click();
+    const form = isaac.page.getByRole("dialog");
+    await form.getByRole("combobox", { name: "Relationship" }).click();
+    await isaac.page.getByRole("option", { name: relationship, exact: true }).click();
+    await expect(form.getByRole("combobox", { name: "Grade" })).toHaveCount(0);
+    await form.getByRole("button", { name: "Save changes" }).click();
+    // Making a child of someone without an account would ask first.
+    await expect(isaac.page.getByRole("dialog")).toHaveCount(0);
+    await expect(card(isaac.page, "Others in your household").locator("div", { has: isaac.page.getByText(CASEY.name) }).last())
+      .toContainText(relationship);
+  }
+  await isaac.context.close();
+
+  const { context, page } = await setUp(browser, baseURL!, CASEY);
+  await expect(row(page, CASEY.name)).toContainText("Child");
+  await expect(page.getByText(READ_ONLY)).toBeVisible();
   await context.close();
 });
 

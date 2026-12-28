@@ -42,6 +42,12 @@ describe("householdErrors", () => {
     expect(householdErrors(true)).toEqual({});
   });
 
+  it("asks for the relationship only in a household joined here", () => {
+    expect(householdErrors(true, undefined, null)).toEqual({ relationship: "Choose your relationship." });
+    expect(householdErrors(true, undefined, "child")).toEqual({});
+    expect(householdErrors(false, undefined, null)).toEqual({ household: "Find your household, or add a new one." });
+  });
+
   it("checks the anniversary only while a spouse is being added", () => {
     const monthOnly = { month: "10", day: "", year: "" };
     expect(householdErrors(true, monthOnly)).toEqual({

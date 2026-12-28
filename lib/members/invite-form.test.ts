@@ -16,6 +16,21 @@ describe("validateInvitePerson", () => {
     });
   });
 
+  it("takes a relationship only with a household, and none from an app that doesn't ask", () => {
+    const base = { email: "ana@example.com", firstName: "Ana", lastName: "Okafor" };
+    const householdId = "6f1c2b9e-3a4d-4c5e-8f60-718293a4b5c6";
+    const of = (body: object) => {
+      const { input, errors } = validateInvitePerson({ ...base, ...body });
+      return [input.relationship, errors.relationship];
+    };
+    expect(of({ householdId, relationship: "child" })).toEqual(["child", undefined]);
+    expect(of({ householdId })).toEqual([null, undefined]);
+    expect(of({ householdId: "", relationship: "" })).toEqual([null, undefined]);
+    expect(of({ relationship: "child" })).toEqual([null, undefined]);
+    expect(of({ householdId, relationship: "" })).toEqual([null, "Choose their relationship."]);
+    expect(of({ householdId, relationship: "primary" })).toEqual([null, "Choose their relationship."]);
+  });
+
   it("reports an empty or over-long name on its field", () => {
     const { errors } = validateInvitePerson({
       email: "ana@example.com",

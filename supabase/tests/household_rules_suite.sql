@@ -16,7 +16,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(58);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.new_person(_org uuid, _email text, _role text, _family uuid) returns uuid
@@ -207,34 +207,57 @@ select ok(not has_function_privilege('anon', 'public.is_child_without_account(te
   'anon can''t call is_child_without_account()');
 select ok(has_function_privilege('authenticated', 'public.is_child_without_account(text, uuid)', 'execute'),
   'a signed-in member can, as the family_members trigger runs as them');
+select ok(not (select prosecdef from pg_proc where oid = 'public.is_child_without_account(text, uuid, boolean)'::regprocedure)
+  and not has_function_privilege('anon', 'public.is_child_without_account(text, uuid, boolean)', 'execute')
+  and has_function_privilege('authenticated', 'public.is_child_without_account(text, uuid, boolean)', 'execute')
+  and has_function_privilege('service_role', 'public.is_child_without_account(text, uuid, boolean)', 'execute'),
+  'the form that knows who is listed as an adult has the same rights');
+select is(
+  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prosrc ~ 'is_child_without_account\([^()]*claimed_profile_id\)'),
+  0::bigint, 'no function still calls the form that can''t tell an invited adult from a child');
 select ok(has_function_privilege('service_role', 'public.is_child_without_account(text, uuid)', 'execute'),
   'the service role can, as its family_members writes run the trigger too');
 
 -- ── The child rule, case by case ────────────────────────────────────────────
 -- lib/household.test.ts parses the rows between the marker lines: one
--- (relationship, claimed_profile_id, expected) per line.
-create temp table child_cases (relationship text, claimed_profile_id uuid, expected boolean) on commit drop;
+-- (relationship, claimed_profile_id, listed_as_adult, expected) per line.
+create temp table child_cases (relationship text, claimed_profile_id uuid, listed_as_adult boolean, expected boolean) on commit drop;
 insert into child_cases values
 -- child rule cases: begin
-  ('primary', null, false),
-  ('primary', '00000000-0000-0000-0000-0000000000c1', false),
-  ('spouse', null, false),
-  ('spouse', '00000000-0000-0000-0000-0000000000c1', false),
-  ('child', null, true),
-  ('child', '00000000-0000-0000-0000-0000000000c1', false),
-  ('parent', null, false),
-  ('parent', '00000000-0000-0000-0000-0000000000c1', false),
-  ('sibling', null, false),
-  ('sibling', '00000000-0000-0000-0000-0000000000c1', false),
-  ('other', null, false),
-  ('other', '00000000-0000-0000-0000-0000000000c1', false),
-  (null, null, false)
+  ('primary', null, false, false),
+  ('primary', null, true, false),
+  ('primary', '00000000-0000-0000-0000-0000000000c1', false, false),
+  ('primary', '00000000-0000-0000-0000-0000000000c1', true, false),
+  ('spouse', null, false, false),
+  ('spouse', null, true, false),
+  ('spouse', '00000000-0000-0000-0000-0000000000c1', false, false),
+  ('spouse', '00000000-0000-0000-0000-0000000000c1', true, false),
+  ('child', null, false, true),
+  ('child', null, true, false),
+  ('child', '00000000-0000-0000-0000-0000000000c1', false, false),
+  ('child', '00000000-0000-0000-0000-0000000000c1', true, false),
+  ('parent', null, false, false),
+  ('parent', null, true, false),
+  ('parent', '00000000-0000-0000-0000-0000000000c1', false, false),
+  ('parent', '00000000-0000-0000-0000-0000000000c1', true, false),
+  ('sibling', null, false, false),
+  ('sibling', null, true, false),
+  ('sibling', '00000000-0000-0000-0000-0000000000c1', false, false),
+  ('sibling', '00000000-0000-0000-0000-0000000000c1', true, false),
+  ('other', null, false, false),
+  ('other', null, true, false),
+  ('other', '00000000-0000-0000-0000-0000000000c1', false, false),
+  ('other', '00000000-0000-0000-0000-0000000000c1', true, false),
+  (null, null, false, false),
+  (null, null, true, false)
 -- child rule cases: end
 ;
 
-select is(public.is_child_without_account(c.relationship, c.claimed_profile_id), c.expected,
-  format('is_child_without_account(%s, %s)', coalesce(c.relationship, 'null'),
-    case when c.claimed_profile_id is null then 'no account' else 'an account' end))
+select is(public.is_child_without_account(c.relationship, c.claimed_profile_id, c.listed_as_adult), c.expected,
+  format('is_child_without_account(%s, %s, %s)', coalesce(c.relationship, 'null'),
+    case when c.claimed_profile_id is null then 'no account' else 'an account' end,
+    case when c.listed_as_adult then 'listed as an adult' else 'not listed as an adult' end))
 from child_cases c;
 
 select set_eq(

@@ -1,11 +1,12 @@
 import { Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { type TextInputInstance } from "react-native";
+import { AccessibilityInfo, type TextInputInstance } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
 import { backend } from "@/services";
 import { NETWORK_ERROR } from "@/shared/errorCopy";
+import { isJoinRelationship, type JoinRelationship } from "@/shared/household";
 import { validateInvitePerson, type InvitePersonErrors, type InvitePersonField } from "@/shared/inviteForm";
 import { titleCaseName } from "@/shared/sanitize";
 import { useLoad } from "@/shared/useLoad";
@@ -17,10 +18,11 @@ import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
 import { HouseholdChoice } from "./HouseholdChoice";
+import { RelationshipChoice } from "./RelationshipChoice";
 
 const ROUTE = "/profile/admin/invite";
-const EMPTY = { email: "", firstName: "", lastName: "", householdId: null as string | null };
-const ORDER: InvitePersonField[] = ["email", "firstName", "lastName", "householdId"];
+const EMPTY = { email: "", firstName: "", lastName: "", householdId: null as string | null, relationship: null as JoinRelationship | null };
+const ORDER: InvitePersonField[] = ["email", "firstName", "lastName", "householdId", "relationship"];
 
 function Form() {
   const viewer = useViewer();
@@ -44,15 +46,18 @@ function Form() {
 
   function focusFirst(found: InvitePersonErrors) {
     const first = ORDER.find((f) => found[f]);
-    const input = { email: emailInput, firstName: firstNameInput, lastName: lastNameInput, householdId: null }[first ?? "householdId"];
-    input?.current?.focus();
+    if (!first) return;
+    const input = { email: emailInput, firstName: firstNameInput, lastName: lastNameInput, householdId: null, relationship: null }[first];
+    // The two menus have no text field to focus.
+    if (input) input.current?.focus();
+    else AccessibilityInfo.announceForAccessibility(found[first] ?? "");
   }
 
   async function send() {
     // The toolbar button stays live for a tap that lands before it shows as disabled.
     if (sending.current) return;
     setNotice(null);
-    const { input, errors: found } = validateInvitePerson({ ...form, householdId: form.householdId ?? "" });
+    const { input, errors: found } = validateInvitePerson({ ...form, householdId: form.householdId ?? "", relationship: form.relationship ?? "" });
     setErrors(found);
     if (Object.keys(found).length > 0) {
       focusFirst(found);
@@ -137,11 +142,30 @@ function Form() {
             testID="invite-last-name"
           />
         </Card>
-        <HouseholdChoice households={households} value={form.householdId} onChange={(id) => update("householdId", id)} disabled={busy} />
+        <HouseholdChoice
+          households={households}
+          value={form.householdId}
+          onChange={(id) => {
+            update("householdId", id);
+            if (!id) update("relationship", null);
+          }}
+          disabled={busy}
+        />
         {errors.householdId ? (
           <Text variant="callout" color={colors.danger}>
             {errors.householdId}
           </Text>
+        ) : null}
+        {form.householdId ? (
+          <RelationshipChoice
+            value={form.relationship}
+            help="Choose Child for someone who lives with their parents, whatever their age."
+            error={errors.relationship ?? null}
+            onChange={(next) => {
+              if (isJoinRelationship(next)) update("relationship", next);
+            }}
+            disabled={busy}
+          />
         ) : null}
         <Text variant="caption" color={colors.muted}>
           * Required

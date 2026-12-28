@@ -71,6 +71,7 @@ export interface SnapshotFamilyMember {
   relationship: string;
   is_class_member: boolean;
   claimed_profile_id: string | null;
+  listed_as_adult: boolean;
 }
 
 export interface SnapshotGroup {
@@ -102,7 +103,7 @@ const PROFILE_COLUMNS =
   "id, role, relationship, first_name, last_name, preferred_name, phone_mobile, phone_home, phone_work, birth_month, birth_day, birth_year, address_line1, address_line2, city, state, postal_code, occupation, employer, family_id, is_unlisted, email_announcements, hide_email";
 
 const FAMILY_MEMBER_COLUMNS =
-  "id, family_id, first_name, last_name, preferred_name, birth_month, birth_day, birth_year, relationship, is_class_member, claimed_profile_id";
+  "id, family_id, first_name, last_name, preferred_name, birth_month, birth_day, birth_year, relationship, is_class_member, claimed_profile_id, listed_as_adult";
 
 /**
  * Load one org's roster. Throws on any query error with a message naming the

@@ -29,7 +29,10 @@ function Form({ memberId }: { memberId: string }) {
         backend.churchHouseholds(viewer),
         backend.ownProfileRecords(viewer, memberId),
       ]);
-      return member ? { member, households, records } : null;
+      if (!member) return null;
+      // Only someone with an account can be made Primary here.
+      const householdsWithPrimary = member.hasLogin ? await backend.householdsWithPrimary(viewer, memberId) : null;
+      return { member, households, records, householdsWithPrimary };
     },
     [viewer.userId, memberId],
     ROUTE,
@@ -48,6 +51,7 @@ function Form({ memberId }: { memberId: string }) {
             admin={{
               households: data.households,
               withoutAccount: !data.member.hasLogin,
+              householdsWithPrimary: data.householdsWithPrimary,
               listings: async (householdId) => {
                 const chosen = await backend.adminHousehold(viewer, householdId);
                 if (!chosen) throw new Error("The household is gone");

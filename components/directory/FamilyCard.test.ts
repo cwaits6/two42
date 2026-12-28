@@ -32,6 +32,7 @@ describe("FamilyCard", () => {
       family_members_list: [
         { ...person("Grown", "child"), claimed_profile_id: "p1" },
         { ...person("Jack", "child"), claimed_profile_id: null },
+        { ...person("Noor", "child"), claimed_profile_id: null, listed_as_adult: true, graduation_year: 2036 },
         { ...person("Pat", "parent"), claimed_profile_id: null },
         { ...person("Lily", "child"), claimed_profile_id: null, graduation_year: 2036 },
       ],
@@ -49,6 +50,8 @@ describe("FamilyCard", () => {
     expect(host.textContent!.match(/Grown Mockingham/g)).toHaveLength(1);
     expect(host.textContent).toContain("Grown MockinghamChild");
     expect(host.textContent).not.toContain("Jack MockinghamChild");
+    expect(host.textContent).toContain("Noor MockinghamChild");
+    expect(host.textContent!.match(/3rd grade/g)).toHaveLength(1);
     expect(host.textContent).toContain("Pat MockinghamParent");
     expect(host.textContent).toContain("Lily Mockingham3rd grade");
   });

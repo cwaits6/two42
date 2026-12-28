@@ -113,6 +113,28 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+describe("an adult a church admin invited, listed as Child", () => {
+  const INVITED = { ...ADULT, relationship: "child", listed_as_adult: true, graduation_year: 2036 } as FamilyMember;
+
+  it("has a listed adult's fields: a birth year, and no grade", async () => {
+    await mount(INVITED);
+    expect(document.getElementById("birth_year")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("Moves up on its own each August.");
+    await click("Save changes");
+    expect(savedBody()).toMatchObject({ relationship: "child", birth_year: 1989, graduation_year: null });
+  });
+
+  it("is changed from Other to Child without a question, and keeps the birth year", async () => {
+    invites.rows = [{ id: "i1" }];
+    await mount({ ...INVITED, relationship: "other" });
+    await click("Child");
+    await click("Save changes");
+    expect(dialogText()).toBeNull();
+    expect(invites.reads).toBe(0);
+    expect(savedBody()).toMatchObject({ relationship: "child", birth_year: 1989 });
+  });
+});
+
 describe("relabelling someone to Child", () => {
   it("names the year, and saves nothing until confirmed", async () => {
     await mount(ADULT);

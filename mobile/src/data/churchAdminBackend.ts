@@ -64,7 +64,7 @@ export type ChurchMemberDetail = {
 
 export type HouseholdChoice = { id: string; family_name: string };
 
-/** Where a church admin's save puts someone; the relationship goes with it for a member without an account. */
+/** Where a church admin's save puts someone, and how they are related there. */
 export type MemberPlace = { family_id?: string | null; relationship?: FamilyMemberRelationship };
 
 /** A church admin's save of someone's profile: their email and household too. */
@@ -91,6 +91,8 @@ export type ChurchAdminBackend = {
   /** Null when the church has no such person. */
   churchMember(viewer: Viewer, memberId: string): Promise<ChurchMemberDetail | null>;
   churchHouseholds(viewer: Viewer): Promise<HouseholdChoice[]>;
+  /** The households where someone else with an account is Primary, which this person can't be made Primary of. */
+  householdsWithPrimary(viewer: Viewer, exceptMemberId: string): Promise<string[]>;
   /** `changed` marks a refusal after which the role should be read again. */
   setChurchRole(viewer: Viewer, memberId: string, role: UserRole): Promise<WriteResult>;
   /** With `same`, the details are saved first, so a refused one leaves the household as it was. */

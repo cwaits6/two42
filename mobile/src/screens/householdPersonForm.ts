@@ -42,17 +42,17 @@ export function editedHouseholdPerson(
   household: Pick<OwnHousehold, "family_name">,
   today: Date,
 ): { person: NewHouseholdPerson } | { errors: NewPersonErrors } {
-  const result = newHouseholdPerson(form, household, today);
+  const result = newHouseholdPerson(form, household, today, person.listed_as_adult);
   if ("errors" in result) return result;
   const untouched = form.grade === editPersonForm(person, household, today).grade;
-  return form.relationship === "child" && untouched
+  return isChildWithoutAccount({ ...person, relationship: form.relationship }) && untouched
     ? { person: { ...result.person, graduation_year: person.graduation_year } }
     : result;
 }
 
 /** Whether saving this relationship makes them a child without an account, which they were not before. */
-export function becomesChild(person: Pick<HouseholdPersonRow, "relationship" | "claimed_profile_id">, relationship: string): boolean {
-  return isChildWithoutAccount({ relationship, claimed_profile_id: person.claimed_profile_id }) && !isChildWithoutAccount(person);
+export function becomesChild(person: Pick<HouseholdPersonRow, "relationship" | "claimed_profile_id" | "listed_as_adult">, relationship: string): boolean {
+  return isChildWithoutAccount({ ...person, relationship }) && !isChildWithoutAccount(person);
 }
 
 /**

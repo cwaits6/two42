@@ -38,6 +38,10 @@ const db = vi.hoisted(() => ({
   hasLogin: true,
   /** The read of the church's accounts for Link to account fails. */
   accountsFail: false,
+  /** Households another person with an account is Primary of. */
+  primaries: [] as string[],
+  primariesFail: false,
+  primariesExcept: null as unknown,
   /** The roles the accounts read was filtered to. */
   accountRoles: null as unknown,
 }));
@@ -62,9 +66,16 @@ vi.mock("@/lib/supabase/server", () => ({
           if (table === "profiles" && column === "role") db.accountRoles = values;
           return chain;
         },
-        neq: () => chain,
+        neq: (column: string, value: unknown) => {
+          if (column === "id") db.primariesExcept = value;
+          return chain;
+        },
+        not: () => chain,
         order: () => chain,
-        range: () => chain,
+        range: (from: number) => {
+          filters.from = from;
+          return chain;
+        },
         returns: () => chain,
         single: async () => ({
           data: { id: filters.id, role: "admin", family_id: null, relationship: null, first_name: "Ada", last_name: "Test" },
@@ -80,6 +91,11 @@ vi.mock("@/lib/supabase/server", () => ({
         then: (resolve: (value: unknown) => void) => {
           if (table.startsWith("records_")) return resolve({ data: [], error: null });
           if (table !== "profiles") return resolve(db.failed === "households" ? READ_FAILED : { data: [], error: null });
+          if (filters.relationship === "primary") {
+            if (db.primariesFail) return resolve(READ_FAILED);
+            const rows = filters.has_login === true ? db.primaries.map((family_id) => ({ family_id })) : [];
+            return resolve({ data: filters.from === 0 ? rows : [], error: null });
+          }
           if (filters.has_login === true) {
             return resolve(db.accountsFail ? READ_FAILED : { data: [], error: null });
           }
@@ -130,6 +146,9 @@ beforeEach(() => {
   db.admins = 1;
   db.accountsFail = false;
   db.accountRoles = null;
+  db.primaries = [];
+  db.primariesFail = false;
+  db.primariesExcept = null;
   db.failedCount = null;
   db.failed = null;
   db.hidden = false;
@@ -197,6 +216,30 @@ describe("Edit member's reads", () => {
 
   it("says Page not found for an id that is not a member id", async () => {
     await expect(renderFor("not-an-id")).rejects.toThrow("notFound");
+  });
+});
+
+describe("who is Primary of each household", () => {
+  it("names the households where someone else with an account is, for a person with one", async () => {
+    db.primaries = ["f1", "f2"];
+    const page = await renderFor(SOMEONE_ELSE);
+    expect(find(page, ProfileForm)?.props.householdsWithPrimary).toEqual(["f1", "f2"]);
+    expect(db.primariesExcept).toBe(SOMEONE_ELSE);
+  });
+
+  it("isn't read for a member without an account", async () => {
+    db.hasLogin = false;
+    db.primariesFail = true;
+    const page = await renderFor(SOMEONE_ELSE);
+    expect(find(page, ProfileForm)?.props.householdsWithPrimary).toBeNull();
+  });
+
+  it("shows the failed state, not a form that could offer a second Primary, when the read fails", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    db.primariesFail = true;
+    const page = await renderFor(SOMEONE_ELSE);
+    expect(find(page, ErrorState)?.props.thing).toBe("this member");
+    expect(find(page, ProfileForm)).toBeNull();
   });
 });
 

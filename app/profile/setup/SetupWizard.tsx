@@ -22,7 +22,20 @@ import { CheckRow } from "@/components/profile/CheckRow";
 import { ShareDetailsRow } from "@/components/profile/ShareDetailsRow";
 import { AnniversaryFields, type AnniversaryField } from "@/components/profile/AnniversaryFields";
 import { ChildListingNotice, DirectoryNotice } from "@/components/profile/DirectoryNotice";
-import { canChangeHousehold, isChildWithoutAccount } from "@/lib/household";
+import {
+  JOIN_RELATIONSHIPS,
+  canChangeHousehold,
+  isChildWithoutAccount,
+  type JoinRelationship,
+} from "@/lib/household";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LockedValue } from "@/components/profile/RecordsNote";
 import { isLocked, type ProfileRecords } from "@/lib/integrations/records/labels";
 import { anniversaryColumns, birthdayColumns } from "@/components/profile/birthday";
@@ -69,6 +82,8 @@ const ADDABLE: { relationship: FamilyMemberRelationship; label: string }[] = [
   { relationship: "parent", label: "Add parent" },
   { relationship: "other", label: "Add someone else" },
 ];
+
+const NO_ANNIVERSARY = { month: "", day: "", year: "" };
 
 const EMPTY_DRAFT: PersonDraft = {
   first_name: "",
@@ -167,6 +182,7 @@ function PersonAddForm({
   draft,
   setDraft,
   lastNameFallback,
+  legendAbove,
   errors,
   onAdd,
   onCancel,
@@ -176,6 +192,8 @@ function PersonAddForm({
   draft: PersonDraft;
   setDraft: React.Dispatch<React.SetStateAction<PersonDraft>>;
   lastNameFallback: string;
+  /** The step already says what the asterisk means. */
+  legendAbove: boolean;
   errors: StepErrors;
   onAdd: () => void;
   onCancel: () => void;
@@ -185,7 +203,7 @@ function PersonAddForm({
     <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-4">
       <h3 className="text-xl">{label}</h3>
       {childWithoutAccount && <ChildListingNotice />}
-      <RequiredLegend />
+      {!legendAbove && <RequiredLegend />}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="add_first_name" className="text-base" required>
@@ -269,6 +287,8 @@ export function SetupWizard({
   // An object, so a second attempt with the same first error still refocuses.
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const headingRef = useRef<HTMLDivElement>(null);
+  const headingFrame = useRef(0);
+  const householdRef = useRef<HTMLDivElement>(null);
 
   // About you
   const [firstName, setFirstName] = useState(profile.first_name ?? "");
@@ -299,11 +319,20 @@ export function SetupWizard({
   const [householdId, setHouseholdId] = useState<string | null>(profile.family_id ?? null);
   const [householdName, setHouseholdName] = useState<string | null>(initialHouseholdName);
   const [householdAdded, setHouseholdAdded] = useState(false);
+  // A household found and joined here, which isn't stored until Finish setup.
+  const [joined, setJoined] = useState(false);
+  const [relationship, setRelationship] = useState<JoinRelationship | null>(null);
+  // The people entered belong to the join as stored, so it can't change after that.
+  const [joinStored, setJoinStored] = useState(false);
+  // Counts the finishes and checks that settle joinStored, so only the latest one's answer is used.
+  const joinCheck = useRef(0);
+  // Waits on the question before the people entered are cleared.
+  const [heldChange, setHeldChange] = useState<{ relationship: JoinRelationship } | "leave" | null>(null);
   const [creatingHousehold, setCreatingHousehold] = useState(false);
   const [pendingPeople, setPendingPeople] = useState<PendingPerson[]>([]);
   // A retry after a later write fails must not insert these people again.
   const [savedPeople, setSavedPeople] = useState<ReadonlySet<string>>(new Set());
-  const [anniversary, setAnniversary] = useState({ month: "", day: "", year: "" });
+  const [anniversary, setAnniversary] = useState(NO_ANNIVERSARY);
   const [adding, setAdding] = useState<FamilyMemberRelationship | null>(null);
   const [draft, setDraft] = useState<PersonDraft>(EMPTY_DRAFT);
 
@@ -317,12 +346,17 @@ export function SetupWizard({
   const surname = titleCaseName(lastName) ?? lastName.trim();
   // The database refuses anyone else's additions, which would leave them stuck
   // in setup. Whoever adds a household is its primary.
-  const canAddPeople = householdId !== null && (householdAdded || canChangeHousehold(profile));
+  const canAddPeople =
+    householdId !== null &&
+    (joined ? relationship === "spouse" : householdAdded || canChangeHousehold(profile));
 
   // Focus waits for the render that ties the message to the field, so a
   // screen reader reads the message when focus lands.
   useEffect(() => {
-    if (focusTarget) document.getElementById(focusTarget.id)?.focus();
+    if (!focusTarget) return;
+    // The new step's heading may still be waiting to take focus.
+    cancelAnimationFrame(headingFrame.current);
+    document.getElementById(focusTarget.id)?.focus();
   }, [focusTarget]);
 
   /** Shows the errors and moves focus to the first; true when there are none. */
@@ -424,7 +458,34 @@ export function SetupWizard({
     setHouseholdId(match.id);
     setHouseholdName(match.family_name);
     setHouseholdAdded(false);
-    clearError("household");
+    setJoined(true);
+    setRelationship(null);
+    setErrors({});
+    setFocusTarget({ id: "relationship" });
+  };
+
+  /** Clears the people entered, then makes the change. */
+  const applyJoinChange = (change: NonNullable<typeof heldChange>) => {
+    setPendingPeople([]);
+    setAnniversary(NO_ANNIVERSARY);
+    setAdding(null);
+    setDraft(EMPTY_DRAFT);
+    setErrors({});
+    if (change !== "leave") {
+      setRelationship(change.relationship);
+      return;
+    }
+    setHouseholdId(null);
+    setHouseholdName(null);
+    setJoined(false);
+    setRelationship(null);
+    setFocusTarget({ id: "household" });
+  };
+
+  const changeJoin = (change: NonNullable<typeof heldChange>) => {
+    if (change !== "leave" && change.relationship === relationship) return;
+    if (pendingPeople.length > 0) setHeldChange(change);
+    else applyJoinChange(change);
   };
 
   const addHousehold = async () => {
@@ -443,6 +504,7 @@ export function SetupWizard({
     setHouseholdId(id);
     setHouseholdName(name);
     setHouseholdAdded(true);
+    setJoined(false);
     clearError("household");
   };
 
@@ -451,7 +513,13 @@ export function SetupWizard({
     if (current === "Contact") {
       return contactErrors({ phoneMobile, phoneHome, phoneWork });
     }
-    if (current === "Household") return householdErrors(householdId !== null, hasSpouse ? anniversary : undefined);
+    if (current === "Household") {
+      return householdErrors(
+        householdId !== null,
+        hasSpouse ? anniversary : undefined,
+        joined ? relationship : undefined,
+      );
+    }
     return {};
   };
 
@@ -460,7 +528,8 @@ export function SetupWizard({
     setStep(next);
     window.scrollTo({ top: 0 });
     // Moves a screen reader to the new step's heading.
-    requestAnimationFrame(() => headingRef.current?.focus());
+    cancelAnimationFrame(headingFrame.current);
+    headingFrame.current = requestAnimationFrame(() => headingRef.current?.focus());
   };
 
   const goNext = () => {
@@ -469,7 +538,30 @@ export function SetupWizard({
     if (accept(stepErrors())) goTo(step + 1);
   };
 
+  /**
+   * Whether a profile update that failed may have stored the join anyway: its
+   * answer can be lost after the write. Unless the server says it isn't
+   * stored, it counts as stored, and Finish setup can still send it again.
+   */
+  const joinMayBeStored = async () => {
+    const { data, error } = await supabase.from("profiles").select("family_id").eq("id", profile.id).maybeSingle();
+    return error || !data ? true : data.family_id === householdId;
+  };
+
+  /**
+   * A finish that failed offline holds the join without knowing it was stored,
+   * so going back to the Household step asks the server again.
+   */
+  const goBack = async () => {
+    goTo(step - 1);
+    if (STEPS[step - 2] !== "Household" || !joinStored || savedPeople.size > 0) return;
+    const check = ++joinCheck.current;
+    const held = await joinMayBeStored();
+    if (check === joinCheck.current) setJoinStored(held);
+  };
+
   const handleFinish = async () => {
+    joinCheck.current++;
     setSaving(true);
     try {
       // The church manages a locked detail; the form leaves it out of the save.
@@ -483,17 +575,26 @@ export function SetupWizard({
         hide_email: hideEmail,
         ...(genderLocked ? {} : { gender }),
         family_id: householdId,
+        // Written with the household: a new account starts as Primary, which
+        // would give the person a Primary's rights in one they joined.
+        ...(joined && relationship ? { relationship } : {}),
         occupation: occupation.trim() || null,
         employer: employer.trim() || null,
       };
       const claimed = removesBirthday(profile, updates) ? await clearClaimedBirthday(profile.id) : null;
       if (claimed?.error) throw claimed.error;
 
-      const { error: profileError } = await supabase
+      const { data: savedProfile, error: profileError } = await supabase
         .from("profiles")
         .update(updates)
-        .eq("id", profile.id);
-      if (profileError) throw profileError;
+        .eq("id", profile.id)
+        .select("id");
+      if (profileError || savedProfile.length === 0) {
+        // People are stored only after the join, so once any are it stays held.
+        if (joined) setJoinStored(savedPeople.size > 0 || (await joinMayBeStored()));
+        throw profileError ?? new Error("the profile update matched no row");
+      }
+      setJoinStored(joined);
 
       if (householdId && hasSpouse && anniversary.month) {
         const { error } = await supabase
@@ -863,7 +964,8 @@ export function SetupWizard({
           )}
 
           {current === "Household" && (
-            <>
+            <div ref={householdRef} tabIndex={-1} className="space-y-6 outline-none">
+              {joined && <RequiredLegend />}
               {householdId === null ? (
                 <div className="space-y-4">
                   {!searchDone ? (
@@ -901,14 +1003,20 @@ export function SetupWizard({
                           </Button>
                         </div>
                       ))}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={addHousehold}
-                        disabled={creatingHousehold}
-                      >
-                        Add a new household
-                      </Button>
+                      <div className="space-y-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={addHousehold}
+                          disabled={creatingHousehold}
+                          aria-describedby="own_household_help"
+                        >
+                          I have my own household
+                        </Button>
+                        <p id="own_household_help" className="text-base text-muted-foreground">
+                          For a home of your own. You can add the people you live with next.
+                        </p>
+                      </div>
                     </>
                   ) : (
                     <>
@@ -934,10 +1042,55 @@ export function SetupWizard({
                   <Check className="h-6 w-6 shrink-0 text-brand-primary-text" aria-hidden="true" />
                   <div>
                     <p className="text-lg font-semibold text-foreground">{householdName ?? "Your household"}</p>
-                    <p className="text-base text-muted-foreground">
-                      {householdAdded ? "Household added." : "You're in this household."}
-                    </p>
+                    {(!joined || joinStored) && (
+                      <p className="text-base text-muted-foreground">
+                        {householdAdded ? "Household added." : "You're in this household."}
+                      </p>
+                    )}
                   </div>
+                </div>
+              )}
+
+              {joined && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="relationship" className="text-base" required>
+                      Relationship
+                    </Label>
+                    <Select
+                      items={JOIN_RELATIONSHIPS}
+                      value={relationship}
+                      onValueChange={(v) => {
+                        if (v) changeJoin({ relationship: v });
+                      }}
+                      disabled={joinStored}
+                    >
+                      <SelectTrigger
+                        id="relationship"
+                        className="w-full text-base"
+                        aria-required="true"
+                        {...invalidFieldProps("relationship", errors.relationship, "relationship_help")}
+                      >
+                        <SelectValue placeholder="Choose a relationship" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {JOIN_RELATIONSHIPS.map((r) => (
+                          <SelectItem key={r.value} value={r.value}>
+                            {r.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p id="relationship_help" className="text-base text-muted-foreground">
+                      Choose Child if you live with your parents, whatever your age.
+                    </p>
+                    <FieldError fieldId="relationship" message={errors.relationship} />
+                  </div>
+                  {!joinStored && (
+                    <Button type="button" variant="outline" onClick={() => changeJoin("leave")}>
+                      Choose a different household
+                    </Button>
+                  )}
                 </div>
               )}
 
@@ -1013,6 +1166,7 @@ export function SetupWizard({
                         setErrors({});
                       }}
                       lastNameFallback={lastName}
+                      legendAbove={joined}
                       errors={errors}
                       onAdd={() => void addPendingPerson()}
                       onCancel={() => {
@@ -1037,7 +1191,7 @@ export function SetupWizard({
                   )}
                 </div>
               )}
-            </>
+            </div>
           )}
 
           {current === "Work" && (
@@ -1071,7 +1225,7 @@ export function SetupWizard({
 
       <div className="flex flex-wrap-reverse items-center justify-between gap-3">
         {step > 1 ? (
-          <Button type="button" variant="outline" onClick={() => goTo(step - 1)} disabled={saving}>
+          <Button type="button" variant="outline" onClick={goBack} disabled={saving}>
             Back
           </Button>
         ) : (
@@ -1101,6 +1255,20 @@ export function SetupWizard({
           </Button>
         )}
       </div>
+
+      <ConfirmDialog
+        open={heldChange !== null}
+        onOpenChange={(open) => !open && setHeldChange(null)}
+        title="Remove the people you added?"
+        description="The people you entered here won't be saved."
+        confirmLabel="Remove them"
+        onConfirm={async () => {
+          if (heldChange) applyJoinChange(heldChange);
+          setHeldChange(null);
+        }}
+        // The way back to the list takes the button that asked with it.
+        finalFocus={householdId === null ? householdRef : undefined}
+      />
     </div>
   );
 }
