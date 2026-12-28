@@ -22,6 +22,7 @@ sources:
   - "mobile/src/screens/passkeys/**"
   - "mobile/src/app/(member)/setup/**"
   - "mobile/src/app/(member)/pending.tsx"
+  - "mobile/src/app/(member)/notifications-intro.tsx"
   - "mobile/src/screens/links/SetupAccount.tsx"
 ---
 
@@ -137,13 +138,17 @@ The two42 Android app is not out yet. When it is, its sign-in screen has the sam
 
 To add someone on the **Household** step, use **Add** at the top right of that person's page, or **Cancel** at the top left to leave without adding them.
 
+Once your profile is set up, the app can show **Stay in the loop**, about what its notifications are for. Select **Turn on notifications** or **Not now**.
+
 The phone's Back closes the keyboard first when it's open. Then:
 
 | On | Back |
 |---|---|
 | **Forgot your password?** | goes back to sign-in |
 | **Choose a new password** | leaves the app; it asks for the new password again when you come back |
+| **Set up your account**, opened from the setup email's link | leaves the page without creating your account; open the link again to finish |
 | **About you**, the first setup step | leaves the app; you come back to setup |
 | Any other setup step | goes back one step and keeps what you entered |
 | The page to add someone to your household | does the same as **Cancel**: that person isn't added |
 | **Waiting for approval** | leaves the app |
+| **Stay in the loop** | closes it without choosing; the app shows it again the next time it starts |

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Keyboard, StyleSheet, TextInput, View, type ViewInstance } from "react-native";
+import { Keyboard, StyleSheet, TextInput, View, type HostInstance, type ViewInstance } from "react-native";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { space } from "@/theme/tokens";
@@ -7,6 +7,19 @@ import { space } from "@/theme/tokens";
 import type { KeyboardSpaceProps } from "./KeyboardSpace";
 
 type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * Whether a field is on this page. The pages under it, a list beside it and a
+ * page behind a modal hear the same keyboard, and must stay where they are.
+ */
+function holds(content: HostInstance, field: HostInstance) {
+  for (let node = field.parentElement; node; node = node.parentElement) {
+    if (node === content) return true;
+    // A modal's tree is inside the page that opens it, but its window is not.
+    if (node.tagName === "RN:ModalHostView") return false;
+  }
+  return false;
+}
 
 /**
  * Ends its content where the keyboard starts, and keeps it clear of the system
@@ -52,7 +65,7 @@ export function KeyboardSpace({ children, scroll, top = false }: KeyboardSpacePr
     const view = scroll?.current;
     const field = TextInput.State.currentlyFocusedInput();
     const content = view?.getInnerViewRef();
-    if (keyboardTop === null || !view || !field || !content) return;
+    if (keyboardTop === null || !view || !field || !content || !holds(content, field)) return;
     field.measureInWindow((_x, y, _width, height) => {
       const hidden = Math.min(y + height + space.lg - keyboardTop, y - pageTop - space.lg);
       if (hidden <= 0) return;

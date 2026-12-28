@@ -16,7 +16,7 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaFrame: () => mockFrame,
 }));
 
-const listeners = new Map<string, Listener>();
+let listeners: { name: string; listener: Listener }[] = [];
 const PAGE: Box = [0, 80, 400, 700];
 const measured = (box: Box) =>
   jest
@@ -24,12 +24,13 @@ const measured = (box: Box) =>
     .mockImplementation((callback) => callback(...box));
 
 beforeEach(() => {
-  listeners.clear();
+  listeners = [];
   mockInsets = NO_INSETS;
   mockFrame = WINDOW;
   jest.spyOn(Keyboard, "addListener").mockImplementation(((name: string, listener: Listener) => {
-    listeners.set(name, listener);
-    return { remove: () => listeners.delete(name) };
+    const added = { name, listener };
+    listeners.push(added);
+    return { remove: () => (listeners = listeners.filter((other) => other !== added)) };
   }) as unknown as typeof Keyboard.addListener);
   measured(PAGE);
 });
@@ -47,7 +48,24 @@ const page = async (props: Omit<KeyboardSpaceProps, "children"> = {}) => {
 };
 const spaces = () => StyleSheet.flatten(screen.getByTestId("inside").parent!.props.style);
 const space = () => spaces().paddingBottom;
-const keyboard = (name: string, screenY = 0) => act(async () => listeners.get(name)!({ endCoordinates: { screenY } }));
+const keyboard = (name: string, screenY = 0) =>
+  act(async () => listeners.filter((added) => added.name === name).forEach(({ listener }) => listener({ endCoordinates: { screenY } })));
+
+type Node = { tagName?: string; parentElement: Node | null };
+/** A page's scroll view, scrolled 100 down: its content starts 100 above the page. */
+const scroller = () => {
+  const content = {
+    parentElement: null,
+    measureInWindow: (callback: (...box: Box) => void) => callback(0, PAGE[1] - 100, 400, 1500),
+  };
+  const scrollTo = jest.fn();
+  return { content, scrollTo, ref: { current: { scrollTo, getInnerViewRef: () => content } as unknown as ScrollViewInstance } };
+};
+const typingIn = (parentElement: Node, y: number, height = 52) =>
+  jest.spyOn(TextInput.State, "currentlyFocusedInput").mockReturnValue({
+    parentElement,
+    measureInWindow: (callback: (...box: Box) => void) => callback(16, y, 368, height),
+  } as unknown as HostInstance);
 
 describe("the space a page leaves for the Android keyboard", () => {
   it("ends the page where the keyboard starts, and gives the room back when it closes", async () => {
@@ -68,22 +86,15 @@ describe("the space a page leaves for the Android keyboard", () => {
   it("stops listening when the page goes", async () => {
     const shown = await page();
     await shown.unmount();
-    expect(listeners.size).toBe(0);
+    expect(listeners).toEqual([]);
   });
 
   it("scrolls the field being typed in up from behind the keyboard, and leaves one in view alone", async () => {
-    await page();
-    const scrollTo = jest.fn();
-    // The page is scrolled 100 down: its content starts 100 above the page.
-    const content = { measureInWindow: (callback: (...box: Box) => void) => callback(0, PAGE[1] - 100, 400, 1500) };
-    const scroll = { current: { scrollTo, getInnerViewRef: () => content } as unknown as ScrollViewInstance };
-    const field = (y: number, height = 52) =>
-      jest.spyOn(TextInput.State, "currentlyFocusedInput").mockReturnValue({
-        measureInWindow: (callback: (...box: Box) => void) => callback(16, y, 368, height),
-      } as unknown as HostInstance);
+    const { content, scrollTo, ref } = scroller();
+    const field = (y: number, height?: number) => typingIn({ parentElement: content }, y, height);
 
     field(600);
-    await page({ scroll });
+    await page({ scroll: ref });
     await keyboard("keyboardDidShow", 500);
     // 52 tall, 16 of room under it: 168 too low.
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 268, animated: true });
@@ -99,6 +110,33 @@ describe("the space a page leaves for the Android keyboard", () => {
     field(300, 900);
     await keyboard("keyboardDidShow", 500);
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 100 + 300 - 80 - 16, animated: true });
+  });
+
+  it("leaves the page under the one being typed in where it was", async () => {
+    const under = scroller();
+    const open = scroller();
+    await render(
+      <>
+        <KeyboardSpace scroll={under.ref}>
+          <Text>Household</Text>
+        </KeyboardSpace>
+        <KeyboardSpace scroll={open.ref}>
+          <Text>Add person</Text>
+        </KeyboardSpace>
+      </>,
+    );
+    typingIn({ parentElement: open.content }, 600);
+    await keyboard("keyboardDidShow", 500);
+    expect(open.scrollTo).toHaveBeenCalledTimes(1);
+    expect(under.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("leaves the page behind a modal where it was, though the modal is drawn from inside it", async () => {
+    const { content, scrollTo, ref } = scroller();
+    await page({ scroll: ref });
+    typingIn({ parentElement: { tagName: "RN:ModalHostView", parentElement: content } }, 600);
+    await keyboard("keyboardDidShow", 500);
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 

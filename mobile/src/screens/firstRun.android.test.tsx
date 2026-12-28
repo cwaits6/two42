@@ -1,11 +1,12 @@
-import { fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
-import { StyleSheet, TextInput } from "react-native";
+import { Keyboard, StyleSheet, TextInput, View, type HostInstance, type ScrollViewInstance } from "react-native";
 
 import NoGroup from "@/app/(member)/no-group";
 import NotificationsIntro from "@/app/(member)/notifications-intro";
 import Pending from "@/app/(member)/pending";
 import PendingProfile from "@/app/(member)/pending-profile";
+import SetupLayout from "@/app/(member)/setup/_layout";
 import AddPerson from "@/app/(member)/setup/add-person";
 import Contact from "@/app/(member)/setup/contact";
 import Gender from "@/app/(member)/setup/gender";
@@ -17,17 +18,23 @@ import ForgotPassword from "@/app/forgot-password";
 import SetupAccountScreen from "@/app/setup-account";
 import SignIn from "@/app/sign-in";
 import UpdatePassword from "@/app/update-password";
+import { ReadError } from "@/data/backend";
+import { MemberProvider } from "@/member/MemberContext";
 import { JoinGroup } from "@/screens/links/JoinGroup";
 import { JoinHousehold } from "@/screens/links/JoinHousehold";
 import { setupSave } from "@/screens/setupForm";
-import { backend } from "@/services";
+import { backend, session } from "@/services";
 import { palette } from "@/theme/palette";
 import { UpdateScreen } from "@/update/UpdateScreen";
+import type { KeyboardSpaceProps } from "@/ui/KeyboardSpace";
 import { Screen } from "@/ui/Screen";
 
-import { addSpouse, draft, drawn, inSetup, LIVE_GROUP, LIVE_HOUSEHOLD, PROFILE, START } from "./firstRunPages.testkit";
+import { addSpouse, draft, drawn, inSetup, LIVE_GROUP, LIVE_HOUSEHOLD, PROFILE, START, VIEWER } from "./firstRunPages.testkit";
 
 let mockParams: Record<string, string> = {};
+let mockUrl: string | null = null;
+let mockViewer: object = {};
+let mockSpace: KeyboardSpaceProps | null = null;
 const mockPush = jest.fn();
 jest.mock("@/theme/tokens", () => {
   // Read as the module loads, so it is set before any other file reads a token.
@@ -35,7 +42,15 @@ jest.mock("@/theme/tokens", () => {
   return jest.requireActual("@/theme/tokens");
 });
 jest.mock("@/theme/useColors", () => jest.requireActual("@/theme/useColors.android"));
-jest.mock("@/ui/KeyboardSpace", () => jest.requireActual("@/ui/KeyboardSpace.android"));
+jest.mock("@/ui/KeyboardSpace", () => {
+  const { KeyboardSpace } = jest.requireActual("@/ui/KeyboardSpace.android");
+  return {
+    KeyboardSpace: (props: KeyboardSpaceProps) => {
+      mockSpace = props;
+      return <KeyboardSpace {...props} />;
+    },
+  };
+});
 jest.mock("@/ui/PageBody", () => jest.requireActual("@/ui/PageBody.android"));
 jest.mock("react-native-safe-area-context", () => {
   const { View } = jest.requireActual("react-native");
@@ -64,18 +79,24 @@ jest.mock("expo-router", () => {
 jest.mock("expo-image", () => ({ Image: () => null }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "key-1" }));
-jest.mock("expo-linking", () => ({ useLinkingURL: () => null }));
+jest.mock("expo-linking", () => ({ useLinkingURL: () => mockUrl }));
 jest.mock("@/push/notifications", () => ({}));
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null, photoLinks: { forget: jest.fn() } }));
 jest.mock("@/screens/pickPhoto", () => ({ pickSquareJpeg: jest.fn() }));
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn(), HELP_URL: "help" }));
 jest.mock("@/member/MemberContext", () => ({
-  useMember: () => ({ viewer: { role: "pending" }, groups: [], reload: jest.fn(), refreshing: false }),
+  ...jest.requireActual("@/member/MemberContext"),
+  useMember: () => ({ viewer: mockViewer, groups: [], reload: jest.fn(), refreshing: false }),
 }));
 jest.mock("@/services", () => ({
   pushDevices: null,
-  session: jest.requireActual("@/shared/store").createStore({ status: "signedOut" }),
-  backend: { ownProfile: jest.fn(), groupInvite: jest.fn(), householdInvite: jest.fn(), verifySetupLink: jest.fn() },
+  session: { ...jest.requireActual("@/shared/store").createStore({ status: "signedOut" }), openAuthLink: jest.fn() },
+  backend: {
+    viewer: jest.fn(),
+    ownProfileRecords: jest.fn(async () => null),
+    auth: { getUser: jest.fn(async () => ({ data: { user: null } })) },
+    ownProfile: jest.fn(), groupInvite: jest.fn(), householdInvite: jest.fn(), verifySetupLink: jest.fn(),
+  },
 }));
 
 const mocked = jest.mocked(backend);
@@ -84,35 +105,73 @@ const mode = jest.spyOn(ReactNative, "useColorScheme");
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = {};
+  mockUrl = null;
+  mockViewer = { role: "pending" };
+  mockSpace = null;
   mode.mockReturnValue("light");
   mocked.ownProfile.mockResolvedValue({ profile: PROFILE, email: "riley@example.test" } as never);
   mocked.groupInvite.mockResolvedValue(LIVE_GROUP);
   mocked.householdInvite.mockResolvedValue(LIVE_HOUSEHOLD);
+  jest.mocked(session.openAuthLink).mockResolvedValue({ ok: false, message: "This link has expired." } as never);
   mocked.verifySetupLink.mockResolvedValue({ kind: "live", email: "riley@example.test", shareWith: "Sample Organization" } as never);
 });
 
-const PAGES: [name: string, page: () => React.ReactElement, params?: Record<string, string>][] = [
-  ["sign in", () => <SignIn />],
-  ["forgot password", () => <ForgotPassword />],
-  ["choose a new password", () => <UpdatePassword />],
-  ["an emailed link", () => <AuthCallback />],
-  ["account setup", () => <SetupAccountScreen />, { token: "t" }],
-  ["group invite", () => <Screen><JoinGroup token="t" /></Screen>],
-  ["household invite", () => <Screen><JoinHousehold token="t" /></Screen>],
-  ["update", () => <UpdateScreen />],
-  ["about you", () => inSetup(<AboutYou />)],
-  ["gender", () => inSetup(<Gender />)],
-  ["contact", () => inSetup(<Contact />)],
-  ["household", () => inSetup(<Household />)],
-  ["add person", () => inSetup(<AddPerson />), { relationship: "child" }],
-  ["work", () => inSetup(<Work />)],
-  ["pending", () => <Pending />],
-  ["pending profile", () => <PendingProfile />],
-  ["no group", () => <NoGroup />],
-  ["notifications introduction", () => <NotificationsIntro />],
+const waiting = () => new Promise<never>(() => {});
+const expiredLink = () => {
+  mockUrl = "two42://auth/callback";
+  return <AuthCallback />;
+};
+const beforeGroups = (read: () => Promise<never>) => {
+  mocked.viewer.mockImplementation(read);
+  return <MemberProvider>{null}</MemberProvider>;
+};
+const beforeSetup = (read: () => Promise<never>) => {
+  mockViewer = VIEWER;
+  mocked.ownProfile.mockImplementation(read);
+  return <SetupLayout />;
+};
+const failing = () => Promise.reject(new ReadError("ABCD2345"));
+
+type Page = {
+  page: () => React.ReactElement;
+  params?: Record<string, string>;
+  /** How many boxes to type in, switches, and other controls the page draws. */
+  fields?: number;
+  switches?: number;
+  controls?: number;
+};
+const PAGES: [name: string, page: Page][] = [
+  ["sign in", { page: () => <SignIn />, fields: 2, controls: 4 }],
+  ["forgot password", { page: () => <ForgotPassword />, fields: 1, controls: 2 }],
+  ["choose a new password", { page: () => <UpdatePassword />, fields: 2, controls: 1 }],
+  ["an emailed link opening", { page: () => <AuthCallback /> }],
+  ["an expired link", { page: expiredLink, controls: 1 }],
+  ["account setup", { page: () => <SetupAccountScreen />, params: { token: "t" }, fields: 3, switches: 1, controls: 3 }],
+  ["group invite", { page: () => <Screen><JoinGroup token="t" /></Screen>, fields: 2, controls: 2 }],
+  ["household invite", { page: () => <Screen><JoinHousehold token="t" /></Screen>, fields: 3, controls: 2 }],
+  ["update", { page: () => <UpdateScreen />, controls: 1 }],
+  ["loading groups", { page: () => beforeGroups(waiting) }],
+  ["groups failed", { page: () => beforeGroups(failing), controls: 2 }],
+  ["loading profile", { page: () => beforeSetup(waiting) }],
+  ["profile failed", { page: () => beforeSetup(failing), controls: 2 }],
+  ["about you", { page: () => inSetup(<AboutYou />), fields: 6, controls: 3 }],
+  ["gender", { page: () => inSetup(<Gender />), controls: 4 }],
+  ["contact", { page: () => inSetup(<Contact />), fields: 1, switches: 1, controls: 2 }],
+  ["household", { page: () => inSetup(<Household />), controls: 5 }],
+  ["add person", { page: () => inSetup(<AddPerson />), params: { relationship: "child" }, fields: 4 }],
+  ["work", { page: () => inSetup(<Work />), fields: 2, controls: 1 }],
+  ["pending", { page: () => <Pending />, controls: 4 }],
+  ["pending profile", { page: () => <PendingProfile /> }],
+  ["no group", { page: () => <NoGroup />, controls: 2 }],
+  ["notifications introduction", { page: () => <NotificationsIntro />, controls: 2 }],
 ];
 
-describe.each(PAGES)("the Android %s page", (_name, page, params = {}) => {
+type Drawn = ReturnType<typeof screen.container.queryAll>[number];
+const styleOf = (view: Drawn) => StyleSheet.flatten(view.props.style) ?? {};
+const inputs = () => screen.container.queryAll((view) => view.type === "TextInput");
+const above = (view: Drawn): Drawn[] => (view.parent ? [view.parent, ...above(view.parent)] : []);
+
+describe.each(PAGES)("the Android %s page", (_name, { page, params = {}, fields = 0, switches = 0, controls = 0 }) => {
   it("draws in dark with none of the light colors", async () => {
     mode.mockReturnValue("dark");
     mockParams = params;
@@ -124,16 +183,70 @@ describe.each(PAGES)("the Android %s page", (_name, page, params = {}) => {
     expect(lines).toContain(palette.dark.paper);
   });
 
-  it("has only targets at least 48 dp high", async () => {
+  it("has only targets at least 48 dp high, and 48 dp wide where the page does not stretch them", async () => {
     mockParams = params;
     await drawn(page());
-    const targets = [
-      ...["button", "link", "tab", "switch"].flatMap((role) => screen.queryAllByRole(role as "button")),
-      ...screen.queryAllByLabelText(/^(Month|Day|Year|Email|Name|Password|First name \*)$/).filter((field) => field.props.onChangeText),
-    ];
-    for (const target of targets) {
-      const { minHeight = 0, height = 0 } = StyleSheet.flatten(target.props.style) ?? {};
-      expect(Math.max(minHeight, height)).toBeGreaterThanOrEqual(48);
+    const toggles = screen.container.queryAll((view) => /switch/i.test(view.type));
+    const others = screen.container.queryAll((view) => ["button", "link", "tab"].includes(view.props.accessibilityRole));
+    expect([inputs().length, toggles.length, others.length]).toEqual([fields, switches, controls]);
+    for (const target of [...inputs(), ...toggles, ...others]) {
+      const { minHeight = 0, height = 0 } = styleOf(target);
+      expect(Math.max(Number(minHeight), Number(height))).toBeGreaterThanOrEqual(48);
+    }
+    // Boxes, tabs and rows are as wide as their card, and the sign-in page's link is a sentence.
+    const wide = (view: Drawn) =>
+      view.props.accessibilityRole === "tab" || view.props.href === "/forgot-password" || styleOf(view).flexDirection === "row";
+    for (const target of [...toggles, ...others.filter((view) => !wide(view))]) {
+      expect(styleOf(target).minWidth).toBeGreaterThanOrEqual(48);
+    }
+  });
+});
+
+/** The page's own scroll view must hold what is on it, and grow with it, or the largest text runs off a small phone. */
+it.each([
+  ["an emailed link opening", "Opening your link…"],
+  ["an expired link", "Link expired"],
+  ["update", "To keep using two42, update to the latest version"],
+  ["loading groups", "Loading your groups"],
+  ["groups failed", "Try again"],
+  ["loading profile", "Loading your profile"],
+  ["profile failed", "Try again"],
+  ["notifications introduction", "Stay in the loop"],
+])("scrolls the Android %s page", async (name, words) => {
+  await drawn(PAGES.find(([known]) => known === name)![1].page());
+  const shown = screen.queryByText(words) ?? screen.getByLabelText(words);
+  const scroller = above(shown).find((view) => view.type === "RCTScrollView");
+  expect(StyleSheet.flatten(scroller?.props.contentContainerStyle)).toMatchObject({ flexGrow: 1 });
+});
+
+describe.each(PAGES.filter(([, { fields }]) => fields))("the keyboard on the Android %s page", (_name, { page, params = {} }) => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("ends the page above it and scrolls the field being typed in into view", async () => {
+    mockParams = params;
+    const shown: ((event: object) => void)[] = [];
+    jest.spyOn(Keyboard, "addListener").mockImplementation(((name: string, listener: (event: object) => void) => {
+      if (name === "keyboardDidShow") shown.push(listener);
+      return { remove: jest.fn() };
+    }) as unknown as typeof Keyboard.addListener);
+    const at = (y: number, height: number) => (callback: (...box: number[]) => void) => callback(0, y, 360, height);
+    jest.spyOn(View.prototype as unknown as HostInstance, "measureInWindow").mockImplementation(at(80, 560) as never);
+    await drawn(page());
+
+    const scroll = mockSpace!.scroll!.current as ScrollViewInstance;
+    const content = { parentElement: null, measureInWindow: at(80, 1500) };
+    const scrollTo = jest.fn();
+    Object.assign(scroll, { scrollTo, getInnerViewRef: () => content });
+    jest
+      .spyOn(TextInput.State, "currentlyFocusedInput")
+      .mockReturnValue({ parentElement: content, measureInWindow: at(500, 56) } as unknown as HostInstance);
+    await act(async () => shown.forEach((listener) => listener({ endCoordinates: { screenY: 400 } })));
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 500 + 56 + 16 - 400, animated: true });
+    for (const field of inputs()) {
+      const [scroller, ...outside] = above(field).slice(above(field).findIndex((view) => view.type === "RCTScrollView"));
+      expect(scroller.type).toBe("RCTScrollView");
+      expect(outside.map((view) => styleOf(view).paddingBottom)).toContain(80 + 560 - 400);
     }
   });
 });
