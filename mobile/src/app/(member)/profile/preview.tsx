@@ -4,7 +4,7 @@ import { useViewer } from "@/member/MemberContext";
 import { PersonDetail } from "@/screens/PersonDetail";
 import { saveContact } from "@/screens/saveContact";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -18,7 +18,7 @@ import { Text } from "@/ui/Text";
  */
 export default function PreviewEntry() {
   const viewer = useViewer();
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.ownDirectoryEntry(viewer), [viewer.userId], "/profile/preview");
+  const { state, reload, refresh, refreshing } = useKeptLoad("ownDirectoryEntry", () => backend.ownDirectoryEntry(viewer), [viewer.userId], "/profile/preview");
   const entry = state.status === "ready" ? state.data : null;
   return (
     <>

@@ -1,6 +1,5 @@
-import { useFocusEffect } from "expo-router";
 import { Icon } from "@/ui/Icon";
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { StyleSheet } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -8,7 +7,7 @@ import { useRefreshOnAnnouncementWrite } from "@/screens/announcements/announcem
 import { ChurchToDoRow } from "@/screens/churchAdmin/ChurchToDoRow";
 import { useRequestsWaiting } from "@/screens/churchAdmin/useRequestsWaiting";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
 import { Failed } from "@/ui/States";
@@ -23,7 +22,8 @@ import { TODO_ICONS, toDoTarget } from "./toDoRows";
  */
 export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onOpen: (target: HomeOpen) => void }) {
   const { viewer, group } = useGroup();
-  const { state, reload, refresh } = useLoad(
+  const { state, reload, reread } = useKeptLoad(
+    "groupToDo",
     () => backend.groupToDo(viewer, group),
     [group.groupId, group.isLeader],
     "/g/[groupId]",
@@ -32,18 +32,10 @@ export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onO
   const churchWaiting = useRequestsWaiting(viewer, refreshing);
   const church = churchWaiting ? <ChurchToDoRow waiting={churchWaiting} onOpen={onOpen} /> : null;
   useEffect(() => {
-    if (refreshing) refresh();
-  }, [refreshing, refresh]);
-  // A request approved or a date set elsewhere is gone by the time Home is back in front.
-  const shown = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current) refresh();
-      shown.current = true;
-    }, [refresh]),
-  );
+    if (refreshing) reread();
+  }, [refreshing, reread]);
   // A save can land once Home is already back in front.
-  useRefreshOnAnnouncementWrite(refresh);
+  useRefreshOnAnnouncementWrite(reread);
   if (state.status === "loading") return null;
   if (state.status === "failed") {
     return (

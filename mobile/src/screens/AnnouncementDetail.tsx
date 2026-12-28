@@ -4,7 +4,7 @@ import type { Announcement } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { announcementParagraphs } from "@/shared/announcementText";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { formatInZone } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -51,7 +51,8 @@ export function AnnouncementBody({
 /** Loads one announcement in the current group and shows it, or why it can't. `namesGroup` puts the group's name in the eyebrow. */
 export function AnnouncementDetail({ id, namesGroup = false }: { id: string; namesGroup?: boolean }) {
   const { viewer, group } = useGroup();
-  const { state, reload } = useLoad(
+  const { state, reload } = useKeptLoad(
+    "announcement",
     () => backend.announcement(viewer, group.groupId, id),
     [group.groupId, id],
     "/g/[groupId]/announcements/[id]",

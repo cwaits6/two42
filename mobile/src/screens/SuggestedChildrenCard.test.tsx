@@ -9,6 +9,7 @@ import { SuggestedChildrenCard } from "./SuggestedChildrenCard";
 const mockViewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" };
 const emma: SuggestedChild = { id: "s1", first_name: "Emma", last_name: "Mockingham", birth_month: 5, birth_day: 9, graduation_year: null };
 
+jest.mock("expo-router", () => ({ useFocusEffect: () => {} }));
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => mockViewer }));
 jest.mock("@/services", () => {
   // Its writes reach each other through `this`, as the demo backend's do.

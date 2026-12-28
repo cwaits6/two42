@@ -1,7 +1,7 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import type { SearchBarCommands } from "react-native-screens";
 
@@ -20,7 +20,7 @@ import {
   type RoleFilter,
   type StatusFilter,
 } from "@/shared/memberRows";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -116,7 +116,7 @@ function List() {
   const toolbarIcon = useToolbarIcon();
   const viewer = useViewer();
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.churchPeople(viewer), [viewer.userId], ROUTE);
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad("churchPeople", () => backend.churchPeople(viewer), [viewer.userId], ROUTE);
   const [query, setQuery] = useState("");
   // The native field keeps its text unless told; "Clear search" clears both.
   const searchBar = useRef<SearchBarCommands>(null);
@@ -133,11 +133,6 @@ function List() {
   const { exporting, run: exportMembers } = useExportMembers();
 
   // A role or profile changed on a member's own page shows here once the list is back in front.
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
-  const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
       // A deletion begun from Groups lands on a fresh list, so its result is taken on the first focus too.
@@ -146,8 +141,6 @@ function List() {
         setNotice(left);
         selection.clear();
       }
-      if (shown.current) again.current();
-      shown.current = true;
       // selection.clear keeps one identity.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
@@ -191,7 +184,7 @@ function List() {
                   (result) => {
                     setNotice(result.ok ? { ok: true, message: "Role changed." } : { ok: false, message: result.message });
                     if (result.ok || result.changed) {
-                      refresh();
+                      reread();
                       setPulls((n) => n + 1);
                     }
                   },
@@ -334,7 +327,7 @@ function List() {
             detail={
               selection.selected ? (
                 <DetailPane>
-                  <MemberDetail key={selection.selected} memberId={selection.selected} onChanged={refresh} reread={pulls} />
+                  <MemberDetail key={selection.selected} memberId={selection.selected} onChanged={reread} pulls={pulls} />
                 </DetailPane>
               ) : null
             }

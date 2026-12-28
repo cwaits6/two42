@@ -1,7 +1,7 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { GroupLabelCount } from "@/data/peopleBackend";
@@ -9,7 +9,7 @@ import { managesMembers } from "@/data/peopleBackend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { memberCountText } from "@/shared/labelsCopy";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -29,18 +29,15 @@ export function LabelsList() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesMembers(group);
-  const { state, reload, refresh, refreshing, updateData } = useLoad(() => backend.groupLabels(viewer, group.groupId), [group.groupId], ROUTE);
+  const { state, reload, refresh, refreshing, updateData, reread } = useKeptLoad("groupLabels", () => backend.groupLabels(viewer, group.groupId), [group.groupId], ROUTE);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
-  const seen = useRef(false);
   useFocusEffect(
     useCallback(() => {
       const saved = labelSaved.take();
       if (saved) setNotice({ ok: true, message: saved });
-      if (seen.current) refresh();
-      seen.current = true;
-    }, [refresh]),
+    }, []),
   );
 
   const base = `/g/${group.groupId}/group/settings/label`;
@@ -63,7 +60,7 @@ export function LabelsList() {
           setNotice(result.ok ? { ok: true, message: "Label deleted." } : { ok: false, message: result.message });
           if (result.ok) {
             updateData((held) => held.filter((l) => l.id !== label.id));
-            refresh();
+            reread();
           }
         },
       },

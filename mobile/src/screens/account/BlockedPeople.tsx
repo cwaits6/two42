@@ -3,7 +3,7 @@ import { StyleSheet } from "react-native";
 import type { Viewer } from "@/data/types";
 import { BLOCK_EXCEPTIONS, readBlockedPeople, setBlocked, useBlockedIds } from "@/screens/messages/blocks";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -14,7 +14,8 @@ import { Text } from "@/ui/Text";
 
 /** The people the member blocked, each with Unblock. */
 export function BlockedPeople({ viewer }: { viewer: Viewer }) {
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing } = useKeptLoad(
+    "blockedNames",
     async () => backend.blockedNames(viewer, await readBlockedPeople(viewer)),
     [viewer.userId],
     "/profile/blocked-people",

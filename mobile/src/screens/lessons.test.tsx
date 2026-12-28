@@ -30,6 +30,7 @@ jest.mock("expo-router", () => {
   Toolbar.Menu = ({ children }: { children: React.ReactNode }) => children;
   Toolbar.MenuAction = Item;
   return {
+    useFocusEffect: () => {},
     Stack: { Screen: () => null, Toolbar },
     useRouter: () => ({ push: mockPush }),
     useIsFocused: () => true,

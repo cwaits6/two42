@@ -6,7 +6,8 @@ import { useGroupAreas } from "@/screens/groupAreas";
 import { useBlockChanges } from "@/screens/messages/blocks";
 import { TabHeader } from "@/screens/TabHeader";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { keepWhenUnread } from "@/shared/keepUnread";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 
@@ -31,14 +32,18 @@ export default function Group() {
   const router = useRouter();
   const base = `/g/${group.groupId}`;
   // The count is a hint beside one row, so the page never waits on it or fails with it.
-  const { state, refresh, refreshing } = useLoad(
+  const { state, refresh, refreshing } = useKeptLoad(
+    "waitingJoinRequests",
     () => (settings ? backend.waitingJoinRequests(viewer, group.groupId) : Promise.resolve(null)),
     [group.groupId, settings],
     "/g/[groupId]/group",
+    { merge: keepWhenUnread },
   );
   const waiting = state.status === "ready" ? state.data : null;
   // A hint too: the row is there before the count, and without it when the count fails.
-  const prayer = useLoad(() => backend.newPrayerCount(viewer, group.groupId), [group.groupId], "/g/[groupId]/group");
+  const prayer = useKeptLoad("newPrayerCount", () => backend.newPrayerCount(viewer, group.groupId), [group.groupId], "/g/[groupId]/group", {
+    merge: keepWhenUnread,
+  });
   const newPrayers = prayer.state.status === "ready" ? prayer.state.data : null;
   // Read afresh, so a failed read shows no count rather than one that still counts a blocked person's requests.
   useBlockChanges(prayer.reload);

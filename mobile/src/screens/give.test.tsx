@@ -22,7 +22,7 @@ jest.mock("expo-router", () => {
     </Pressable>
     );
   };
-  return { Stack: { Screen: () => null, Toolbar }, useRouter: () => ({ push: mockPush }) };
+  return { useFocusEffect: () => {}, Stack: { Screen: () => null, Toolbar }, useRouter: () => ({ push: mockPush }) };
 });
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/ui/Avatar", () => ({ Avatar: () => null }));

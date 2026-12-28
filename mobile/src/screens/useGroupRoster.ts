@@ -1,7 +1,7 @@
 import type { GroupRoster } from "@/data/directoryReads";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 
 /**
  * One group's teams and labels for the Members filter, or nothing for a scope
@@ -9,7 +9,8 @@ import { useLoad } from "@/shared/useLoad";
  */
 export function useGroupRoster(groupId: string | null) {
   const { viewer } = useGroup();
-  const { state, reload, refresh, refreshing } = useLoad<GroupRoster | null>(
+  const { state, reload, refresh, refreshing } = useKeptLoad<GroupRoster | null>(
+    "groupRoster",
     () => (groupId ? backend.groupRoster(viewer, groupId) : Promise.resolve(null)),
     [viewer.orgId, groupId],
     "/g/[groupId]/directory",

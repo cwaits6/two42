@@ -6,7 +6,7 @@ import { useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { DEFAULT_PERIOD, HIDDEN_COUNT, rankUsage, SMALLEST_SHOWN, USAGE_PERIODS, type RankedUsage, type UsagePeriod } from "@/shared/usage";
 import { USAGE_KINDS, type UsageKind } from "@/shared/usageKinds";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { RowGroup } from "@/ui/Row";
@@ -53,7 +53,7 @@ function RankedList({ title, rows, empty }: { title: string; rows: RankedUsage[]
 function Usage() {
   const viewer = useViewer();
   const [days, setDays] = useState<UsagePeriod>(DEFAULT_PERIOD);
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.churchUsage(viewer, days), [viewer.userId, days], ROUTE);
+  const { state, reload, refresh, refreshing } = useKeptLoad("churchUsage", () => backend.churchUsage(viewer, days), [viewer.userId, days], ROUTE);
   const ranked = state.status === "ready" ? rankUsage(state.data) : null;
 
   return (

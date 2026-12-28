@@ -1,5 +1,5 @@
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { Stack, useRouter, type Href } from "expo-router";
+import { useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -13,7 +13,8 @@ import { usePrayerActions } from "@/screens/usePrayerActions";
 import { usePrayerReports } from "@/screens/usePrayerReports";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { keepUnread } from "@/shared/keepUnread";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
@@ -43,10 +44,12 @@ export default function Prayer() {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const { state, refresh, refreshing, reload, updateData } = useLoad(
+  const { state, refresh, refreshing, reload, updateData, reread } = useKeptLoad(
+    "prayerBoard",
     () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/group/prayer",
+    { merge: keepUnread },
   );
   const rows = state.status === "ready" ? state.data.requests : [];
   const comments = state.status === "ready" ? state.data.comments : null;
@@ -54,17 +57,8 @@ export default function Prayer() {
   const addComment = commentPoster(viewer, group.groupId, updateData);
   const actions = usePrayerActions(group.groupId, updateData);
   const reports = usePrayerReports(group.name);
-  useBlockChanges(refresh);
+  useBlockChanges(reread);
   const selection = useSelection<string>((id) => `/g/${group.groupId}/group/prayer/${id}` as Href);
-
-  // Coming back from Add request or a request's page shows what changed there.
-  const seen = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (seen.current) refresh();
-      seen.current = true;
-    }, [refresh]),
-  );
 
   const shown = rows.filter(
     (row) =>

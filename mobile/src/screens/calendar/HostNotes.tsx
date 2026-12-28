@@ -4,7 +4,7 @@ import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
 import { hostNoteHeading } from "@/shared/hostNotes";
 import type { ReplyKey } from "@/shared/replies";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { space } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
 import { Failed } from "@/ui/States";
@@ -14,12 +14,13 @@ import { useEventChanges } from "./eventChanges";
 
 /** What hosts wrote to the member about this event, newest first; nothing while it loads or when there is none. */
 export function HostNotes({ viewer, of: { eventId, date }, isWhole }: { viewer: Viewer; of: Pick<ReplyKey, "eventId" | "date">; isWhole: boolean }) {
-  const { state, reload, refresh } = useLoad(
+  const { state, reload, reread } = useKeptLoad(
+    "hostNotes",
     () => backend.hostNotes(viewer, { eventId, date }, isWhole),
     [eventId, date, isWhole],
     "/g/[groupId]/calendar/[id]",
   );
-  useEventChanges(refresh);
+  useEventChanges(reread);
   if (state.status === "loading") return null;
   // Everyone who opens the page sees this, so it says nothing of whether there is a note.
   if (state.status === "failed") return <Failed what="notes from hosts" reference={state.reference} onRetry={reload} />;

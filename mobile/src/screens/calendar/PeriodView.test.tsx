@@ -10,7 +10,7 @@ import { PeriodView } from "./PeriodView";
 import { useDeviceWeekStart } from "./weekStart";
 
 jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: () => null, usePhotoLink: () => null }));
-jest.mock("expo-router", () => ({ useRouter: jest.fn(), useIsFocused: jest.fn(() => true) }));
+jest.mock("expo-router", () => ({ useFocusEffect: () => {}, useRouter: jest.fn(), useIsFocused: jest.fn(() => true) }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@/services", () => ({ backend: { eventsBetween: jest.fn() } }));
 jest.mock("./weekStart", () => ({ useDeviceWeekStart: jest.fn(() => 0) }));

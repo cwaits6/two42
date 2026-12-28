@@ -1,12 +1,12 @@
-import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useRouter, type Href } from "expo-router";
+import { useEffect } from "react";
 import { Icon } from "@/ui/Icon";
 import { StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import type { ServingCard } from "@/shared/servingCards";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -51,22 +51,15 @@ function Ask({ card, onOpen }: { card: ServingCard; onOpen: () => void }) {
 export function ServingCards({ refreshing = false }: { refreshing?: boolean }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh } = useLoad(
+  const { state, reload, reread } = useKeptLoad(
+    "servingHome",
     () => backend.servingHome(viewer, group),
     [group.groupId, group.isLeader],
     "/g/[groupId]",
   );
   useEffect(() => {
-    if (refreshing) refresh();
-  }, [refreshing, refresh]);
-  // A date taken on the team's page changes the card by the time Home is back in front.
-  const shown = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current) refresh();
-      shown.current = true;
-    }, [refresh]),
-  );
+    if (refreshing) reread();
+  }, [refreshing, reread]);
   if (state.status === "failed") return <Failed what="serving dates" reference={state.reference} onRetry={reload} />;
   if (state.status !== "ready" || state.data.length === 0) return null;
   return (

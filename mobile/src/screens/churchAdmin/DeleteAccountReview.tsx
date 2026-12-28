@@ -2,10 +2,11 @@ import { Stack, useRouter, type Href } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
+import { ReadError } from "@/data/backend";
 import type { MemberDeleted } from "@/data/churchAdminDeletion";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -44,7 +45,25 @@ function CopyList({ heading, items }: { heading: string; items: string[] }) {
 
 function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean }) {
   const router = useRouter();
-  const { state, reload } = useLoad(() => backend.memberDeletionReview(memberId), [memberId], ROUTE);
+  // What the server said instead of a review, in place of the page's own words.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const { state, reload, readNow, confirmed, stale } = useKeptLoad(
+    "memberDeletionReview",
+    async () => {
+      setRefusal(null);
+      const next = await backend.memberDeletionReview(memberId);
+      // Thrown, so the lists already on the page stay, and this answer is never kept as the review.
+      if (next.kind === "failed") {
+        setRefusal(next.message);
+        throw new ReadError("");
+      }
+      return next;
+    },
+    [memberId],
+    ROUTE,
+  );
+  const failedAs = state.status === "failed" ? state.reference : stale;
+  const again = () => (state.status === "failed" ? reload() : void readNow());
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   // One request at a time. A retry is only ever a fresh tap and alert: if the failed one landed after
@@ -94,16 +113,16 @@ function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean 
       <Stack.Screen options={{ title, gestureEnabled: !busy, headerBackVisible: !busy }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading what deleting this account removes" /> : null}
-        {state.status === "failed" ? (
-          <Failed what="what deleting this account removes" reference={state.reference} onRetry={reload} />
-        ) : null}
-        {review?.kind === "failed" ? (
+        {failedAs !== null && refusal ? (
           <Card style={styles.center}>
             <Text variant="bodyStrong" color={colors.danger} accessibilityRole="alert" style={styles.centerText}>
-              {review.message}
+              {refusal}
             </Text>
-            <Button kind="secondary" label="Try again" onPress={reload} />
+            <Button kind="secondary" label="Try again" onPress={again} />
           </Card>
+        ) : null}
+        {failedAs !== null && !refusal ? (
+          <Failed what="what deleting this account removes" reference={failedAs} onRetry={again} />
         ) : null}
         {review?.kind === "gone" ? (
           <Card>
@@ -141,6 +160,8 @@ function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean 
               kind="danger"
               label={busy ? review.copy.pendingLabel : noAccount ? "Delete member" : review.copy.confirmLabel}
               busy={busy}
+              // Agreed to only over the lists as they are now.
+              disabled={!confirmed}
               testID="delete-member-confirm"
               onPress={() =>
                 confirm(review.copy.title, review.copy.description, noAccount ? "Delete member" : review.copy.confirmLabel)

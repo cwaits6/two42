@@ -22,7 +22,7 @@ import { account, backend, session } from "@/services";
 import { DOWNLOAD_COVERS, DOWNLOAD_LEAVES_OUT } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { useStore } from "@/shared/store";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { APPEARANCES } from "@/theme/appearance";
 import { appearance } from "@/theme/appearanceChoice";
 import { colors, space } from "@/theme/tokens";
@@ -41,7 +41,7 @@ type Panel = "none" | "password" | "email";
 const FIELD_ORDER: PasswordField[] = ["current", "next", "confirm"];
 
 export default function Settings() {
-  const { state, reload, refresh, refreshing } = useLoad(() => account.signInEmail(), [], "/settings");
+  const { state, reload, refresh, refreshing } = useKeptLoad("signInEmail", () => account.signInEmail(), [], "/settings");
   // `opened` counts openings, so a save from a form that was cancelled and reopened cannot close the new one.
   const [{ panel, opened }, setOpen] = useState<{ panel: Panel; opened: number }>({ panel: "none", opened: 0 });
   const [done, setDone] = useState<string | null>(null);

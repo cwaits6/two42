@@ -1,10 +1,10 @@
-import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef } from "react";
+import { Redirect, Stack, useRouter, type Href } from "expo-router";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { keepWhenUnread } from "@/shared/keepUnread";
 import { openWeb } from "@/shared/openWeb";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 
@@ -20,23 +20,16 @@ export function GroupSettings() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const sections = settingsSections(group);
-  const counts = sections.some((s) => s.app === "requests");
+  const settings = sections.some((s) => s.app === "requests");
   // The count is a hint beside one row, so the page never waits on it or fails with it.
-  const { state, refresh, refreshing } = useLoad(
-    () => (counts ? backend.waitingJoinRequests(viewer, group.groupId) : Promise.resolve(null)),
-    [group.groupId, counts],
+  const { state, refresh, refreshing } = useKeptLoad(
+    "waitingJoinRequests",
+    () => (settings ? backend.waitingJoinRequests(viewer, group.groupId) : Promise.resolve(null)),
+    [group.groupId, settings],
     "/g/[groupId]/settings",
+    { merge: keepWhenUnread },
   );
   const waiting = state.status === "ready" ? state.data : null;
-
-  // Back from Requests, the count reads again.
-  const seen = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (seen.current) refresh();
-      seen.current = true;
-    }, [refresh]),
-  );
 
   if (sections.length === 0) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
   const base = `/g/${group.groupId}`;

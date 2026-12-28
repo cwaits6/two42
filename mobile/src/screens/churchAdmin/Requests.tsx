@@ -10,7 +10,8 @@ import { backend } from "@/services";
 import { NETWORK_ERROR } from "@/shared/errorCopy";
 import { displayName } from "@/shared/names";
 import { requestsWaiting, totalWaiting } from "@/shared/requestsWaiting";
-import { useLoad } from "@/shared/useLoad";
+import { keepUnread } from "@/shared/keepUnread";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { formatInZone } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
@@ -103,9 +104,18 @@ function confirmDecline(title: string, message: string, decline: () => void) {
   ]);
 }
 
+/** A kind that couldn't be read again stays as it was, with no failure to show for it. */
+function keepRequests(shown: ChurchRequests, next: ChurchRequests): ChurchRequests {
+  const merged = keepUnread(shown, next);
+  const kinds = Object.keys(next.failed) as (keyof ChurchRequests["failed"])[];
+  return { ...merged, failed: Object.fromEntries(kinds.filter((kind) => merged[kind] === null).map((kind) => [kind, next.failed[kind]])) };
+}
+
 function Board() {
   const viewer = useViewer();
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.churchRequests(viewer), [viewer.userId], ROUTE);
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad("churchRequests", () => backend.churchRequests(viewer), [viewer.userId], ROUTE, {
+    merge: keepRequests,
+  });
   // What was decided here since the read; kept apart from it so a pull still shows anything new.
   const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -126,9 +136,9 @@ function Board() {
     if (result.ok || result.gone) {
       setDecided((ids) => new Set(ids).add(id));
       // Reads the count again, which the menu and To do show too.
-      refresh();
+      reread();
     } else if (result.changed) {
-      refresh();
+      reread();
     }
     setNotice(result.ok ? { ok: true, message: success } : { ok: false, message: result.message });
   }

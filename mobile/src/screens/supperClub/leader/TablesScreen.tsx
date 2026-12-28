@@ -1,6 +1,6 @@
 import { getRandomValues } from "expo-crypto";
 import { Stack, useRouter, type Href } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import { managesSupperClub } from "@/data/supperReads";
@@ -28,7 +28,8 @@ import {
   type DraftTable,
 } from "@/shared/supperShuffle";
 import { hostPicks } from "@/shared/tablesEditor";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -64,18 +65,14 @@ export function TablesScreen({ rotationId }: { rotationId: string }) {
   const manages = managesSupperClub(group);
   // The whole roster is the screen's content, so a wide window gives the tables its full width.
   const wide = useWide();
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing, reread, readNow, confirmed, stale } = useKeptLoad(
+    "supperTables",
     () => backend.supperTables(viewer, group, rotationId),
     [group.groupId, rotationId],
     ROUTE,
   );
   const session = useStore(supperSession);
-  const seen = useRef(session.writes);
-  useEffect(() => {
-    if (seen.current === session.writes) return;
-    seen.current = session.writes;
-    refresh();
-  }, [session.writes, refresh]);
+  useWhenChanged(session.writes, reread);
 
   const read = state.status === "ready" ? state.data : null;
   const setup =
@@ -111,7 +108,10 @@ export function TablesScreen({ rotationId }: { rotationId: string }) {
               {`${setup.rotation.title} · ${FORMAT_LABELS[setup.format]}`}
             </Text>
             <Notice notice={session.notice} />
-            {setup.rotation.status !== "ended" ? <TablesEditor key={setup.key} setup={setup} onConflict={reload} /> : null}
+            {!confirmed && stale !== null ? <Failed what="the tables" reference={stale} onRetry={() => void readNow()} /> : null}
+            {setup.rotation.status !== "ended" ? (
+              <TablesEditor key={setup.key} setup={setup} ready={confirmed} onConflict={reload} />
+            ) : null}
             {setup.published ? (
               <View style={styles.section}>
                 <Text variant="heading">Published suppers</Text>
@@ -146,7 +146,16 @@ function confirm(title: string, description: string, action: string, run: () => 
   ]);
 }
 
-function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: () => void }) {
+function TablesEditor({
+  setup,
+  ready,
+  onConflict,
+}: {
+  setup: TablesSetup;
+  /** Every change stores all the tables, so none is made from a copy an earlier opening left. */
+  ready: boolean;
+  onConflict: () => void;
+}) {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const wide = useWide();
@@ -165,7 +174,7 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
   const blocked = warnings ? blocksPublish(warnings) : false;
   const notSeated = unseated(draft, parties);
   const waiting = waitingList(draft, published, format, dateIds, future, parties);
-  const busy = saving || publishing;
+  const busy = !ready || saving || publishing;
   const copy = publishCopy(published);
   const say = (kind: "success" | "error", text: string) => supperSession.say({ kind, text });
 
@@ -237,7 +246,7 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
             kind={published ? "secondary" : "primary"}
             label={copy.label}
             busy={publishing}
-            disabled={saving || blocked}
+            disabled={!ready || saving || blocked}
             onPress={() => confirm(copy.title, copy.description, copy.label, () => void publish())}
             testID="tables-publish"
           />

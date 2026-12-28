@@ -14,7 +14,8 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockReloadMemberships = jest.fn();
 let mockViewer: Viewer;
-let mockFocus: (() => void) | null = null;
+const mockFocusEffects = new Set<() => void>();
+const focus = () => act(async () => [...mockFocusEffects].forEach((effect) => effect()));
 
 jest.mock("expo-router", () => {
   const Toolbar = Object.assign(({ children }: { children: unknown }) => children, {
@@ -32,7 +33,11 @@ jest.mock("expo-router", () => {
     Stack: { Screen: () => null, Toolbar },
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useFocusEffect: (effect: () => void) => {
-      mockFocus ??= effect;
+      const { useEffect } = jest.requireActual("react");
+      useEffect(() => {
+        mockFocusEffects.add(effect);
+        return () => void mockFocusEffects.delete(effect);
+      }, [effect]);
     },
   };
 });
@@ -93,7 +98,7 @@ const show = () => render(<FindAGroup addHref={addHref as never} />);
 beforeEach(() => {
   jest.clearAllMocks();
   groupNotice.take();
-  mockFocus = null;
+  mockFocusEffects.clear();
   mockViewer = viewer();
   find.mockResolvedValue(finding());
 });
@@ -192,10 +197,10 @@ describe("Find a group", () => {
     await show();
     await screen.findByText("You are a member");
     // The first focus is the screen opening.
-    await act(async () => mockFocus?.());
+    await focus();
     expect(find).toHaveBeenCalledTimes(1);
     groupNotice.leave("Request sent. A church admin will review it.");
-    await act(async () => mockFocus?.());
+    await focus();
     expect(await screen.findByText("Request sent. A church admin will review it.")).toBeTruthy();
     await waitFor(() => expect(find).toHaveBeenCalledTimes(2));
   });
@@ -205,12 +210,10 @@ describe("Find a group", () => {
     await show();
     await fireEvent.press(await screen.findByLabelText("Join, Group D"));
     await waitFor(() => expect(find).toHaveBeenCalledTimes(2));
-    // The screen keeps the callback of its first render, as a focus effect with no dependencies does.
-    const firstFocus = mockFocus!;
-    await act(async () => firstFocus());
-    await act(async () => firstFocus());
+    await focus();
+    await focus();
     await waitFor(() => expect(find).toHaveBeenCalledTimes(3));
-    await act(async () => firstFocus());
+    await focus();
     await waitFor(() => expect(find).toHaveBeenCalledTimes(4));
   });
 });

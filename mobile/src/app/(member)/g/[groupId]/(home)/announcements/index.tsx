@@ -9,7 +9,7 @@ import { announcementSession, noticeFor, useRefreshOnAnnouncementWrite } from "@
 import { managesAnnouncements } from "@/screens/announcements/managesAnnouncements";
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -29,13 +29,15 @@ export default function Announcements() {
   const router = useRouter();
   const manages = managesAnnouncements(group);
   const base = `/g/${group.groupId}/announcements`;
-  const { state, refresh, refreshing, reload } = useLoad(
+  const { state, refresh, refreshing, reload, reread } = useKeptLoad(
+    "announcements",
     () => backend.announcements(viewer, group.groupId),
     [group.groupId],
     ROUTE,
   );
   // A member's read never asks for drafts: the web reads them only for whoever manages announcements.
-  const unpublished = useLoad(
+  const unpublished = useKeptLoad(
+    "unpublishedAnnouncements",
     () => (manages ? backend.unpublishedAnnouncements(viewer, group.groupId) : Promise.resolve([])),
     [group.groupId, manages],
     ROUTE,
@@ -44,7 +46,10 @@ export default function Announcements() {
     refresh();
     unpublished.refresh();
   };
-  const session = useRefreshOnAnnouncementWrite(refreshAll);
+  const session = useRefreshOnAnnouncementWrite(() => {
+    reread();
+    unpublished.reread();
+  });
   // A line from an earlier visit says nothing about this one.
   useEffect(() => () => announcementSession.say(null), []);
 

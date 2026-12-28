@@ -1,9 +1,9 @@
-import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { keepWhenUnread } from "@/shared/keepUnread";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 
 /**
  * How many requests wait on a church admin, read again each time the screen comes back to the
@@ -11,24 +11,15 @@ import { useLoad } from "@/shared/useLoad";
  */
 export function useRequestsWaiting(viewer: Viewer, refreshing = false): number | null {
   const admin = viewer.role === "admin";
-  const { state, refresh } = useLoad(
+  const { state, reread } = useKeptLoad(
+    "churchRequestsWaiting",
     () => (admin ? backend.churchRequestsWaiting(viewer) : Promise.resolve(null)),
     [viewer.userId, admin],
     "/profile/admin",
+    { merge: keepWhenUnread },
   );
-  const again = useRef(refresh);
   useEffect(() => {
-    again.current = refresh;
-  });
-  useEffect(() => {
-    if (refreshing && admin) again.current();
-  }, [refreshing, admin]);
-  const shown = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current && admin) again.current();
-      shown.current = true;
-    }, [admin]),
-  );
+    if (refreshing && admin) reread();
+  }, [refreshing, admin, reread]);
   return admin && state.status === "ready" ? state.data : null;
 }

@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { ListedPerson } from "@/data/churchHouseholdsBackend";
@@ -11,7 +11,8 @@ import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { displayName } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -68,36 +69,30 @@ function ListedLine({ person, onOpen, onMenu }: { person: ListedPerson; onOpen: 
  */
 export function HouseholdDetail({
   householdId,
-  reread = 0,
+  pulls = 0,
   onChanged,
   onNotice,
 }: {
   householdId: string;
-  reread?: number;
+  pulls?: number;
   onChanged?: () => void;
   onNotice?: (notice: NoticeMessage) => void;
 }) {
   const viewer = useViewer();
   const router = useRouter();
-  const { state, reload, refresh } = useLoad(() => backend.adminHousehold(viewer, householdId), [householdId, reread], ROUTE);
+  const { state, reload, reread } = useKeptLoad("adminHousehold", () => backend.adminHousehold(viewer, householdId), [householdId], ROUTE);
   const [own, setOwn] = useState<NoticeMessage | null>(null);
   const [busy, setBusy] = useState(false);
   const tell = onNotice ?? setOwn;
 
+  useWhenChanged(pulls, reread);
   // The forms save on their own screens, above this one; on its own screen this page shows what they said.
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
   const standalone = !onNotice;
-  const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
       if (!standalone) return;
       const left = householdNotice.take();
       if (left) setOwn(left);
-      if (shown.current) again.current();
-      shown.current = true;
     }, [standalone]),
   );
 
@@ -134,7 +129,7 @@ export function HouseholdDetail({
               setBusy(false);
               tell(result.ok ? { ok: true, message: `Removed ${person.first_name} from the household.` } : { ok: false, message: result.message });
               if (result.ok || result.changed) {
-                refresh();
+                reread();
                 onChanged?.();
               }
             });

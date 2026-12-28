@@ -9,7 +9,8 @@ import { usePrayerActions } from "@/screens/usePrayerActions";
 import { usePrayerReports } from "@/screens/usePrayerReports";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { keepUnread } from "@/shared/keepUnread";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
@@ -18,10 +19,12 @@ export default function PrayerRequest() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const navigation = useNavigation();
-  const { state, reload, refresh, updateData } = useLoad(
+  const { state, reload, updateData, reread } = useKeptLoad(
+    "prayerBoard",
     () => backend.prayerBoard(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/group/prayer/[id]",
+    { merge: keepUnread },
   );
   const rows = state.status === "ready" ? state.data.requests : [];
   const comments = state.status === "ready" ? state.data.comments : null;
@@ -29,7 +32,7 @@ export default function PrayerRequest() {
   const addComment = commentPoster(viewer, group.groupId, updateData);
   const actions = usePrayerActions(group.groupId, updateData);
   const reports = usePrayerReports(group.name);
-  useBlockChanges(refresh);
+  useBlockChanges(reread);
   const request = rows.find((row) => row.id === requestId);
 
   return (

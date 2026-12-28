@@ -5,6 +5,7 @@ import type { ChurchGroup, ChurchGroupRow } from "@/data/churchAdminGroups";
 import type { Viewer } from "@/data/types";
 import { groupSwitch } from "@/member/groupSwitch";
 import { activeGroup, backend } from "@/services";
+import { pageMemory } from "@/shared/pageMemory";
 import { deletionCopy } from "@/shared/deletionCopy";
 import type { LeaderRoster } from "@/shared/groupLeaders";
 
@@ -167,6 +168,7 @@ describe("Groups", () => {
     const empty = await render(<Groups />);
     expect(await screen.findByText("No groups yet.")).toBeTruthy();
     await empty.unmount();
+    pageMemory.clear();
     b.churchGroups.mockRejectedValue(new Error("boom"));
     await render(<Groups />);
     expect(await screen.findByText(/Couldn.t load the groups/)).toBeTruthy();

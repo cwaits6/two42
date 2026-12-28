@@ -18,7 +18,7 @@ export default function ServingTeam() {
       <Screen onRefresh={() => setPulls((n) => n + 1)} refreshing={refreshing}>
         <TeamSchedule
           teamId={teamId}
-          reread={pulls}
+          pulls={pulls}
           onRefreshing={setRefreshing}
           closes={fallback === "serving"}
           onClosed={(notice) => {

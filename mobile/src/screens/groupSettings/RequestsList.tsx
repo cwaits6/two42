@@ -9,7 +9,7 @@ import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { FROM_INVITE_LINK, NEW_PERSON_APPROVAL_NOTE, NEW_TO_TWO42_TAG } from "@/shared/invites";
 import { displayName } from "@/shared/names";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { formatInZone } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
@@ -37,7 +37,8 @@ type Waiting = { kind: "member"; request: JoinRequest } | { kind: "new"; request
 export function RequestsList() {
   const { viewer, group } = useGroup();
   const allowed = managesMembers(group);
-  const { state, reload, refresh, refreshing, updateData } = useLoad(
+  const { state, reload, refresh, refreshing, updateData } = useKeptLoad(
+    "joinRequests",
     () => backend.joinRequests(viewer, group.groupId),
     [group.groupId],
     ROUTE,

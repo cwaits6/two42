@@ -12,7 +12,7 @@ import { Notice } from "@/screens/supperClub/Notice";
 import { LessonPoster } from "@/screens/LessonPoster";
 import { LessonRows } from "@/screens/LessonRow";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -99,7 +99,8 @@ export default function Lessons() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const base = useLessonsBase();
-  const { state, refresh, refreshing, reload } = useLoad(
+  const { state, refresh, refreshing, reload } = useKeptLoad(
+    "lessons",
     () => backend.lessons(viewer, group.groupId),
     [group.groupId],
     "/g/[groupId]/lessons",

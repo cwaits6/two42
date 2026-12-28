@@ -1,11 +1,11 @@
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { Stack, useRouter, type Href } from "expo-router";
+import { useState } from "react";
 import { Alert, StyleSheet } from "react-native";
 
 import type { HouseholdPerson } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
 import { SuggestedChildrenCard } from "@/screens/SuggestedChildrenCard";
-import { useOwnProfile } from "@/screens/useOwnProfile";
+import { useOwnProfilePage } from "@/screens/useOwnProfile";
 import { backend } from "@/services";
 import { formatAnniversary, relLabel } from "@/shared/directoryDates";
 import { addressLines, monthDay } from "@/shared/format";
@@ -26,17 +26,9 @@ const relationshipOf = (p: HouseholdPerson) => (p.relationship ? relLabel(p.rela
 export default function Household() {
   const viewer = useViewer();
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useOwnProfile("/household");
+  const { state, reload, refresh, refreshing, reread } = useOwnProfilePage("/household");
   const [removing, setRemoving] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-
-  const seen = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (seen.current) refresh();
-      seen.current = true;
-    }, [refresh]),
-  );
 
   const data = state.status === "ready" ? state.data : null;
   const household = data?.household ?? null;
@@ -63,7 +55,7 @@ export default function Household() {
           setFailure(null);
           const result = await backend.removeHouseholdPerson(viewer, household.id, person.id, name);
           setRemoving(null);
-          if (result.ok) refresh();
+          if (result.ok) reread();
           else setFailure(result.message);
         },
       },
@@ -98,7 +90,7 @@ export default function Household() {
               <Row label={address || "None"} detail="address" />
               <Row label={anniversary || "None"} detail="anniversary" />
             </RowGroup>
-            {household.canEdit ? <SuggestedChildrenCard householdId={household.id} onAdded={refresh} /> : null}
+            {household.canEdit ? <SuggestedChildrenCard householdId={household.id} onAdded={reread} /> : null}
             <RowGroup title="Members with an account">
               <Row
                 label={displayName(data.profile)}

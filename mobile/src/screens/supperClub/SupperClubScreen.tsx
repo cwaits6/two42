@@ -1,12 +1,13 @@
 import { useRouter, type Href } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useStore } from "@/shared/store";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -53,14 +54,12 @@ function confirm(copy: WithdrawCopy, write: () => Promise<WriteResult>) {
 export function SupperClubScreen() {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.supperClub(viewer, group), [group.groupId], ROUTE);
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad("supperClub", () => backend.supperClub(viewer, group), [group.groupId], ROUTE, {
+    // A supper's replies saved here show until the next read lands, whatever it brings.
+    eachRead: true,
+  });
   const session = useStore(supperSession);
-  const seen = useRef(session.writes);
-  useEffect(() => {
-    if (seen.current === session.writes) return;
-    seen.current = session.writes;
-    refresh();
-  }, [session.writes, refresh]);
+  useWhenChanged(session.writes, reread);
   // A line from an earlier visit says nothing about this one.
   useEffect(() => () => supperSession.say(null), []);
 

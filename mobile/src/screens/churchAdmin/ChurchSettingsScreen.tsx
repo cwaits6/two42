@@ -1,5 +1,5 @@
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Stack, useRouter, type Href } from "expo-router";
+import { useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { ChurchSettings } from "@/data/churchSettingsBackend";
@@ -21,7 +21,7 @@ import {
   type PrayerRetention,
 } from "@/shared/prayerRetention";
 import { timeZoneLabel } from "@/shared/timeZones";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -31,7 +31,7 @@ import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
-import { useSettingSave, type ReadOrder } from "./useSettingSave";
+import { readOrder, useSettingSave, type ReadOrder } from "./useSettingSave";
 
 const ROUTE = "/profile/admin/settings";
 
@@ -303,33 +303,31 @@ function Settings({
   );
 }
 
+type NumberedSettings = { seq: number; settings: ChurchSettings };
+
+/**
+ * A setting that couldn't be read again leaves them all as they are, with the number of the read they
+ * came from: a control must not take up a value from before its own write as if it were new.
+ */
+function keepWhenPartFailed(shown: NumberedSettings, next: NumberedSettings): NumberedSettings {
+  const lost = (Object.keys(next.settings.failed) as (keyof ChurchSettings["failed"])[]).some((part) => !shown.settings.failed[part]);
+  return lost ? shown : next;
+}
+
 function Page() {
   const viewer = useViewer();
-  // Numbered as each read starts, so a control can tell a read from before its write, however late it lands.
-  const readsStarted = useRef(0);
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad(
+    "churchSettings",
     async () => {
-      const seq = (readsStarted.current += 1);
+      const seq = readOrder.next();
       return { seq, settings: await backend.churchSettings(viewer) };
     },
     [viewer.userId],
     ROUTE,
+    { merge: keepWhenPartFailed },
   );
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const loaded = state.status === "ready" ? state.data : null;
-  const started = useCallback(() => readsStarted.current, []);
-
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
-  const shown = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current) again.current();
-      shown.current = true;
-    }, []),
-  );
 
   return (
     <>
@@ -339,7 +337,7 @@ function Page() {
         {state.status === "loading" ? <Loading label="Loading church settings" /> : null}
         {state.status === "failed" ? <Failed what="church settings" reference={state.reference} onRetry={reload} /> : null}
         {loaded ? (
-          <Settings data={loaded.settings} onNotice={setNotice} onRetry={reload} reads={{ seq: loaded.seq, started, again: refresh }} />
+          <Settings data={loaded.settings} onNotice={setNotice} onRetry={reload} reads={{ seq: loaded.seq, started: readOrder.started, again: reread }} />
         ) : null}
       </Screen>
     </>

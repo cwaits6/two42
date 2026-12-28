@@ -15,7 +15,7 @@ jest.mock("@/services", () => ({ backend: { removeHouseholdPerson: jest.fn() }, 
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => ({ userId: "me", role: "member" }) }));
 jest.mock("@/screens/SuggestedChildrenCard", () => ({ SuggestedChildrenCard: () => null }));
 jest.mock("@/screens/useOwnProfile", () => ({
-  useOwnProfile: () => ({
+  useOwnProfilePage: () => ({
     state: { status: "ready", data: { profile: { id: "me", first_name: "Ann", last_name: "Lee" }, household: mockHousehold } },
     reload: jest.fn(),
     refresh: jest.fn(),
