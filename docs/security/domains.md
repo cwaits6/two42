@@ -109,6 +109,15 @@ web. The phone app's `associatedDomains` names the host of its
 `EXPO_PUBLIC_API_URL`, which must be the canonical origin; the file answers
 404 until `APPLE_TEAM_ID` is set.
 
+On Android the file is `/.well-known/assetlinks.json`, under the same rule:
+served on the canonical host only, since Google refuses one behind a
+redirect, and the app's link filter names the host of its
+`EXPO_PUBLIC_API_URL`. It answers 404 until `ANDROID_CERT_FINGERPRINTS` is
+set, and when any fingerprint in it is malformed. It lists the store build
+only. The development build is signed with Android's public debug key, so
+listing that key would let anyone build an app that takes these links, with
+the invite and setup tokens in them.
+
 ## What was removed
 
 - The `org_domains` registry, its `org_domain_status` enum and the

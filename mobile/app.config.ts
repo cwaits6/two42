@@ -44,6 +44,16 @@ function assertToolbarDrawAllowed(env: Record<string, string | undefined>): void
 const IS_DEV_VARIANT = process.env.EXPO_PUBLIC_APP_VARIANT === "development";
 const BUNDLE_ID = IS_DEV_VARIANT ? "app.two42.mobile.dev" : "app.two42.mobile";
 
+/** The host of an https EXPO_PUBLIC_API_URL; undefined for any other value. */
+function httpsHost(env: Record<string, string | undefined>): string | undefined {
+  try {
+    const url = new URL(env.EXPO_PUBLIC_API_URL ?? "");
+    return url.protocol === "https:" && url.hostname ? url.hostname : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The universal link domain: the host of the web app the build talks to, which
  * must be its one canonical host, never a church's own. Only an https origin
@@ -51,13 +61,41 @@ const BUNDLE_ID = IS_DEV_VARIANT ? "app.two42.mobile.dev" : "app.two42.mobile";
  */
 export function associatedDomains(env: Record<string, string | undefined>): string[] | undefined {
   if (env[DEMO_MODE_VAR]) return undefined;
-  try {
-    const url = new URL(env.EXPO_PUBLIC_API_URL ?? "");
-    // webcredentials: lets the app save the Messages key to the password app, and AutoFill fill it back, for this host.
-    return url.protocol === "https:" && url.hostname ? [`applinks:${url.hostname}`, `webcredentials:${url.hostname}`] : undefined;
-  } catch {
-    return undefined;
-  }
+  const host = httpsHost(env);
+  // webcredentials: lets the app save the Messages key to the password app, and AutoFill fill it back, for this host.
+  return host ? [`applinks:${host}`, `webcredentials:${host}`] : undefined;
+}
+
+/** An id's shape: in a pathPattern "." is any one character. */
+const ID = "........-....-....-....-............";
+
+/**
+ * The links the Android app opens, on the same host as associatedDomains. The
+ * paths match the web app's apple-app-site-association route and
+ * src/shared/links.ts. Android filters have no exclusions before Android 15,
+ * so the ids are spelled out: ".*" would also take /calendar/new and
+ * /calendar/<id>/edit, which stay on the web. The fixture build has the filter
+ * too, for the emulator check.
+ */
+export function androidLinkFilters(env: Record<string, string | undefined>) {
+  const host = httpsHost(env);
+  if (!host) return undefined;
+  const paths = [
+    { pathPrefix: "/join/" },
+    { path: "/setup-account" },
+    { pathPattern: `/g/${ID}/calendar/${ID}` },
+    { pathPattern: `/g/${ID}/announcements` },
+    { pathPattern: `/g/${ID}/serving/${ID}` },
+    { path: "/serving/go" },
+  ];
+  return [
+    {
+      action: "VIEW",
+      autoVerify: true,
+      category: ["BROWSABLE", "DEFAULT"],
+      data: paths.map((path) => ({ scheme: "https", host, ...path })),
+    },
+  ];
 }
 
 /**
@@ -140,6 +178,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: BUNDLE_ID,
+    intentFilters: androidLinkFilters(process.env),
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
       monochromeImage: "./assets/adaptive-icon.png",

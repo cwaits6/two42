@@ -1,4 +1,4 @@
-const BUILD_VARS = ["EXPO_PUBLIC_DEMO_MODE", "EXPO_PUBLIC_NO_TOOLBAR_DRAW", "EAS_BUILD", "EAS_BUILD_PROFILE", "EXPO_PUBLIC_APP_VARIANT"] as const;
+const BUILD_VARS = ["EXPO_PUBLIC_DEMO_MODE", "EXPO_PUBLIC_NO_TOOLBAR_DRAW", "EAS_BUILD", "EAS_BUILD_PROFILE", "EXPO_PUBLIC_APP_VARIANT", "EXPO_PUBLIC_API_URL"] as const;
 
 type Built = { name?: string; scheme?: string; ios?: { bundleIdentifier?: string }; android?: { package?: string } };
 
@@ -49,6 +49,78 @@ describe("associatedDomains", () => {
     ["the fixture build", { EXPO_PUBLIC_API_URL: "https://two42.io", EXPO_PUBLIC_DEMO_MODE: "1" }],
   ])("names none for %s", (_name, env) => {
     expect(associatedDomains(env)).toBeUndefined();
+  });
+});
+
+describe("androidLinkFilters", () => {
+  const { androidLinkFilters } = jest.requireActual("./app.config") as typeof import("./app.config");
+  const { linkTarget } = jest.requireActual<typeof import("./src/shared/links")>("./src/shared/links");
+  const WEB = "https://app.two42.io";
+  const G = "c0000000-0000-4000-8000-00000000000a";
+  const E = "e0000000-0000-4000-8000-000000000001";
+
+  type Data = { scheme: string; host: string; path?: string; pathPrefix?: string; pathPattern?: string };
+  /** Android's own matching, for the rules the filter uses: "." is any one character and a pattern is the whole path. */
+  const matches = ({ path, pathPrefix, pathPattern }: Data, tried: string) =>
+    path !== undefined
+      ? tried === path
+      : pathPrefix !== undefined
+        ? tried.startsWith(pathPrefix)
+        : !!pathPattern && pathPattern.length === tried.length && [...pathPattern].every((c, i) => c === "." || c === tried[i]);
+  const claimed = (path: string) =>
+    androidLinkFilters({ EXPO_PUBLIC_API_URL: WEB })?.[0].data.some((data) => matches(data, path)) ?? false;
+
+  it("is one verified filter for the host of the web app the build talks to", () => {
+    const filters = androidLinkFilters({ EXPO_PUBLIC_API_URL: `${WEB}:443/some/path/` });
+    expect(filters).toHaveLength(1);
+    expect(filters?.[0]).toMatchObject({ action: "VIEW", autoVerify: true, category: ["BROWSABLE", "DEFAULT"] });
+    for (const data of filters?.[0].data ?? []) expect(data).toMatchObject({ scheme: "https", host: "app.two42.io" });
+  });
+
+  it.each([
+    [`/join/${E}`],
+    [`/join/family/${E}`],
+    ["/setup-account"],
+    [`/g/${G}/calendar/${E}`],
+    [`/g/${G}/announcements`],
+    [`/g/${G}/serving/${E}`],
+    ["/serving/go"],
+  ])("claims %s, which the app has a screen for", (path) => {
+    expect(claimed(path)).toBe(true);
+    expect(linkTarget(`${WEB}${path}`, WEB, []).kind).toBe("app");
+  });
+
+  it.each([
+    ["/"],
+    ["/join"],
+    [`/link-account/${E}`],
+    [`/g/${G}/calendar`],
+    [`/g/${G}/calendar/new`],
+    [`/g/${G}/calendar/${E}/edit`],
+    [`/g/not-a-group/calendar/${E}`],
+    [`/g/${G}/announcements/new`],
+    [`/g/${G}/prayer`],
+    [`/g/${G}/serving/${E}/extra`],
+  ])("leaves %s in the browser", (path) => {
+    expect(claimed(path)).toBe(false);
+    expect(linkTarget(`${WEB}${path}`, WEB, []).kind).toBe("web");
+  });
+
+  it.each([
+    ["no web address", {}],
+    ["an empty one", { EXPO_PUBLIC_API_URL: "" }],
+    ["a plain http host", { EXPO_PUBLIC_API_URL: "http://localhost:3100" }],
+    ["something that isn't an address", { EXPO_PUBLIC_API_URL: "app.two42.io" }],
+  ])("claims nothing for %s", (_name, env) => {
+    expect(androidLinkFilters(env)).toBeUndefined();
+  });
+
+  it("is in every build with a web address, the fixture build included", () => {
+    const filters = androidLinkFilters({ EXPO_PUBLIC_API_URL: WEB });
+    for (const env of [{}, { EXPO_PUBLIC_DEMO_MODE: "1" }, { EXPO_PUBLIC_APP_VARIANT: "development" }]) {
+      const { built } = loadConfig({ EXPO_PUBLIC_API_URL: WEB, ...env }) as { built: { android?: { intentFilters?: unknown } } };
+      expect(built.android?.intentFilters).toEqual(filters);
+    }
   });
 });
 
