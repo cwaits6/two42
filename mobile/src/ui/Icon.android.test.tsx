@@ -1,9 +1,9 @@
 import { act, render, screen } from "@testing-library/react-native";
 import { Dimensions, type ViewStyle } from "react-native";
 
-import { Icon } from "./Icon";
+import { Icon, ICONS, type IconName } from "./Icon";
 
-type Drawn = { size: number; tintColor: string; style: ViewStyle };
+type Drawn = { name: unknown; size: number; tintColor: string; style: ViewStyle };
 
 let mockDrawn: Drawn;
 jest.mock("expo-symbols", () => ({
@@ -68,6 +68,11 @@ describe.each([
     expect(screen.root).toHaveStyle({ width: size, height: size, alignItems: "center", justifyContent: "center" });
     expect(mockDrawn.tintColor).toBe("red");
   });
+});
+
+it.each(Object.keys(ICONS) as IconName[])("draws %s with its own symbols", async (name) => {
+  await render(<Icon name={name} />);
+  expect(mockDrawn.name).toEqual(ICONS[name]);
 });
 
 it("follows a change of the text size while it shows", async () => {
