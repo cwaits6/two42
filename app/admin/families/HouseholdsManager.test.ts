@@ -194,6 +194,14 @@ describe("HouseholdsManager", () => {
       expect(toast.success).toHaveBeenCalledWith("Liam saved.");
     });
 
+    it("asks nothing and keeps the birth year of an adult a church admin invited", async () => {
+      state.invites = [{ id: "i1" }];
+      await relabelLiam({ ...LIAM, relationship: "other", listed_as_adult: true } as typeof LIAM);
+
+      expect(dialogTexts()).not.toContain("Change Liam to Child?");
+      expect(savedBody()).toMatchObject({ relationship: "child", birth_year: 1989 });
+    });
+
     it("saves directly when there's no year and no open invite", async () => {
       await relabelLiam({ ...LIAM, birth_year: null as unknown as number });
 
@@ -272,6 +280,26 @@ describe("HouseholdsManager", () => {
     const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete household")!;
     expect(button.disabled).toBe(true);
     expect(toast.error).toHaveBeenCalledWith("Couldn't load the household's members. Try again.");
+  });
+
+  it("shows and keeps the birth year of an invited adult listed as Child", async () => {
+    state.members = [{ ...LIAM, relationship: "child", listed_as_adult: true }];
+    await mount();
+    await click("Edit Test");
+    await click("Edit Liam");
+    expect((document.getElementById("fm_birth_year") as HTMLInputElement).value).toBe("1989");
+    await click("Save");
+    expect(savedBody()).toMatchObject({ relationship: "child", birth_year: 1989 });
+  });
+
+  it("keeps a year error when an invited adult becomes Child, since the year stays", async () => {
+    state.members = [{ ...LIAM, birth_year: 1800, listed_as_adult: true }];
+    await mount();
+    await click("Edit Test");
+    await click("Edit Liam");
+    await click("Save");
+    await click("Child");
+    expect(document.body.textContent).toContain("Enter a year from 1900");
   });
 
   it("clears the year's validation error when the year field goes", async () => {

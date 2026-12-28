@@ -12,6 +12,8 @@ const writes: { table: string; values: Record<string, unknown>; column: string; 
 const failing: { table?: string; times: number } = { times: Infinity };
 /** A policy that filters the profile write out answers with no error and no row. */
 const noRow = { profile: false };
+/** What the profile reads as stored in; null when the read fails too. */
+const stored: { profile: { family_id: string | null } | null } = { profile: { family_id: null } };
 const upserts: { table: string; rows: Record<string, unknown>[]; options: Record<string, unknown> }[] = [];
 // What the claimed household record still holds after the clear.
 const claimed: { kept: { id: string }[] } = { kept: [] };
@@ -31,6 +33,7 @@ vi.mock("@/lib/supabase/client", () => ({
       }),
       select: () => ({
         eq: (column: string, id: string) => ({
+          maybeSingle: async () => ({ data: stored.profile, error: stored.profile ? null : { code: "" } }),
           not: () => ({
             limit: async () => ({
               data: column === "claimed_profile_id" && id === "p1" ? claimed.kept : [],
@@ -109,6 +112,7 @@ beforeEach(() => {
   failing.times = Infinity;
   upserts.length = 0;
   noRow.profile = false;
+  stored.profile = { family_id: null };
   claimed.kept = [];
   vi.clearAllMocks();
   vi.stubGlobal("scrollTo", () => {});
@@ -373,6 +377,45 @@ describe("joining a household that was found", () => {
     failing.table = undefined;
     await click("Finish setup");
     expect(upserts.at(-1)!.rows).toEqual([expect.objectContaining({ first_name: "Lily" })]);
+  });
+
+  it.each([
+    ["the join was stored although its answer was lost", { family_id: "f2" }],
+    ["nobody can say whether it was stored", null],
+  ])("holds the join when %s, and Finish setup still sends it", async (_case, profile) => {
+    failing.table = "profiles";
+    stored.profile = profile;
+    await join();
+    await choose("relationship", "Child");
+    await finish();
+    expect(toast.error).toHaveBeenCalled();
+    await click("Back");
+    expect(hasButton("Choose a different household")).toBe(false);
+    failing.table = undefined;
+    await finish();
+    expect(profileWrite()).toMatchObject({ family_id: "f2", relationship: "child" });
+    expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+  });
+
+  it("clears a removed spouse's anniversary with them", async () => {
+    const addSpouse = async () => {
+      await click("Add spouse");
+      await type("add_first_name", "Grace");
+      await click("Add spouse");
+    };
+    await join();
+    await choose("relationship", "Spouse");
+    await addSpouse();
+    await choose("anniversary_month", "October");
+    await type("anniversary_day", "3");
+    await type("anniversary_year", "2009");
+    await choose("relationship", "Child");
+    await click("Remove them");
+    await choose("relationship", "Spouse");
+    await addSpouse();
+    expect(field("anniversary_month").textContent).not.toContain("October");
+    expect(field("anniversary_day").value).toBe("");
+    expect(field("anniversary_year").value).toBe("");
   });
 
   it("can still change the join when the profile itself wasn't stored", async () => {

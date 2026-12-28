@@ -14,8 +14,15 @@ import { SetupProvider, useSetup, type SetupStart } from "./SetupContext";
 const mockPush = jest.fn();
 const mockReload = jest.fn();
 
+let mockScreenOptions: { gestureEnabled?: boolean; headerBackVisible?: boolean } = {};
+
 jest.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: ({ options }: { options: typeof mockScreenOptions }) => {
+      mockScreenOptions = options;
+      return null;
+    },
+  },
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
@@ -429,6 +436,19 @@ describe("Work step", () => {
     await fireEvent.press(screen.getByText("Finish setup"));
     expect(mocked.finishSetup).toHaveBeenCalledTimes(2);
     expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("can't be left while Finish setup is saving", async () => {
+    let answer: (result: Awaited<ReturnType<typeof backend.finishSetup>>) => void = () => {};
+    mocked.finishSetup.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    expect(mockScreenOptions).toMatchObject({ gestureEnabled: true, headerBackVisible: true });
+    // The press settles only when the save does.
+    const pressed = fireEvent.press(screen.getByText("Finish setup"));
+    await waitFor(() => expect(mockScreenOptions).toMatchObject({ gestureEnabled: false, headerBackVisible: false }));
+    answer({ ok: false, message: "Couldn't finish.", profileSaved: false, peopleSaved: false });
+    await pressed;
+    await waitFor(() => expect(mockScreenOptions).toMatchObject({ gestureEnabled: true, headerBackVisible: true }));
   });
 
   it("only rereads the member when Finish setup is pressed again after a save that landed", async () => {

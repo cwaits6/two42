@@ -21,7 +21,7 @@ const { POST } = await import("@/app/api/family-invites/route");
 const { CHILD_INVITE_REFUSED } = await import("@/lib/household");
 
 function makeClient(opts: {
-  member: { claimed_profile_id: string | null } | null;
+  member: { claimed_profile_id: string | null; listed_as_adult?: boolean } | null;
   insertError?: { code: string } | null;
   openInvites?: { token: string }[];
   openError?: { code: string } | null;
@@ -158,18 +158,26 @@ describe("POST /api/family-invites", () => {
       createServiceClient.mockResolvedValue({ from: () => ({ select: () => ({ eq }) }) });
       return eq;
     };
-    const setUp = (openInvites = [{ token: "old" }]) => {
-      const { client, insert } = makeClient({ member: { claimed_profile_id: null }, openInvites });
+    const setUp = (openInvites = [{ token: "old" }], listed_as_adult = true) => {
+      const { client, insert } = makeClient({ member: { claimed_profile_id: null, listed_as_adult }, openInvites });
       createClient.mockResolvedValue(client);
       return insert;
     };
 
-    it("invites the person again once the setup link has expired", async () => {
+    it("invites an adult a church admin invited again once the setup link has expired", async () => {
       const insert = setUp();
       const eq = serviceWith([request()]);
       expect((await post()).status).toBe(200);
       expect(insert).toHaveBeenCalledTimes(1);
       expect(eq).toHaveBeenCalledWith("org_id", "org-1");
+    });
+
+    it("answers 409 for anyone else, expired setup link or not", async () => {
+      const insert = setUp([{ token: "old" }], false);
+      serviceWith([request()]);
+      expect((await post()).status).toBe(409);
+      expect(insert).not.toHaveBeenCalled();
+      expect(sendFamilyInviteEmail).not.toHaveBeenCalled();
     });
 
     it.each([

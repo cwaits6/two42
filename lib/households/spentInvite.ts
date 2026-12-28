@@ -19,8 +19,8 @@ export function isExpiredUnusedLink(request: SetupRequest, now: Date): boolean {
 }
 
 /**
- * Whether an open household invite can no longer be used, so the household may
- * send another. An invite nobody has asked for access from yet is still good.
+ * Whether an open invite to an adult a church admin invited can no longer be
+ * used, so the household may send another. An invite nobody has asked for access from yet is still good.
  */
 export function isSpentInvite(requests: SetupRequest[], now: Date): boolean {
   const open = requests.filter((r) => r.status !== "denied");

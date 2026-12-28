@@ -28,7 +28,8 @@ function checkFailed(error: unknown) {
  * family_invites_refuse_child() trigger refuses the insert, which answers 403.
  * An adult a church admin invited can be, even when they are listed as Child.
  *
- * An open invite blocks another until the setup link it led to has expired.
+ * An open invite blocks another. For an adult a church admin invited, it stops
+ * blocking once the setup link it led to has expired.
  *
  * RLS on family_members is the authorization: the row is visible to a church
  * admin and the person's own household, and anyone else gets the 404 below.
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
   // Load the family_members record, under the caller's RLS
   const { data: familyMember, error: fmError } = await supabase
     .from("family_members")
-    .select("id, org_id, family_id, first_name, last_name, claimed_profile_id")
+    .select("id, org_id, family_id, first_name, last_name, claimed_profile_id, listed_as_adult")
     .eq("id", family_member_id)
     .single();
 
@@ -104,8 +105,8 @@ export async function POST(request: Request) {
     .is("accepted_at", null);
   if (openError) return checkFailed(openError);
 
-  let blocked = false;
-  if (openInvites.length > 0) {
+  let blocked = openInvites.length > 0;
+  if (blocked && familyMember.listed_as_adult) {
     // Only a church admin can read access requests, and the household needs to
     // know no more than whether each of its own invites still works.
     const service = await createServiceClient();

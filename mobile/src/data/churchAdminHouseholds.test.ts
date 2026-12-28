@@ -104,6 +104,8 @@ describe("readAdminHousehold", () => {
     const detail = await readAdminHousehold(client, viewer, "h1");
     expect(detail?.household.members.map((m) => m.id)).toEqual(["p1"]);
     expect(detail?.people.map((p) => p.id)).toEqual(["f1"]);
+    // Without it the form takes an invited adult for a child, and saving drops their birth year.
+    expect(statements.find((s) => s.table === "family_members")!.columns).toContain("listed_as_adult");
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);
   });
 

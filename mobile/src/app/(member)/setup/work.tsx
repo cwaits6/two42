@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 
@@ -67,6 +67,8 @@ export default function Work() {
 
   return (
     <Screen>
+      {/* The household and relationship being saved can't be changed on the step behind this one. */}
+      <Stack.Screen options={{ gestureEnabled: !busy, headerBackVisible: !busy }} />
       <StepIntro
         step="Work"
         intro="Sharing what you do helps people in your groups find help from someone they know."

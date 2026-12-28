@@ -18,7 +18,10 @@ const INVITE = {
   token: TOKEN,
   invite_email: "Spouse@Example.test",
   accepted_at: null as string | null,
+  family_members: { listed_as_adult: false },
 };
+const ADMIN_INVITED = { ...INVITE, family_members: { listed_as_adult: true } };
+const EXPIRED = { status: "approved", signup_token: "t", token_expires_at: "2020-01-01T00:00:00Z" };
 
 function makeClient(opts: {
   invite: typeof INVITE | null;
@@ -89,12 +92,12 @@ describe("POST /api/family-invites/request", () => {
     });
   });
 
-  it("files a request over an approval whose setup link ran out unused", async () => {
+  it("files a request over an expired approval for an adult a church admin invited", async () => {
     const insertSpy = vi.fn();
     createServiceClient.mockResolvedValue(
       makeClient({
-        invite: INVITE,
-        existing: [{ status: "approved", signup_token: "t", token_expires_at: "2020-01-01T00:00:00Z" }],
+        invite: ADMIN_INVITED,
+        existing: [EXPIRED],
         insertSpy,
       }),
     );
@@ -103,13 +106,21 @@ describe("POST /api/family-invites/request", () => {
     expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({ invite_token: TOKEN, status: "pending" }));
   });
 
+  it("answers 409 over an expired approval for anyone else", async () => {
+    const insertSpy = vi.fn();
+    createServiceClient.mockResolvedValue(makeClient({ invite: INVITE, existing: [EXPIRED], insertSpy }));
+
+    expect((await post({ token: TOKEN, name: "Sam" })).status).toBe(409);
+    expect(insertSpy).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["pending", { status: "pending", signup_token: null, token_expires_at: null }],
     ["approved with a link that works", { status: "approved", signup_token: "t", token_expires_at: "2999-01-01T00:00:00Z" }],
     ["approved with a link already used", { status: "approved", signup_token: null, token_expires_at: "2020-01-01T00:00:00Z" }],
   ])("answers 409 and files nothing when the address is already %s there", async (_case, row) => {
     const insertSpy = vi.fn();
-    createServiceClient.mockResolvedValue(makeClient({ invite: INVITE, existing: [row], insertSpy }));
+    createServiceClient.mockResolvedValue(makeClient({ invite: ADMIN_INVITED, existing: [row], insertSpy }));
 
     const res = await post({ token: TOKEN, name: "Sam" });
 

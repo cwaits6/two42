@@ -129,7 +129,7 @@ function recordingClient(answers: Record<string, { data?: unknown; error?: unkno
       const chain: Record<string, unknown> = {
         then: (resolve: (value: unknown) => unknown) => Promise.resolve(answer).then(resolve),
       };
-      for (const method of ["eq", "not", "limit", "select"]) {
+      for (const method of ["eq", "not", "limit", "select", "maybeSingle"]) {
         chain[method] = (...args: unknown[]) => {
           call.filters.push([method, ...args]);
           return chain;
@@ -248,6 +248,18 @@ describe("finishSetup", () => {
     const anniversary = { anniversary_month: 6, anniversary_day: 12, anniversary_year: null };
     await expect(finishSetup(client, viewer, { ...save, anniversary, people: [spouse] })).resolves.toEqual(failed(profileSaved, false));
     expect(calls.some((call) => call.payload && "setup_completed" in (call.payload as object))).toBe(false);
+  });
+
+  it.each([
+    ["was stored although its answer was lost", true, { data: { family_id: HOUSEHOLD } }],
+    ["may have been stored, since that can't be read", true, { data: null, error: { code: "" } }],
+    ["wasn't stored", false, { data: { family_id: null } }],
+  ])("says when a failed save's join %s", async (_name, profileSaved, read) => {
+    const { client, calls } = recordingClient({ "profiles.update": { error: { code: "" } }, "profiles.select": read });
+    const join = { ...save, profile: { ...save.profile, relationship: "child" as const } };
+    await expect(finishSetup(client, viewer, join)).resolves.toEqual(failed(profileSaved, false));
+    expect(steps(calls)).toEqual(["profiles.update", "profiles.select"]);
+    expect(calls[1].filters).toContainEqual(["eq", "id", viewer.userId]);
   });
 
   it("sends each listed person with their key, and has the database skip a key the household already holds", async () => {

@@ -104,6 +104,8 @@ describe("someone listed without an account", () => {
   it("is read for editing only while unclaimed, in this household", async () => {
     const { client, queries } = recordingClient({ family_members: ok({ id: PERSON, first_name: "Ben" }) });
     await expect(readHouseholdPersonForEdit(client, viewer, HOUSEHOLD, PERSON)).resolves.toMatchObject({ id: PERSON });
+    // Without it the form takes an invited adult for a child, and saving drops their birth year.
+    expect(queries.family_members[0][0]).toEqual(["select", expect.stringContaining("listed_as_adult")]);
     expect(queries.family_members[0]).toEqual(
       expect.arrayContaining([
         ["eq", "org_id", "o1"],

@@ -39,7 +39,9 @@ export async function POST(request: Request) {
   // returns, and every read and write below scopes to its org_id.
   const { data: invite, error: inviteError } = await service
     .from("family_invites")
-    .select("id, org_id, token, invite_email, accepted_at")
+    .select(
+      "id, org_id, token, invite_email, accepted_at, family_members!family_invites_family_member_id_fkey(listed_as_adult)",
+    )
     .eq("token", token)
     .maybeSingle();
   if (inviteError) {
@@ -68,10 +70,12 @@ export async function POST(request: Request) {
     );
     return NextResponse.json({ error: "Failed to submit the request" }, { status: 500 });
   }
-  // An approval whose setup link ran out admits nobody, so it doesn't stand in
-  // for the request a newer invite needs.
+  // Only an adult a church admin invited can be invited again after the setup
+  // link ran out, so only their expired approval makes way for a new request.
   const now = new Date();
-  if ((existing ?? []).some((r) => !isExpiredUnusedLink(r, now))) {
+  const listing = invite.family_members as unknown as { listed_as_adult: boolean } | null;
+  const invitedByAdmin = listing?.listed_as_adult === true;
+  if ((existing ?? []).some((r) => !(invitedByAdmin && isExpiredUnusedLink(r, now)))) {
     return NextResponse.json({ error: "A request for this email is already in." }, { status: 409 });
   }
 

@@ -172,7 +172,15 @@ export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: 
     .eq("id", viewer.userId)
     .select("id");
   // A refused update matches no rows and reports no error.
-  if (profileError || !saved || saved.length === 0) return failed("profiles", profileError);
+  if (profileError || !saved || saved.length === 0) {
+    // The answer can be lost after the row is stored. Unless the server says the
+    // household isn't on the profile, a join counts as stored; a retry sends it again.
+    if (save.profile.relationship) {
+      const { data: now, error } = await client.from("profiles").select("family_id").eq("id", viewer.userId).maybeSingle();
+      profileSaved = error || !now ? true : now.family_id === save.profile.family_id;
+    }
+    return failed("profiles", profileError);
+  }
   profileSaved = true;
 
   if (save.anniversary) {

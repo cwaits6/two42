@@ -287,6 +287,7 @@ export function SetupWizard({
   // An object, so a second attempt with the same first error still refocuses.
   const [focusTarget, setFocusTarget] = useState<{ id: string } | null>(null);
   const headingRef = useRef<HTMLDivElement>(null);
+  const headingFrame = useRef(0);
   const householdRef = useRef<HTMLDivElement>(null);
 
   // About you
@@ -350,7 +351,10 @@ export function SetupWizard({
   // Focus waits for the render that ties the message to the field, so a
   // screen reader reads the message when focus lands.
   useEffect(() => {
-    if (focusTarget) document.getElementById(focusTarget.id)?.focus();
+    if (!focusTarget) return;
+    // The new step's heading may still be waiting to take focus.
+    cancelAnimationFrame(headingFrame.current);
+    document.getElementById(focusTarget.id)?.focus();
   }, [focusTarget]);
 
   /** Shows the errors and moves focus to the first; true when there are none. */
@@ -522,13 +526,24 @@ export function SetupWizard({
     setStep(next);
     window.scrollTo({ top: 0 });
     // Moves a screen reader to the new step's heading.
-    requestAnimationFrame(() => headingRef.current?.focus());
+    cancelAnimationFrame(headingFrame.current);
+    headingFrame.current = requestAnimationFrame(() => headingRef.current?.focus());
   };
 
   const goNext = () => {
     // An open add form is added, not silently dropped.
     if (current === "Household" && !addPendingPerson()) return;
     if (accept(stepErrors())) goTo(step + 1);
+  };
+
+  /**
+   * Whether a profile update that failed may have stored the join anyway: its
+   * answer can be lost after the write. Unless the server says it isn't
+   * stored, it counts as stored, and Finish setup can still send it again.
+   */
+  const joinMayBeStored = async () => {
+    const { data, error } = await supabase.from("profiles").select("family_id").eq("id", profile.id).maybeSingle();
+    return error || !data ? true : data.family_id === householdId;
   };
 
   const handleFinish = async () => {
@@ -559,8 +574,10 @@ export function SetupWizard({
         .update(updates)
         .eq("id", profile.id)
         .select("id");
-      if (profileError) throw profileError;
-      if (savedProfile.length === 0) throw new Error("the profile update matched no row");
+      if (profileError || savedProfile.length === 0) {
+        if (joined) setJoinStored(await joinMayBeStored());
+        throw profileError ?? new Error("the profile update matched no row");
+      }
       setJoinStored(joined);
 
       if (householdId && hasSpouse && anniversary.month) {
