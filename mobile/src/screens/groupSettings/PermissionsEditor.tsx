@@ -104,10 +104,52 @@ export function PermissionsEditor({
   );
 }
 
-/** The editor on its own page, on a narrow window: a holder's by `id`, or Give permissions without one. */
+/**
+ * The editor with its own read each time it opens, so it never starts from permissions the list
+ * kept: a holder's by `id`, or Give permissions without one.
+ */
+export function FreshPermissionsEditor({
+  id,
+  onSaved,
+  onFailed,
+  onCancel,
+}: {
+  id: string | null;
+  onSaved: () => void;
+  onFailed?: () => void;
+  onCancel?: () => void;
+}) {
+  const { viewer, group } = useGroup();
+  const { state, reload, refresh } = useLoad(() => backend.groupPermissions(viewer, group.groupId), [group.groupId], PERMISSIONS_ROUTE);
+  // A new grant that partly saved leaves no one else to choose, but its editor stays to retry.
+  const [failedNew, setFailedNew] = useState(false);
+  if (state.status === "loading") return <Loading rows={3} label="Loading permissions" />;
+  if (state.status === "failed") return <Failed what="permissions" reference={state.reference} onRetry={reload} />;
+  const people = splitPeople(state.data);
+  const editing = id ? (people.holders.find((p) => p.id === id) ?? null) : null;
+  if (id && !editing) return <Empty message="This member no longer has permissions to change." />;
+  if (!id && people.candidates.length === 0 && !failedNew) return <Empty message="Everyone who can sign in already has permissions." />;
+  return (
+    <PermissionsEditor
+      key={editing?.id ?? "new"}
+      editing={editing}
+      candidates={people.candidates}
+      holders={people.holders}
+      onSaved={onSaved}
+      onFailed={() => {
+        if (!id) setFailedNew(true);
+        refresh();
+        onFailed?.();
+      }}
+      onCancel={onCancel}
+    />
+  );
+}
+
+/** The editor on its own page, on a narrow window. */
 export function PermissionEditorScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { viewer, group } = useGroup();
+  const { group } = useGroup();
   const router = useRouter();
   // A save can finish after the leader has gone back and opened another page; going back then
   // would close that page instead.
@@ -118,41 +160,18 @@ export function PermissionEditorScreen() {
       mounted.current = false;
     };
   }, []);
-  const allowed = opensSection(group, "leader");
-  const { state, reload, refresh } = useLoad(
-    () => (allowed ? backend.groupPermissions(viewer, group.groupId) : Promise.resolve([])),
-    [group.groupId, allowed],
-    PERMISSIONS_ROUTE,
-  );
-  const [failedNew, setFailedNew] = useState(false);
-  if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
-  const people = state.status === "ready" ? splitPeople(state.data) : null;
-  const editing = id ? (people?.holders.find((p) => p.id === id) ?? null) : null;
-  const title = id ? "Edit permissions" : "Give permissions";
+  if (!opensSection(group, "leader")) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
   return (
     <>
-      <Stack.Screen options={{ title }} />
+      <Stack.Screen options={{ title: id ? "Edit permissions" : "Give permissions" }} />
       <Screen>
-        {state.status === "loading" ? <Loading rows={3} label="Loading permissions" /> : null}
-        {state.status === "failed" ? <Failed what="permissions" reference={state.reference} onRetry={reload} /> : null}
-        {people && id && !editing ? <Empty message="This member no longer has permissions to change." /> : null}
-        {people && !id && people.candidates.length === 0 && !failedNew ? <Empty message="Everyone who can sign in already has permissions." /> : null}
-        {people && (editing || (!id && (people.candidates.length > 0 || failedNew))) ? (
-          <PermissionsEditor
-            key={editing?.id ?? "new"}
-            editing={editing}
-            candidates={people.candidates}
-            holders={people.holders}
-            onSaved={() => {
-              permissionsSaved.leave(group.groupId, "Permissions saved.");
-              if (mounted.current) router.back();
-            }}
-            onFailed={() => {
-              if (!id) setFailedNew(true);
-              refresh();
-            }}
-          />
-        ) : null}
+        <FreshPermissionsEditor
+          id={id ?? null}
+          onSaved={() => {
+            permissionsSaved.leave(group.groupId, "Permissions saved.");
+            if (mounted.current) router.back();
+          }}
+        />
       </Screen>
     </>
   );

@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors } from "@/theme/tokens";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Row, RowGroup } from "@/ui/Row";
@@ -14,7 +14,7 @@ import { Text } from "@/ui/Text";
 
 import { Notice, type NoticeMessage } from "./Notice";
 import { permissionsChanges, permissionsSaved } from "./peopleChanges";
-import { PERMISSIONS_ROUTE, PermissionsEditor } from "./PermissionsEditor";
+import { FreshPermissionsEditor, PERMISSIONS_ROUTE } from "./PermissionsEditor";
 import { sourcesDetail, splitPeople } from "./permissionsList";
 import { opensSection } from "./sections";
 import { useToolbarIcon } from "@/ui/Icon";
@@ -27,7 +27,8 @@ export function Permissions() {
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const allowed = opensSection(group, "leader");
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad(
+    "groupPermissions",
     () => (allowed ? backend.groupPermissions(viewer, group.groupId) : Promise.resolve([])),
     [group.groupId, allowed],
     PERMISSIONS_ROUTE,
@@ -38,15 +39,12 @@ export function Permissions() {
   // opened again does not close the new editor.
   const [opening, setOpening] = useState(0);
   const latestOpening = useRef(opening);
-  // A new grant that partly saved leaves no one else to choose, but its editor stays to retry.
-  const [failedOpening, setFailedOpening] = useState<number | null>(null);
   useEffect(() => {
     latestOpening.current = opening;
   });
   const selection = useSelection<string>((id) => (id === NEW ? editor : { pathname: editor, params: { id } }) as Href);
 
-  // Back from the editor, its message shows and the list reads again.
-  const seen = useRef(false);
+  // Back from the editor, its message shows.
   useFocusEffect(
     useCallback(() => {
       const show = () => {
@@ -55,13 +53,11 @@ export function Permissions() {
         return saved !== null;
       };
       show();
-      if (seen.current) refresh();
-      seen.current = true;
       // A save can also finish after the leader has already come back here.
       return permissionsChanges.subscribe(() => {
-        if (show()) refresh();
+        if (show()) reread();
       });
-    }, [group.groupId, refresh]),
+    }, [group.groupId, reread]),
   );
 
   if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
@@ -71,8 +67,6 @@ export function Permissions() {
     if (id !== selection.selected) setOpening((n) => n + 1);
     selection.open(id);
   };
-  const editing = selection.selected && selection.selected !== NEW ? (people?.holders.find((p) => p.id === selection.selected) ?? null) : null;
-  const showEditor = !!people && (selection.selected === NEW ? people.candidates.length > 0 || failedOpening === opening : editing !== null);
   const openId = selection.selected;
 
   return (
@@ -119,23 +113,18 @@ export function Permissions() {
               )
             }
             detail={
-              showEditor && openId ? (
+              openId ? (
                 <DetailPane>
-                  <PermissionsEditor
+                  <FreshPermissionsEditor
                     key={`${openId}:${opening}`}
-                    editing={editing}
-                    candidates={people.candidates}
-                    holders={people.holders}
+                    id={openId === NEW ? null : openId}
                     onSaved={() => {
                       setNotice({ ok: true, message: "Permissions saved." });
                       // Another editor may have been opened while this save ran.
                       if (latestOpening.current === opening) selection.clearIf(openId);
-                      refresh();
+                      reread();
                     }}
-                    onFailed={() => {
-                      setFailedOpening(opening);
-                      refresh();
-                    }}
+                    onFailed={reread}
                     onCancel={selection.clear}
                   />
                 </DetailPane>

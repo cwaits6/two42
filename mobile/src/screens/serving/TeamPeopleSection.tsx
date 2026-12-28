@@ -1,9 +1,9 @@
-import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, space } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
 import { Failed, Loading } from "@/ui/States";
@@ -18,15 +18,10 @@ const ROUTE = "/g/[groupId]/group/serving/[teamId]";
  * Team members on a team's page for someone who can't change the roster. The
  * roster comes from the Serving page's own read, the one a member may make.
  */
-export function TeamPeopleSection({ teamId, reread = 0 }: { teamId: string; reread?: number }) {
+export function TeamPeopleSection({ teamId, pulls = 0 }: { teamId: string; pulls?: number }) {
   const { viewer, group } = useGroup();
-  const { state, reload, refresh } = useLoad(() => backend.servingTeams(viewer, group), [group.groupId], ROUTE);
-  const pulled = useRef(reread);
-  useEffect(() => {
-    if (pulled.current === reread) return;
-    pulled.current = reread;
-    refresh();
-  });
+  const { state, reload, reread } = useKeptLoad("servingTeams", () => backend.servingTeams(viewer, group), [group.groupId], ROUTE);
+  useWhenChanged(pulls, reread);
   const members = state.status === "ready" ? sortRoster(state.data.rosters[teamId] ?? []) : null;
   return (
     <View style={styles.section}>

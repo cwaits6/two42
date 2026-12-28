@@ -1,5 +1,5 @@
 import { useRouter, type Href } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
@@ -9,7 +9,9 @@ import { curly } from "@/screens/calendar/curly";
 import { backend } from "@/services";
 import { openAddress } from "@/shared/openWeb";
 import { ITEMS_MAX, TEAM_PAGE_COPY as COPY, deleteQuestion, movedOrder, notDeleted, notOpened, type TeamPageItem } from "@/shared/teamPage";
-import { useLoad } from "@/shared/useLoad";
+import { keepUnread } from "@/shared/keepUnread";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
@@ -41,26 +43,23 @@ function NotLoaded({ message, onRetry, testID }: { message: string; onRetry: () 
 export function TeamReading({
   teamId,
   canEdit,
-  reread = 0,
+  pulls = 0,
   onChanged,
 }: {
   teamId: string;
   canEdit: boolean;
-  reread?: number;
+  pulls?: number;
   /** Told after a change made here, for the page around it to read again. */
   onChanged?: () => void;
 }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh, updateData } = useLoad(() => backend.teamReading(viewer, teamId), [group.groupId, teamId], ROUTE);
-  const pulled = useRef(reread);
-  useEffect(() => {
-    if (pulled.current === reread) return;
-    pulled.current = reread;
-    refresh();
+  const { state, reload, updateData, reread } = useKeptLoad("teamReading", () => backend.teamReading(viewer, teamId), [group.groupId, teamId], ROUTE, {
+    merge: keepUnread,
   });
+  useWhenChanged(pulls, reread);
   // Each form says so as it saves, and so does each change made here.
-  useServingChanges(refresh);
+  useServingChanges(reread);
   const [busy, setBusy] = useState(false);
 
   if (state.status === "loading") return null;
@@ -69,7 +68,7 @@ export function TeamReading({
 
   const editAbout = () =>
     router.push({ pathname: `/g/${group.groupId}/group/serving/team-about`, params: { teamId } } as Href);
-  const itemForm = (params: { kind: "link" | "pdf" | "title"; itemId?: string; title?: string }) =>
+  const itemForm = (params: { kind: "link" | "pdf" | "title"; itemId?: string }) =>
     router.push({ pathname: `/g/${group.groupId}/group/serving/team-item`, params: { teamId, ...params } } as Href);
 
   const say = (message: string) => Alert.alert(curly(message));
@@ -93,7 +92,7 @@ export function TeamReading({
     if (!result.ok) {
       say(result.message);
       // Another editor may have changed the list first.
-      refresh();
+      reread();
       return;
     }
     publishServingChange();
@@ -123,7 +122,7 @@ export function TeamReading({
       );
     };
     const actions = [
-      { label: COPY.editTitle, run: () => itemForm({ kind: "title", itemId: item.id, title: item.title }) },
+      { label: COPY.editTitle, run: () => itemForm({ kind: "title", itemId: item.id }) },
       ...(index > 0 ? [{ label: COPY.moveUp, run: () => move(-1) }] : []),
       ...(index < list.length - 1 ? [{ label: COPY.moveDown, run: () => move(1) }] : []),
       { label: COPY.delete, run: () => remove(item) },

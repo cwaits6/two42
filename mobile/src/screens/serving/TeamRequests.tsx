@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { TeamRequest, TeamRequestAnswer } from "@/data/servingBackend";
@@ -7,7 +7,8 @@ import { useServingChanges } from "@/member/servingChanges";
 import { backend } from "@/services";
 import { formatServingDate } from "@/shared/servingDates";
 import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -23,30 +24,26 @@ const ROUTE = "/g/[groupId]/group/serving/[teamId]";
 export function TeamRequests({
   teamId,
   today,
-  reread = 0,
+  pulls = 0,
   onAnswered,
 }: {
   teamId: string;
   /** Today in the church's time zone, for "Asked Sun, Nov 8". */
   today: string;
-  reread?: number;
+  pulls?: number;
   /** Told each answer, good or bad, with the words to show. */
   onAnswered: (result: TeamRequestAnswer) => void;
 }) {
   const { viewer, group } = useGroup();
-  const { state, reload, refresh } = useLoad(
+  const { state, reload, reread } = useKeptLoad(
+    "servingTeamRequests",
     () => backend.servingTeamRequests(viewer, group, teamId),
     [group.groupId, teamId],
     ROUTE,
   );
-  const pulled = useRef(reread);
-  useEffect(() => {
-    if (pulled.current === reread) return;
-    pulled.current = reread;
-    refresh();
-  });
+  useWhenChanged(pulls, reread);
   // Adding the person under Team members approves their request on the server.
-  useServingChanges(refresh);
+  useServingChanges(reread);
   const [answered, setAnswered] = useState<readonly string[]>([]);
   // One answer at a time: a second started meanwhile would re-enable the first's row.
   const [busy, setBusy] = useState(false);

@@ -13,10 +13,11 @@ import {
   type AnnouncementCommentView,
 } from "@/shared/announcementResponses";
 import { timeAgo } from "@/shared/prayer";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { ReactionRow } from "@/ui/reactions/ReactionRow";
+import { Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { managesAnnouncements } from "./managesAnnouncements";
@@ -26,16 +27,19 @@ export function AnnouncementResponses({ announcementId, title }: { announcementI
   const { viewer, group } = useGroup();
   const canDeleteAny = managesAnnouncements(group);
   const openReport = useOpenReport();
-  const { state, reload, refresh, updateData } = useLoad(
+  const { state, reload, updateData, reread, readNow } = useKeptLoad(
+    "announcementResponses",
     () => backend.announcementResponses(viewer, announcementId),
     [announcementId],
     "/g/[groupId]/announcements/[id]",
   );
   const [reacting, setReacting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  // The comment whose editor waits for the latest text, and whether that read failed.
+  const [opening, setOpening] = useState<{ id: string; failed: boolean } | null>(null);
   // Counts editor openings, so a save that finishes late can tell its editor from a later one.
   const editSession = useRef(0);
-  useBlockChanges(refresh);
+  useBlockChanges(reread);
 
   if (state.status === "loading") {
     return (
@@ -94,9 +98,15 @@ export function AnnouncementResponses({ announcementId, title }: { announcementI
     return { ok: true };
   }
 
-  function startEditing(id: string) {
-    editSession.current += 1;
-    setEditing(id);
+  /** Opens on the comment as it is now, or not at all when it has gone. */
+  async function startEditing(id: string) {
+    const session = (editSession.current += 1);
+    setEditing(null);
+    setOpening({ id, failed: false });
+    const landed = await readNow();
+    if (editSession.current !== session) return;
+    setOpening(landed ? null : { id, failed: true });
+    if (landed) setEditing(id);
   }
 
   function confirmDelete(comment: AnnouncementCommentView) {
@@ -158,16 +168,30 @@ export function AnnouncementResponses({ announcementId, title }: { announcementI
                 inputTestID="announcement-comment-edit-input"
                 postTestID="announcement-comment-save"
               />
+            ) : opening?.id === comment.id && !opening.failed ? (
+              <Loading rows={1} label="Loading your comment" />
             ) : undefined,
           actions:
             comment.mine || canDeleteAny ? (
               <View style={styles.actions}>
-                {comment.mine ? (
+                {opening?.id === comment.id && opening.failed ? (
+                  <>
+                    <Text variant="callout" color={colors.muted} accessibilityLiveRegion="polite">
+                      Reactions and comments couldn’t load.
+                    </Text>
+                    <Button
+                      kind="plain"
+                      label="Try again"
+                      onPress={() => void startEditing(comment.id)}
+                      testID="announcement-comment-edit-retry"
+                    />
+                  </>
+                ) : comment.mine ? (
                   <Button
                     kind="plain"
                     label="Edit"
                     accessibilityLabel="Edit comment"
-                    onPress={() => startEditing(comment.id)}
+                    onPress={() => void startEditing(comment.id)}
                     testID="announcement-comment-edit"
                   />
                 ) : null}

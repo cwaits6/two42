@@ -1,5 +1,5 @@
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 
 export type MessagePlace =
   | { status: "finding" }
@@ -12,8 +12,9 @@ export type MessagePlace =
  * that isn't the member's and for a read that failed.
  */
 export function useMessageLink(eventId: string, occurrence: string | null, message: string | undefined): MessagePlace {
-  const { state } = useLoad(
-    () => (message ? backend.hostMessagePlace(message).catch(() => null) : Promise.resolve(null)),
+  const { state } = useKeptLoad(
+    "hostMessagePlace",
+    () => (message ? backend.hostMessagePlace(message) : Promise.resolve(null)),
     [message ?? null],
     "/g/[groupId]/calendar/[id]",
   );

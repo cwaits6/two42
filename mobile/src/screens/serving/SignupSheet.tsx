@@ -1,21 +1,44 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Alert, ScrollView, StyleSheet } from "react-native";
 
-import type { ServingWriteResult } from "@/data/servingBackend";
+import { managesTeams, type ServingTeamRead, type ServingWriteResult } from "@/data/servingBackend";
+import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { formatServingDate } from "@/shared/servingDates";
+import { formatServingDate, openDatesAfter } from "@/shared/servingDates";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
+import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Segmented } from "@/ui/Segmented";
+import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { teamPage } from "./servingTeam";
 import { sheetOutcome, sheetRequest, type SheetRequest } from "./sheet";
-import { allWeeksLabel, alsoServe, attendeesFor, signupTitle, whoIsOn, type SignupChoice, type Who } from "./signupChoices";
+import { allWeeksLabel, alsoServe, attendeesFor, ownDateAction, signupTitle, whoIsOn, type SignupChoice, type Who } from "./signupChoices";
 
-type SignUp = Extract<SheetRequest, { kind: "signUp" }>;
-type Change = Extract<SheetRequest, { kind: "change" }>;
+const ROUTE = "/g/[groupId]/group/serving/sign-up";
+
+type Spouse = { id: string; name: string };
+type SignUp = { kind: "signUp"; date: string; today: string; spouse: Spouse | null; extraDates: string[] };
+type Change = { kind: "change"; date: string; today: string; signupId: string; spouse: Spouse; attendeeIds: string[] };
+
+/** What the date can still be asked, or null once it was taken, cancelled or closed since the page showed it. */
+function choicesFor({ kind, date }: SheetRequest, read: ServingTeamRead | null, userId: string, manages: boolean): SignUp | Change | null {
+  if (!read) return null;
+  const page = teamPage(read, userId, manages);
+  const row = page.months.flatMap((month) => month.rows).find((r) => r.date === date);
+  if (!row) return null;
+  const { today, spouse } = read;
+  if (kind === "signUp") {
+    if (row.entry || !page.canSignUp) return null;
+    const taken = new Set(read.signups.map((s) => s.service_date));
+    return { kind, date, today, spouse, extraDates: openDatesAfter(date, read.dates, (d) => !taken.has(d), read.settings?.extra_weeks ?? 0) };
+  }
+  if (!row.entry || !spouse || ownDateAction(row.entry, userId, true) !== "change") return null;
+  return { kind, date, today, spouse, signupId: row.entry.id, attendeeIds: row.entry.attendeeIds };
+}
 
 function Question({ text }: { text: string }) {
   return <Text variant="bodyStrong">{text}</Text>;
@@ -87,6 +110,8 @@ function SignUpChoices({ request, busy, onSubmit }: { request: SignUp; busy: boo
     );
   }
 
+  if (extraDates.length === 0) return <Button label="Sign up" busy={busy} onPress={() => onSubmit({ includeSpouse: false, extraDates: [] })} />;
+
   return (
     <>
       <Button
@@ -108,17 +133,19 @@ function SignUpChoices({ request, busy, onSubmit }: { request: SignUp; busy: boo
 
 function ChangeChoices({
   request,
+  userId,
   busy,
   onSave,
   onCancelDate,
 }: {
   request: Change;
+  userId: string;
   busy: boolean;
   onSave: (who: Who) => void;
   onCancelDate: () => void;
 }) {
   const { spouse } = request;
-  const [who, setWho] = useState<Who>(() => whoIsOn(request.attendeeIds, request.userId, spouse.id));
+  const [who, setWho] = useState<Who>(() => whoIsOn(request.attendeeIds, userId, spouse.id));
   return (
     <>
       <Question text="Who's serving?" />
@@ -140,72 +167,96 @@ function ChangeChoices({
 /** The sheet a date's Sign up or Change opens. Its answer goes to the team page beneath it, which reads again. */
 export function SignupSheet() {
   const router = useRouter();
-  const back = useBackWhileOpen();
   // Taken once: the team page clears nothing, and a second sheet replaces the request before it opens.
   const [request] = useState(() => sheetRequest.get());
+  return (
+    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+      {request ? (
+        <DateChoices request={request} />
+      ) : (
+        <>
+          <Text variant="body" color={colors.muted}>
+            Choose a date on the team’s page to sign up.
+          </Text>
+          <Button kind="secondary" label="Close" onPress={() => router.back()} />
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+function DateChoices({ request }: { request: SheetRequest }) {
+  const { viewer, group } = useGroup();
+  const back = useBackWhileOpen();
+  const { teamId, date } = request;
+  const { state, reload } = useLoad(() => backend.servingTeam(viewer, group, teamId), [group.groupId, teamId], ROUTE);
   const [busy, setBusy] = useState(false);
+  const choices = state.status === "ready" ? choicesFor(request, state.data, viewer.userId, managesTeams(group)) : null;
+
+  function close(result: ServingWriteResult) {
+    sheetOutcome.set({ teamId, result });
+    back();
+  }
 
   async function finish(write: Promise<ServingWriteResult>) {
     setBusy(true);
     const result = await write;
     setBusy(false);
-    if (request) sheetOutcome.set({ teamId: request.teamId, result });
-    back();
+    close(result);
   }
 
-  if (!request) {
+  // The team page beneath reads again, and shows what became of the date.
+  const nothingToAsk = state.status === "ready" && !choices;
+  const leave = useEffectEvent(() => close({ ok: false, message: "" }));
+  useEffect(() => {
+    if (nothingToAsk) leave();
+  }, [nothingToAsk]);
+
+  if (state.status === "failed") return <Failed what="the schedule" reference={state.reference} onRetry={reload} />;
+  if (!choices) return <Loading rows={1} label="Loading the schedule" />;
+
+  const { today } = choices;
+  if (choices.kind === "signUp") {
+    const { spouse, extraDates } = choices;
     return (
-      <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-        <Text variant="body" color={colors.muted}>
-          Choose a date on the team’s page to sign up.
+      <>
+        <Text variant="title">
+          {spouse || extraDates.length > 0 ? signupTitle(date, today, spouse?.name ?? null, extraDates) : formatServingDate(date, today)}
         </Text>
-        <Button kind="secondary" label="Close" onPress={() => router.back()} />
-      </ScrollView>
-    );
-  }
-
-  const { date, today, userId } = request;
-  return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <Text variant="title">
-        {request.kind === "signUp"
-          ? signupTitle(date, today, request.spouse?.name ?? null, request.extraDates)
-          : formatServingDate(date, today)}
-      </Text>
-      {request.kind === "signUp" ? (
         <SignUpChoices
-          request={request}
+          request={choices}
           busy={busy}
           onSubmit={(choice) =>
             void finish(
               backend.servingSignUp({
-                teamId: request.teamId,
+                teamId,
                 date,
-                attendeeIds: choice.includeSpouse && request.spouse ? [userId, request.spouse.id] : [userId],
+                attendeeIds: choice.includeSpouse && spouse ? [viewer.userId, spouse.id] : [viewer.userId],
                 extraDates: choice.extraDates,
                 today,
               }),
             )
           }
         />
-      ) : (
-        <ChangeChoices
-          request={request}
-          busy={busy}
-          onSave={(who) => void finish(backend.servingChange(request.signupId, attendeesFor(who, userId, request.spouse.id)))}
-          onCancelDate={() =>
-            Alert.alert(
-              `Cancel your serving for ${formatServingDate(date, today)}?`,
-              "That date will open back up for someone else.",
-              [
-                { text: "Keep serving", style: "cancel" },
-                { text: "Cancel serving", style: "destructive", onPress: () => void finish(backend.servingCancel(request.signupId)) },
-              ],
-            )
-          }
-        />
-      )}
-    </ScrollView>
+      </>
+    );
+  }
+  return (
+    <>
+      <Text variant="title">{formatServingDate(date, today)}</Text>
+      <ChangeChoices
+        request={choices}
+        userId={viewer.userId}
+        busy={busy}
+        onSave={(who) => void finish(backend.servingChange(choices.signupId, attendeesFor(who, viewer.userId, choices.spouse.id)))}
+        onCancelDate={() =>
+          Alert.alert(`Cancel your serving for ${formatServingDate(date, today)}?`, "That date will open back up for someone else.", [
+            { text: "Keep serving", style: "cancel" },
+            { text: "Cancel serving", style: "destructive", onPress: () => void finish(backend.servingCancel(choices.signupId)) },
+          ])
+        }
+      />
+    </>
   );
 }
 

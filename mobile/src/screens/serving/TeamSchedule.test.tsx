@@ -269,7 +269,7 @@ describe("a team's schedule", () => {
     await fireEvent.press(await screen.findByLabelText("Sign up for Sun, Nov 22"));
     expect(signUp).not.toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving/sign-up");
-    expect(sheetRequest.get()).toEqual({ kind: "signUp", teamId: "t1", date: "2026-11-22", spouse, extraDates: [], today: TODAY, userId: "u1" });
+    expect(sheetRequest.get()).toEqual({ kind: "signUp", teamId: "t1", date: "2026-11-22" });
 
     await act(async () => sheetOutcome.set({ teamId: "t1", result: { ok: true, message: "You're signed up for Nov 22." } }));
     expect(await screen.findByText("You're signed up for Nov 22.")).toBeTruthy();
@@ -291,7 +291,7 @@ describe("a team's schedule", () => {
     readTeam.mockResolvedValue(read({ spouse: { id: "u2", name: "Chloe" } }));
     await renderTeam();
     await fireEvent.press(await screen.findByLabelText("Change Sun, Nov 8"));
-    expect(sheetRequest.get()).toMatchObject({ kind: "change", signupId: "mine", attendeeIds: ["u1"] });
+    expect(sheetRequest.get()).toEqual({ kind: "change", teamId: "t1", date: "2026-11-08" });
   });
 
   it("cancels the viewer's own date only once the alert is confirmed", async () => {
@@ -352,9 +352,9 @@ describe("a team's schedule", () => {
 
   it("reads again when the page is pulled, and tells the page while it does", async () => {
     const onRefreshing = jest.fn();
-    const team = (reread: number) => (
+    const team = (pulls: number) => (
       <GroupContext.Provider value={{ viewer, group: group() }}>
-        <TeamSchedule teamId="t1" reread={reread} onRefreshing={onRefreshing} />
+        <TeamSchedule teamId="t1" pulls={pulls} onRefreshing={onRefreshing} />
       </GroupContext.Provider>
     );
     const view = await render(team(0));
@@ -632,7 +632,7 @@ describe("a team's tools for whoever runs it", () => {
     expect(await screen.findByText("Team members")).toBeTruthy();
     await view.rerender(
       <GroupContext.Provider value={{ viewer, group: group() }}>
-        <TeamSchedule teamId="t1" reread={1} />
+        <TeamSchedule teamId="t1" pulls={1} />
       </GroupContext.Provider>,
     );
     await waitFor(() => expect(readTeams).toHaveBeenCalledTimes(2));
@@ -715,9 +715,9 @@ describe("a team's tools for whoever runs it", () => {
 
   it("checks the prayer team again when the page is pulled", async () => {
     prayerTeam.mockRejectedValueOnce(new Error("down"));
-    const team = (reread: number) => (
+    const team = (pulls: number) => (
       <GroupContext.Provider value={{ viewer, group: group(["teams"]) }}>
-        <TeamSchedule teamId="t1" reread={reread} />
+        <TeamSchedule teamId="t1" pulls={pulls} />
       </GroupContext.Provider>
     );
     const view = await render(team(0));

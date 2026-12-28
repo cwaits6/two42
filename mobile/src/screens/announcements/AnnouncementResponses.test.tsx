@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Alert } from "react-native";
 
 import { ReadError } from "@/data/backend";
+import type { Viewer } from "@/data/types";
+import { setBlocked } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { reportTargets } from "@/screens/reportTarget";
 import { showActionSheet } from "@/ui/actionSheet";
@@ -19,10 +21,11 @@ jest.mock("@/services", () => ({
     addAnnouncementComment: jest.fn(),
     saveAnnouncementComment: jest.fn(),
     deleteAnnouncementComment: jest.fn(),
+    blockPerson: jest.fn(async () => ({ ok: true })),
   },
 }));
 const mockPush = jest.fn();
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("expo-router", () => ({ useFocusEffect: () => {}, useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/ui/actionSheet", () => ({ showActionSheet: jest.fn() }));
 jest.mock("@/ui/reactions/reactionUsage", () => ({
   reactionUsage: {
@@ -196,6 +199,42 @@ describe("AnnouncementResponses", () => {
     expect(await screen.findByText("Count four of us in")).toBeTruthy();
     expect(screen.getByText(/· Edited$/)).toBeTruthy();
     expect(screen.queryByLabelText("Edit your comment")).toBeNull();
+  });
+
+  it("opens the editor on the comment as it is stored now, not as the page showed it", async () => {
+    await show(responses({ comments: [mine] }));
+    let land: (data: AnnouncementResponsesView) => void = () => {};
+    api.announcementResponses.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    await fireEvent.press(screen.getByLabelText("Edit comment"));
+    expect(screen.queryByLabelText("Edit your comment")).toBeNull();
+    expect(screen.getByLabelText("Loading your comment")).toBeTruthy();
+    await act(async () => land(responses({ comments: [{ ...mine, body: "Changed on another phone" }] })));
+    expect(screen.getByLabelText("Edit your comment").props.value).toBe("Changed on another phone");
+  });
+
+  it("opens no editor for a comment deleted since, or one that can't be read until it can", async () => {
+    await show(responses({ comments: [mine] }));
+    api.announcementResponses.mockRejectedValueOnce(new ReadError("R1"));
+    await fireEvent.press(screen.getByLabelText("Edit comment"));
+    expect(screen.queryByLabelText("Edit your comment")).toBeNull();
+    expect(screen.getByText("Count us in")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("announcement-comment-edit-retry"));
+    expect(screen.getByLabelText("Edit your comment")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Cancel"));
+    api.announcementResponses.mockResolvedValue(responses({ comments: [theirs] }));
+    await fireEvent.press(screen.getByLabelText("Edit comment"));
+    expect(screen.queryByLabelText("Edit your comment")).toBeNull();
+    expect(screen.queryByText("Count us in")).toBeNull();
+  });
+
+  it("keeps what was typed when a new read brings other text", async () => {
+    await show(responses({ comments: [mine] }));
+    await fireEvent.press(screen.getByLabelText("Edit comment"));
+    await fireEvent.changeText(screen.getByLabelText("Edit your comment"), "Being typed");
+    api.announcementResponses.mockResolvedValue(responses({ comments: [{ ...mine, body: "Changed on another phone" }] }));
+    await act(async () => void (await setBlocked({ userId: "me", orgId: "o1" } as Viewer, { id: "p9", firstName: "Bo" }, true)));
+    expect(api.announcementResponses).toHaveBeenCalledTimes(3);
+    expect(screen.getByLabelText("Edit your comment").props.value).toBe("Being typed");
   });
 
   it("leaves the comment as it was when the edit is cancelled", async () => {
