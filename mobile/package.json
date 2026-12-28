@@ -69,6 +69,7 @@
     "android:check": "scripts/android-local-check.sh",
     "ios:device": "scripts/ios-device.sh",
     "phone:dev": "scripts/phone-dev.sh",
+    "measure:pages": "scripts/measure-pages.sh",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "jest",

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ReadError } from "@/data/backend";
 import { logError } from "@/log";
 
+import { measure } from "./measure";
+
 export type Loaded<T> =
   | { status: "loading" }
   | { status: "failed"; reference: string }
@@ -36,6 +38,8 @@ export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], rou
   useEffect(() => {
     let cancelled = false;
     reading.current = true;
+    // A refresh keeps what is on screen, so nobody waits for it.
+    const ended = current.refresh ? null : measure.firstLoad();
     readRef.current().then(
       (data) => {
         if (!cancelled) setResult({ key: current.key, state: { status: "ready", data } });
@@ -51,6 +55,7 @@ export function useLoad<T>(read: () => Promise<T>, deps: readonly unknown[], rou
         );
       },
     ).finally(() => {
+      ended?.();
       if (cancelled) return;
       reading.current = false;
       setRun((r) => (r.refresh ? { ...r, refresh: false } : r));
