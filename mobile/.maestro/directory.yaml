@@ -53,6 +53,36 @@ appId: app.two42.mobile
 - tapOn:
     id: "print-group-c0000000-0000-0000-0000-00000000000a"
 - assertNotVisible: "Choose at least one group\\."
+# Name cards: its two styles with their help, the line about hidden people, and no photo choice.
+- tapOn: "Name cards"
+- extendedWaitUntil:
+    visible: "Includes people who hide their details from the directory, with only their name and photo\\."
+    timeout: 10000
+- assertVisible:
+    id: "print-style-fold"
+    selected: true
+- assertVisible: "Fold in half, Cut along the long dashed lines, then fold each card in half\\."
+- assertNotVisible: "With photos"
+- takeScreenshot: ${SHOT}-1e-print-name-cards
+- scrollUntilVisible:
+    element: "Print on both sides, Set your printer to print on both sides, flipping on the long edge\\."
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "print-style-both-sides"
+- assertVisible:
+    id: "print-style-both-sides"
+    selected: true
+- takeScreenshot: ${SHOT}-1f-print-both-sides
+- scrollUntilVisible:
+    element: "Contact list"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn: "Contact list"
+- assertNotVisible: "Includes people who hide their details from the directory.*"
+- assertVisible: "With photos"
 - tapOn: "Done"
 - extendedWaitUntil:
     visible:

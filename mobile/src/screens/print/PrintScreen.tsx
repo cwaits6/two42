@@ -5,13 +5,21 @@ import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
+import type { NameCardStyle } from "@/shared/nameCardsHtml";
 import {
+  BOTH_SIDES,
+  BOTH_SIDES_HELP,
   CONTACT_LIST,
+  FOLD_IN_HALF,
+  FOLD_IN_HALF_HELP,
   GROUPS_HEADING,
+  NAME_CARDS,
+  NAME_CARDS_INCLUDE_HIDDEN,
   PRINT_LABEL,
   WITH_PHOTOS,
   WITHOUT_PHOTOS,
   canPrint,
+  nameCardsMessage,
   printMessage,
   type PrintStatus,
 } from "@/shared/printFlow";
@@ -19,22 +27,34 @@ import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 import { useWide } from "@/ui/ListDetail";
-import { RowGroup } from "@/ui/Row";
+import { RowGroup, rowAccessibilityLabel } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
 import { printContactList } from "./printContactList";
+import { printNameCards } from "./printNameCards";
 
-// A list, so another thing to print is one more row.
-const WHAT_TO_PRINT = [{ value: "contact-list", label: CONTACT_LIST }] as const;
+const WHAT_TO_PRINT = [
+  { value: "contact-list", label: CONTACT_LIST },
+  { value: "name-cards", label: NAME_CARDS },
+] as const;
+const CARD_STYLES: { value: NameCardStyle; label: string; help: string }[] = [
+  { value: "fold", label: FOLD_IN_HALF, help: FOLD_IN_HALF_HELP },
+  { value: "both-sides", label: BOTH_SIDES, help: BOTH_SIDES_HELP },
+];
 const PHOTO_CHOICES = [
   { value: true, label: WITH_PHOTOS, testID: "print-with-photos" },
   { value: false, label: WITHOUT_PHOTOS, testID: "print-without-photos" },
 ] as const;
 
+const ICON = 24;
+const NESTED = space.lg + ICON + space.md;
+
 function Choice({
   kind,
   label,
+  detail,
+  nested = false,
   chosen,
   disabled,
   onPress,
@@ -42,6 +62,9 @@ function Choice({
 }: {
   kind: "checkbox" | "radio";
   label: string;
+  detail?: string;
+  /** Set in under the row it belongs to. */
+  nested?: boolean;
   chosen: boolean;
   disabled: boolean;
   onPress: () => void;
@@ -52,24 +75,29 @@ function Choice({
     <Pressable
       testID={testID}
       accessibilityRole={kind}
-      accessibilityLabel={label}
+      accessibilityLabel={rowAccessibilityLabel(label, null, detail)}
       accessibilityState={kind === "checkbox" ? { checked: chosen, disabled } : { selected: chosen, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.choice, (pressed || disabled) && styles.dim]}
+      style={({ pressed }) => [styles.choice, nested && styles.nested, (pressed || disabled) && styles.dim]}
     >
-      <Icon name={icon} size={24} tintColor={chosen ? colors.clayText : colors.muted} />
-      <Text variant="body" style={styles.label}>
-        {label}
-      </Text>
+      <Icon name={icon} size={ICON} tintColor={chosen ? colors.clayText : colors.muted} />
+      <View style={styles.label}>
+        <Text variant="body">{label}</Text>
+        {detail ? (
+          <Text variant="callout" color={colors.muted}>
+            {detail}
+          </Text>
+        ) : null}
+      </View>
     </Pressable>
   );
 }
 
 /**
- * The print screen: what to print, which of the member's groups, and photos or not. Print reads
- * the list once, makes its PDF and opens the share sheet. Every failure is a message here that
- * keeps the choices.
+ * The print screen: what to print, which of the member's groups, and photos or not, or the name
+ * cards' style. Print reads the people once, makes the PDF and opens the share sheet. Every failure
+ * is a message here that keeps the choices.
  */
 export function PrintScreen() {
   const router = useRouter();
@@ -79,25 +107,39 @@ export function PrintScreen() {
   const [what, setWhat] = useState<(typeof WHAT_TO_PRINT)[number]["value"]>("contact-list");
   const [chosen, setChosen] = useState<string[]>([group.groupId]);
   const [withPhotos, setWithPhotos] = useState(true);
+  const [cardStyle, setCardStyle] = useState<NameCardStyle>("fold");
   const [status, setStatus] = useState<PrintStatus>("idle");
   const running = useRef(false);
 
   // The current group first, then the member's other groups; never the whole church.
   const offered = [group, ...groups.filter((g) => g.groupId !== group.groupId)];
   const busy = status === "making";
-  const message = printMessage(status, chosen.length);
+  const message = (what === "name-cards" ? nameCardsMessage : printMessage)(status, chosen.length);
+
+  // Runs once the PDF exists: the share sheet over this screen may stay open a long time.
+  const made = () => setStatus("idle");
+  const unread = (failure: "network" | "failed"): PrintStatus => (failure === "network" ? "offline" : "failed");
+
+  async function makeContactList(): Promise<PrintStatus> {
+    const read = await backend.contactList(viewer, group.groupId, chosen, withPhotos);
+    if (!read.ok) return unread(read.failure);
+    if (read.list.entries.length === 0) return "empty";
+    return (await printContactList(read.list, withPhotos, made)) ? "idle" : "failed";
+  }
+
+  async function makeNameCards(): Promise<PrintStatus> {
+    const read = await backend.nameCards(viewer, group.groupId, chosen);
+    if (!read.ok) return unread(read.failure);
+    if (read.cards.length === 0) return "empty";
+    return (await printNameCards(read.cards, cardStyle, made)) ? "idle" : "failed";
+  }
 
   async function print() {
     if (running.current || chosen.length === 0) return;
     running.current = true;
     setStatus("making");
     try {
-      const read = await backend.contactList(viewer, group.groupId, chosen, withPhotos);
-      if (!read.ok) return setStatus(read.failure === "network" ? "offline" : "failed");
-      if (read.list.entries.length === 0) return setStatus("empty");
-      // The list is made once the PDF exists; the sheet over this screen may stay open a long time.
-      const shown = await printContactList(read.list, withPhotos, () => setStatus("idle"));
-      setStatus(shown ? "idle" : "failed");
+      setStatus(await (what === "name-cards" ? makeNameCards() : makeContactList()));
     } catch {
       setStatus("failed");
     } finally {
@@ -138,10 +180,36 @@ export function PrintScreen() {
                   label={option.label}
                   chosen={what === option.value}
                   disabled={busy}
-                  onPress={() => setWhat(option.value)}
+                  onPress={() => {
+                    setStatus("idle");
+                    setWhat(option.value);
+                  }}
                   testID={`print-what-${option.value}`}
                 />
               ))}
+              {what === "name-cards" ? (
+                <>
+                  <Text variant="callout" color={colors.muted} style={styles.note}>
+                    {NAME_CARDS_INCLUDE_HIDDEN}
+                  </Text>
+                  {CARD_STYLES.map((option) => (
+                    <Choice
+                      key={option.value}
+                      kind="radio"
+                      nested
+                      label={option.label}
+                      detail={option.help}
+                      chosen={cardStyle === option.value}
+                      disabled={busy}
+                      onPress={() => {
+                        setStatus("idle");
+                        setCardStyle(option.value);
+                      }}
+                      testID={`print-style-${option.value}`}
+                    />
+                  ))}
+                </>
+              ) : null}
             </RowGroup>
           </View>
           <View style={wide && styles.section}>
@@ -162,24 +230,26 @@ export function PrintScreen() {
               ))}
             </RowGroup>
           </View>
-          <View style={wide && styles.section}>
-            <RowGroup title="Photos">
-              {PHOTO_CHOICES.map((option) => (
-                <Choice
-                  key={option.testID}
-                  kind="radio"
-                  label={option.label}
-                  chosen={withPhotos === option.value}
-                  disabled={busy}
-                  onPress={() => {
-                    setStatus("idle");
-                    setWithPhotos(option.value);
-                  }}
-                  testID={option.testID}
-                />
-              ))}
-            </RowGroup>
-          </View>
+          {what === "contact-list" ? (
+            <View style={wide && styles.section}>
+              <RowGroup title="Photos">
+                {PHOTO_CHOICES.map((option) => (
+                  <Choice
+                    key={option.testID}
+                    kind="radio"
+                    label={option.label}
+                    chosen={withPhotos === option.value}
+                    disabled={busy}
+                    onPress={() => {
+                      setStatus("idle");
+                      setWithPhotos(option.value);
+                    }}
+                    testID={option.testID}
+                  />
+                ))}
+              </RowGroup>
+            </View>
+          ) : null}
         </View>
         <View style={[styles.action, wide && styles.actionWide]}>
           <Button label={PRINT_LABEL} busy={busy} disabled={!canPrint(status, chosen.length)} onPress={() => void print()} testID="print-button" />
@@ -215,7 +285,10 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.hairline,
   },
   // Wraps inside the row, so a long group name grows the row instead of leaving it.
-  label: { flexShrink: 1 },
+  label: { flexShrink: 1, gap: space.xs },
+  // Level with the labels above, past their icon.
+  nested: { paddingLeft: NESTED },
+  note: { paddingLeft: NESTED, paddingRight: space.lg, paddingVertical: space.md },
   dim: { opacity: 0.7 },
   action: { gap: space.md, marginTop: space.xl },
   actionWide: { alignItems: "flex-start" },

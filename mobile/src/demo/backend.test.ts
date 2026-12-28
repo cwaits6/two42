@@ -1,3 +1,5 @@
+import { Image } from "react-native";
+
 import { buildGroupHome } from "@/screens/home/groupHome";
 import { readFileSync } from "node:fs";
 
@@ -948,6 +950,65 @@ describe("demo contact list", () => {
     expect(await backend.contactList(viewer, GROUP_C, [GROUP_A], true)).toEqual({ ok: false, failure: "failed" });
     expect(await backend.contactList(viewer, GROUP_A, ["no-such-group"], true)).toEqual({ ok: false, failure: "failed" });
     expect(await backend.contactList(viewer, GROUP_A, [], true)).toEqual({ ok: false, failure: "failed" });
+  });
+});
+
+describe("demo name cards", () => {
+  const [GROUP_A, GROUP_B, GROUP_C] = DEMO_GROUPS.map((group) => group.id);
+  // Jest gives a bundled picture no address.
+  beforeEach(() => void jest.spyOn(Image, "resolveAssetSource").mockReturnValue({ uri: "file:///person.png", width: 1, height: 1, scale: 1 }));
+  afterEach(() => jest.restoreAllMocks());
+  const signedIn = async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+    return { backend, viewer: (await backend.viewer())! };
+  };
+  const cardsOf = async (groupIds: string[]) => {
+    const { backend, viewer } = await signedIn();
+    const read = await backend.nameCards(viewer, GROUP_A, groupIds);
+    if (!read.ok) throw new Error(read.failure);
+    return read.cards;
+  };
+
+  it("makes one card for each person the directory names, the person printing included", async () => {
+    const { backend, viewer } = await signedIn();
+    const { people, rosters } = await backend.directory(viewer, [GROUP_A, GROUP_B]);
+    const cards = await cardsOf([GROUP_A, GROUP_B]);
+    const named = people.filter((p) => rosters[GROUP_A].has(p.id) || rosters[GROUP_B].has(p.id));
+    expect(cards).toHaveLength(named.length);
+    expect(cards.filter((c) => c.name === "Henry Mockingham")).toHaveLength(1);
+  });
+
+  it("names both groups, A to Z, for someone in two, and no group when one is chosen", async () => {
+    const both = await cardsOf([GROUP_B, GROUP_A]);
+    expect(both.some((c) => c.groups.length === 2)).toBe(true);
+    for (const { groups } of both) expect([["Group A"], ["Group B"], ["Group A", "Group B"]]).toContainEqual(groups);
+    expect((await cardsOf([GROUP_A])).every((c) => c.groups.length === 0)).toBe(true);
+  });
+
+  it("has people with a photo and people without one", async () => {
+    const cards = await cardsOf([GROUP_A, GROUP_B]);
+    expect(cards.some((c) => c.photo)).toBe(true);
+    expect(cards.some((c) => c.photo === null && c.initials)).toBe(true);
+  });
+
+  it("gives a person who hides their details a card of name and photo alone, and still no place on the contact list", async () => {
+    const { backend, viewer } = await signedIn();
+    const [cards, contacts] = await Promise.all([
+      backend.nameCards(viewer, GROUP_A, [GROUP_A, GROUP_B]),
+      backend.contactList(viewer, GROUP_A, [GROUP_A, GROUP_B], true),
+    ]);
+    if (!cards.ok || !contacts.ok) throw new Error("not read");
+    const ruth = cards.cards.find((c) => c.name === "Ruth Fixtureton");
+    expect(ruth).toEqual({ name: "Ruth Fixtureton", initials: "RF", photo: expect.any(String), groups: ["Group B"] });
+    expect(JSON.stringify(contacts.list)).not.toContain("Ruth Fixtureton");
+  });
+
+  it("makes no cards for a group the member is not in, or for no group", async () => {
+    const { backend, viewer } = await signedIn();
+    for (const [group, chosen] of [[GROUP_A, [GROUP_A, GROUP_C]], [GROUP_C, [GROUP_A]], [GROUP_A, ["no-such-group"]], [GROUP_A, []]] as const) {
+      expect(await backend.nameCards(viewer, group, [...chosen])).toEqual({ ok: false, failure: "failed" });
+    }
   });
 });
 
