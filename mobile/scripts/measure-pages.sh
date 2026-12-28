@@ -180,6 +180,9 @@ xcrun simctl install "$udid" build/ios-derived/Build/Products/Release-iphonesimu
 maestro --device "$udid" test -e EMAIL=admin@local.dev .maestro/sign-in.yaml
 maestro --device "$udid" test -e LINK=two42://measure -e "ARRIVED=Measuring pages" .maestro/open-first-link.yaml
 
+# Other work on this Mac slows every page, so the table says how busy it was.
+load() { sysctl -n vm.loadavg | awk '{ print $2 ", " $3 ", " $4 }'; }
+load_start=$(load)
 say "Measuring; the simulator opens pages by itself for about half an hour"
 result="$(xcrun simctl get_app_container "$udid" app.two42.mobile data)/Documents/measure.json"
 app_pid() { xcrun simctl spawn "$udid" launchctl list | awk '/UIKitApplication:app\.two42\.mobile/ { print $1 }'; }
@@ -198,16 +201,21 @@ while :; do
     pages) [ -n "$memory_pages" ] || memory_pages=$(held) ;;
     many) [ -n "$memory_many" ] || memory_many=$(held) ;;
     done) break ;;
-    failed) die "The app stopped measuring; its log says why (xcrun simctl spawn $udid log show)." ;;
+    failed)
+      xcrun simctl spawn "$udid" log show --last 5m --predicate 'process == "two42"' >"$out/$label-app.log" 2>&1 || true
+      die "The app stopped measuring; see $out/$label-app.log"
+      ;;
   esac
   [ "$(date +%s)" -lt "$deadline" ] || die "The app did not finish within 90 minutes."
   sleep 2
 done
 
+load_end=$(load)
 cp "$result" "$out/$label.json"
 device=$(xcrun simctl list devicetypes -j | jq -r --arg t "$type" '.devicetypes[] | select(.identifier == $t) | .name')
 {
   echo "$device simulator, ${runtime##*.}, Release build, 300 people, $EXPO_PUBLIC_MEASURE_DELAY_MS ms added to each request."
+  echo "Load average of the Mac over 1, 5 and 15 minutes: $load_start at the start of the timing, $load_end at the end."
   echo
   echo "| Page | Kind | First opening, ms | Later openings, ms (median of 5) | Requests, first | Requests, later |"
   echo "|---|---|---|---|---|---|"

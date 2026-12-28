@@ -760,7 +760,9 @@ made-up people. The app opens each page in the list in
 `src/app/(member)/measure.tsx` six times, and reports the first opening, the
 median of the other five, and how many requests each made. It then opens 200
 more pages. The script reads the memory the app holds at the start, after the
-listed pages and after those 200. Run it on two checkouts to compare them.
+listed pages and after those 200. Run it on two checkouts to compare them, one
+after the other: the table gives the Mac's load average, and two runs compare
+only when their loads are close.
 
 It runs its own database in a temporary folder, never the shared local stack,
 and stops it at the end. It builds the web app and the phone app, so it
