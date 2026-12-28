@@ -10425,7 +10425,7 @@ CREATE OR REPLACE FUNCTION "public"."family_directory_people"("_family_id" "uuid
     'first_name', case
       when public.is_child_without_account(fm.relationship, (
         select c.id from public.profiles c
-         where c.id = fm.claimed_profile_id and c.org_id = fm.org_id and c.has_login))
+         where c.id = fm.claimed_profile_id and c.org_id = fm.org_id and c.has_login), fm.listed_as_adult)
         then coalesce(nullif(btrim(fm.preferred_name), ''), fm.first_name)
       else fm.first_name
     end,
@@ -10437,7 +10437,8 @@ CREATE OR REPLACE FUNCTION "public"."family_directory_people"("_family_id" "uuid
     'birth_month', fm.birth_month,
     'birth_day', fm.birth_day,
     'claimed_profile_id', fm.claimed_profile_id,
-    'graduation_year', fm.graduation_year
+    'graduation_year', fm.graduation_year,
+    'listed_as_adult', fm.listed_as_adult
   ) order by fm.relationship)
   -- A gate in WHERE that names no column of fm runs before the scan, so a
   -- household listing nobody would pay for it. Here it runs at the first row.
@@ -10476,11 +10477,12 @@ declare
   _family_id uuid;
   _relationship text;
   _claimed_profile_id uuid;
+  _listed_as_adult boolean;
 begin
   -- FOR SHARE: of an invite and a relabel the later one waits, so one always sees the other.
   -- Unfiltered, because a filter on relationship would leave an adult unlocked.
-  select fm.family_id, fm.relationship, fm.claimed_profile_id
-    into _family_id, _relationship, _claimed_profile_id
+  select fm.family_id, fm.relationship, fm.claimed_profile_id, fm.listed_as_adult
+    into _family_id, _relationship, _claimed_profile_id, _listed_as_adult
     from public.family_members fm
    where fm.id = new.family_member_id
      and fm.org_id = new.org_id
@@ -10493,7 +10495,7 @@ begin
       using errcode = 'HP003';
   end if;
 
-  if public.is_child_without_account(_relationship, _claimed_profile_id) then
+  if public.is_child_without_account(_relationship, _claimed_profile_id, _listed_as_adult) then
     raise exception 'family_invites: a child without an account cannot be invited'
       using errcode = 'HP002';
   end if;
@@ -10514,7 +10516,7 @@ CREATE OR REPLACE FUNCTION "public"."family_members_clear_child_year"() RETURNS 
     SET "search_path" TO ''
     AS $$
 begin
-  if public.is_child_without_account(new.relationship, new.claimed_profile_id) then
+  if public.is_child_without_account(new.relationship, new.claimed_profile_id, new.listed_as_adult) then
     new.birth_year := null;
   end if;
   return new;
@@ -10526,6 +10528,27 @@ ALTER FUNCTION "public"."family_members_clear_child_year"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."family_members_clear_child_year"() IS 'The one rule that keeps a birth year off a child without an account, whichever app version, route or script writes the row.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."family_members_keep_listed_as_adult"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if current_user in ('anon', 'authenticated')
+     and new.listed_as_adult is distinct from (tg_op = 'UPDATE' and old.listed_as_adult) then
+    raise exception 'listed_as_adult cannot be changed' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."family_members_keep_listed_as_adult"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."family_members_keep_listed_as_adult"() IS 'Keeps client roles from marking a listing as an adult''s, or unmarking it. Only a church admin''s invite, on the service role, marks one.';
 
 
 
@@ -10562,7 +10585,7 @@ declare
 begin
   update public.family_members
      set birth_year = null
-   where public.is_child_without_account(relationship, claimed_profile_id)
+   where public.is_child_without_account(relationship, claimed_profile_id, listed_as_adult)
      and birth_year is not null;
   get diagnostics _n = row_count;
   _counts := _counts || jsonb_build_object('child_birth_year', _n);
@@ -10571,7 +10594,7 @@ begin
    using public.family_invites fi, public.family_members fm
    where fm.id = fi.family_member_id
      and fm.org_id = fi.org_id
-     and public.is_child_without_account(fm.relationship, fm.claimed_profile_id)
+     and public.is_child_without_account(fm.relationship, fm.claimed_profile_id, fm.listed_as_adult)
      and fi.accepted_at is null
      and ar.invite_token = fi.token
      and ar.org_id = fi.org_id
@@ -10584,7 +10607,7 @@ begin
    using public.family_members fm
    where fm.id = fi.family_member_id
      and fm.org_id = fi.org_id
-     and public.is_child_without_account(fm.relationship, fm.claimed_profile_id);
+     and public.is_child_without_account(fm.relationship, fm.claimed_profile_id, fm.listed_as_adult);
   get diagnostics _n = row_count;
   _counts := _counts || jsonb_build_object('child_invites', _n);
 
@@ -10636,8 +10659,8 @@ CREATE OR REPLACE FUNCTION "public"."family_members_retire_child_invites"() RETU
     SET "search_path" TO ''
     AS $$
 begin
-  if public.is_child_without_account(new.relationship, new.claimed_profile_id)
-     and not public.is_child_without_account(old.relationship, old.claimed_profile_id) then
+  if public.is_child_without_account(new.relationship, new.claimed_profile_id, new.listed_as_adult)
+     and not public.is_child_without_account(old.relationship, old.claimed_profile_id, old.listed_as_adult) then
     delete from public.access_requests ar
      using public.family_invites fi
      where fi.family_member_id = new.id
@@ -12259,7 +12282,22 @@ $$;
 ALTER FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid") IS 'A person listed as a child with no account of their own. A child with an account is an adult child.';
+COMMENT ON FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid") IS 'Deprecated: use is_child_without_account(text, uuid, boolean). This one can''t tell an adult a church admin invited from a child.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid", "_listed_as_adult" boolean) RETURNS boolean
+    LANGUAGE "sql" IMMUTABLE PARALLEL SAFE
+    AS $$
+  select _relationship is not distinct from 'child' and _claimed_profile_id is null
+     and _listed_as_adult is not true;
+$$;
+
+
+ALTER FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid", "_listed_as_adult" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid", "_listed_as_adult" boolean) IS 'A person listed as a child with no account of their own. A child with an account is an adult child, and so is one a church admin''s invite listed.';
 
 
 
@@ -12703,6 +12741,44 @@ ALTER FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_package
 
 
 COMMENT ON FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) IS 'Adds one-time key packages to one of the caller''s own devices and returns how many it now has unclaimed. A package the device uploaded before, claimed or not, is not stored again, so an upload can be sent twice. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006). MS005 for an empty batch, a package over 4096 bytes, or more than 100 unclaimed.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mark_invited_listings_as_adult"() RETURNS integer
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+declare
+  _marked integer;
+begin
+  update public.family_members fm
+     set listed_as_adult = true
+   where fm.claimed_profile_id is null
+     and not fm.listed_as_adult
+     and exists (
+       select 1
+         from public.family_invites fi
+         join public.access_requests ar
+           on ar.invite_token = fi.token
+          and ar.org_id = fi.org_id
+        where fi.family_member_id = fm.id
+          and fi.org_id = fm.org_id
+          and ar.status = 'approved'
+          and ar.reviewed_by is not distinct from fi.created_by
+          and ar.created_at between fi.created_at and fi.created_at + interval '1 minute'
+          and ar.reviewed_at between ar.created_at - interval '1 minute' and ar.created_at + interval '1 minute'
+          and ar.token_expires_at = ar.reviewed_at + interval '336 hours'
+     );
+  get diagnostics _marked = row_count;
+  return _marked;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mark_invited_listings_as_adult"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mark_invited_listings_as_adult"() IS 'Marks the unclaimed listings that church admin invites wrote before listed_as_adult existed. Returns how many it marked. Run once by its migration.';
 
 
 
@@ -15872,6 +15948,7 @@ begin
   -- The name key folds case, Latin accents, spaces and punctuation.
   select m.id into _id from public.family_members m
    where m.org_id = _me.org_id and m.family_id = _me.family_id and m.relationship = 'child'
+     and not m.listed_as_adult
      and lower(regexp_replace(regexp_replace(normalize(coalesce(m.first_name, ''), NFKD), '([A-Za-z])[\u0300-\u036f]+', '\1', 'g'), '[[:space:][:punct:]]', '', 'g'))
        = lower(regexp_replace(regexp_replace(normalize(_s.first_name, NFKD), '([A-Za-z])[\u0300-\u036f]+', '\1', 'g'), '[[:space:][:punct:]]', '', 'g'))
      and lower(regexp_replace(regexp_replace(normalize(coalesce(m.last_name, ''), NFKD), '([A-Za-z])[\u0300-\u036f]+', '\1', 'g'), '[[:space:][:punct:]]', '', 'g'))
@@ -24624,6 +24701,7 @@ CREATE TABLE IF NOT EXISTS "public"."family_members" (
     "org_id" "uuid" DEFAULT "public"."app_current_org_id"() NOT NULL,
     "graduation_year" smallint,
     "setup_key" "uuid",
+    "listed_as_adult" boolean DEFAULT false NOT NULL,
     CONSTRAINT "family_members_birth_day_check" CHECK ((("birth_day" >= 1) AND ("birth_day" <= 31))),
     CONSTRAINT "family_members_birth_month_check" CHECK ((("birth_month" >= 1) AND ("birth_month" <= 12))),
     CONSTRAINT "family_members_birth_year_check" CHECK ((("birth_year" >= 1900) AND ("birth_year" <= 2100))),
@@ -24640,6 +24718,10 @@ COMMENT ON COLUMN "public"."family_members"."graduation_year" IS 'Expected high-
 
 
 COMMENT ON COLUMN "public"."family_members"."setup_key" IS 'Client-made key, set only for people added in first-time setup. Unique per household, so a repeated save adds each person once.';
+
+
+
+COMMENT ON COLUMN "public"."family_members"."listed_as_adult" IS 'Written by a church admin''s invite: the person is an adult whatever their relationship says, so a Child listing here is not a child without an account. Client roles can''t set it.';
 
 
 
@@ -29758,6 +29840,10 @@ CREATE OR REPLACE TRIGGER "family_invites_refuse_child" BEFORE INSERT OR UPDATE 
 
 
 CREATE OR REPLACE TRIGGER "family_members_clear_child_year" BEFORE INSERT OR UPDATE ON "public"."family_members" FOR EACH ROW EXECUTE FUNCTION "public"."family_members_clear_child_year"();
+
+
+
+CREATE OR REPLACE TRIGGER "family_members_keep_listed_as_adult" BEFORE INSERT OR UPDATE ON "public"."family_members" FOR EACH ROW EXECUTE FUNCTION "public"."family_members_keep_listed_as_adult"();
 
 
 
@@ -35884,6 +35970,11 @@ GRANT ALL ON FUNCTION "public"."family_members_clear_child_year"() TO "service_r
 
 
 
+REVOKE ALL ON FUNCTION "public"."family_members_keep_listed_as_adult"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."family_members_keep_listed_as_adult"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."family_members_photo_own_folder"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."family_members_photo_own_folder"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."family_members_photo_own_folder"() TO "service_role";
@@ -36096,6 +36187,12 @@ GRANT ALL ON FUNCTION "public"."is_child_without_account"("_relationship" "text"
 
 
 
+REVOKE ALL ON FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid", "_listed_as_adult" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid", "_listed_as_adult" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."is_child_without_account"("_relationship" "text", "_claimed_profile_id" "uuid", "_listed_as_adult" boolean) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."is_group_leader"("_group_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."is_group_leader"("_group_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."is_group_leader"("_group_id" "uuid") TO "service_role";
@@ -36175,6 +36272,10 @@ GRANT ALL ON FUNCTION "public"."key_packages_remaining"("_device_id" "uuid") TO 
 REVOKE ALL ON FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."key_packages_upload"("_device_id" "uuid", "_key_packages" "bytea"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mark_invited_listings_as_adult"() FROM PUBLIC;
 
 
 
