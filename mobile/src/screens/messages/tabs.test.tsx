@@ -197,6 +197,29 @@ describe("the tab bar", () => {
     expect(mockItems.size).toBe(0);
   });
 
+  it("keeps the tab away while the app, back at the front, asks again after learning Messages is off", async () => {
+    enabled.mockResolvedValueOnce(false).mockReturnValue(unanswered());
+    await render(<GroupTabs />);
+    await waitFor(() => expect(tabs()).toEqual(WITHOUT));
+    await toFront();
+    expect(enabled).toHaveBeenCalledTimes(2);
+    expect(tabs()).toEqual(WITHOUT);
+  });
+
+  it("keeps the tab and goes on listening while the app asks again, when an earlier start had Messages off", async () => {
+    mockItems.set("two42.messagesOff", "me");
+    const stop = jest.fn();
+    watch.mockReturnValue(stop);
+    enabled.mockResolvedValueOnce(true).mockReturnValue(unanswered());
+    await render(<GroupTabs />);
+    await waitFor(() => expect(tabs()).toEqual(ALL));
+    await toFront();
+    expect(enabled).toHaveBeenCalledTimes(2);
+    expect(tabs()).toEqual(ALL);
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
   it("keeps the newest read's answer when an older read answers after it", async () => {
     let answerFirst: (on: boolean) => void = () => {};
     enabled.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve))).mockResolvedValueOnce(true);
