@@ -113,6 +113,26 @@ take 20
 check "a check killed outright frees the turn once everything under it has ended" \
   "0 ran cleaned " "$status $(cat "$tmp/out") $(cat "$tmp/cleaned") $(left)"
 
+# Something started only once the stop has begun, which outlives its parent.
+cat >"$tmp/starts-late.sh" <<'CHECK'
+trap '(sleep 2; echo late >"$1/late") & sleep 1; exit 143' TERM
+echo "$$" >"$1/holding.partial"
+mv "$1/holding.partial" "$1/holding"
+sleep 60 &
+wait
+CHECK
+rm -f "$tmp/holding"
+"$HERE/phone-check-turn.sh" 0 bash "$tmp/starts-late.sh" "$tmp" &
+holder=$!
+for _ in $(seq 1 100); do
+  [ ! -s "$tmp/holding" ] || break
+  sleep 0.1
+done
+kill "$holder"
+wait "$holder" 2>/dev/null || true
+holder=
+check "a stop also waits for what is started while it is stopping" late "$(cat "$tmp/late" 2>/dev/null || true)"
+
 status=0
 "$HERE/phone-check-turn.sh" soon true >"$tmp/out" 2>&1 || status=$?
 check "a wait that is not a number is refused" 2 "$status"
