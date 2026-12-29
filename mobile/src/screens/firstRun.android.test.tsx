@@ -444,6 +444,33 @@ describe("joining a household in Android's first-run setup", () => {
     await waitFor(() => expect(held.size).toBe(0));
     listen.mockRestore();
   });
+
+  it("holds the phone's Back after the save too, until the wait for the member read ends", async () => {
+    jest.useFakeTimers();
+    const held = new Set<Parameters<typeof BackHandler.addEventListener>[1]>();
+    const listen = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_name, handler) => {
+      held.add(handler);
+      return { remove: () => held.delete(handler) };
+    });
+    try {
+      mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+      await drawn(inSetup(<Work />));
+      await fireEvent.press(screen.getByTestId("setup-finish"));
+      expect(mocked.finishSetup).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        jest.advanceTimersByTime(9_999);
+      });
+      expect(screen.getByText("Saving…")).toBeTruthy();
+      expect([...held].map((back) => back({} as never))).toEqual([true]);
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(held.size).toBe(0);
+    } finally {
+      listen.mockRestore();
+      jest.useRealTimers();
+    }
+  });
 });
 
 function saved() {
