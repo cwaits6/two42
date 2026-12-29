@@ -57,12 +57,14 @@ appId: app.two42.mobile
           commands:
             - tapOn:
                 point: "50%,37%"
-      # Android's share sheet closes on Back.
+      # On Android a file app saves the list, and the flow's check opens it.
       - runFlow:
           when:
             platform: Android
-          commands:
-            - back
+          file: steps/save-shared-file.yaml
+          env:
+            NAME: "attendee-list-canoe-trip-.*\\.csv"
+            SHOT: ${SHOT}-1c-save-list
       - extendedWaitUntil:
           notVisible: ".*attendee-list-canoe-trip-.*"
           timeout: 10000

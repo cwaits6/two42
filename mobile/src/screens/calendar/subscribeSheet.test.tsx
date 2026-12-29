@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
-import { Alert, Linking, Platform, Share } from "react-native";
+import { Alert, Linking, Platform, ScrollView, Share } from "react-native";
 
 import SubscribeCalendar from "@/app/(member)/subscribe-calendar";
 import type { GroupMembership, Viewer } from "@/data/types";
@@ -149,11 +149,13 @@ describe("the Subscribe sheet on Android", () => {
   const webcal = (link: string) => link.replace("https:", "webcal:");
   let alert: jest.SpyInstance;
   let share: jest.SpyInstance;
+  let scrollTo: jest.SpyInstance;
   let os: { restore(): void };
 
   beforeEach(() => {
     os = jest.replaceProperty(Platform, "OS", "android");
     alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo(): void }, "scrollTo");
     share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
     open.mockImplementation(async (url: string) => {
       throw new Error(`Could not open URL '${url}': No Activity found to handle Intent`);
@@ -168,6 +170,17 @@ describe("the Subscribe sheet on Android", () => {
     expect(open.mock.calls).toEqual([[webcal(feed("g1"))]]);
     expect(mockBack).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(TITLE)).toBeNull();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("scrolls to the message each time it appears, for a member who scrolled down to a group", async () => {
+    await renderSheet([a, b]);
+    expect(scrollTo).not.toHaveBeenCalled();
+    await press("subscribe-g2");
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    expect(scrollTo.mock.calls).toEqual([[{ y: 0, animated: false }]]);
+    await press("subscribe-g1");
+    expect(scrollTo).toHaveBeenCalledTimes(2);
   });
 
   it("stays open with the message when no app opens the link, and copies and shares its web address", async () => {

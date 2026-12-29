@@ -2,6 +2,13 @@
 none|mobile/.maestro/run-android.sh
 none|mobile/.maestro/android-holds.txt
 none|mobile/.maestro/android-minutes.txt
+# The file app that saves what a flow shares, and the check that opens it.
+account directory event-messages|mobile/.maestro/android-file-app.sh
+account directory event-messages|mobile/.maestro/open-saved-file.sh
+account directory event-messages|mobile/.maestro/steps/save-shared-file.yaml
+account|mobile/.maestro/checks/android/settings.sh
+directory|mobile/.maestro/checks/android/directory.sh
+event-messages|mobile/.maestro/checks/android/event-messages.sh
 # The Android form of the contact form's check of what was saved.
 contact-form|mobile/.maestro/checks/android/contact-form.sh
 # Opens the app's https links, which links.yaml does not.

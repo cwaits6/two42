@@ -538,6 +538,14 @@ tapping it; and match no text the system draws, which differs between
 Android versions. A system dialog's buttons have the ids `android:id/button1`
 (the confirming one), `button2` and `button3`.
 
+A file shared on Android is proven by saving it. `steps/save-shared-file.yaml`
+picks Material Files, an open-source file app, in the share sheet and saves
+the file to the emulator's Downloads; the flow's script in `checks/android/`
+then runs `open-saved-file.sh`, which reads the saved file and opens it in
+that app. `run-android.sh` installs the app only when a chosen flow uses the
+step. `android-file-app.sh` names its version and SHA-256 and keeps the
+download in `~/.cache/two42-android-file-app`.
+
 ### When each run happens
 
 | Run | When | What it does |
