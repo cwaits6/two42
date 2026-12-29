@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { measure } from "@/shared/measure";
 import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
@@ -11,6 +13,7 @@ import { Text } from "./Text";
 /** A skeleton of a list, so loading never looks like an empty or failed page. */
 export function Loading({ rows = 3, label }: { rows?: number; label: string }) {
   const styles = useStyles();
+  useEffect(() => measure.firstLoad(), []);
   return (
     <View accessible accessibilityLabel={label} accessibilityState={{ busy: true }} style={styles.stack}>
       {Array.from({ length: rows }, (_, i) => (

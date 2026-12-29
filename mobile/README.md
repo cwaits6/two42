@@ -771,8 +771,9 @@ takes the same turn as `ios:check` and `android:check`, and needs what
 `ios:check` needs, plus Docker.
 
 Each request waits 60 ms longer than it needs, because the database is on the
-same Mac; `EXPO_PUBLIC_MEASURE_DELAY_MS` changes that. A conversation is timed
-only when the account has one, and a new database has none.
+same Mac; `EXPO_PUBLIC_MEASURE_DELAY_MS` changes that. A page counts as
+open once no part of it is still in its first read and it shows no loading state.
+The conversation it times is a new one with no messages.
 
 ## Run it on the Simulator
 

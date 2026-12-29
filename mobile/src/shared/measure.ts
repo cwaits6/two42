@@ -15,7 +15,7 @@ export function createMeasure(on: boolean) {
   let waiting = 0;
   let wrapped = false;
   return {
-    /** A page began a read with nothing to show. Returns what to call once it has ended. */
+    /** A page began a read with nothing to show, or shows a loading state. Returns what to call once that has ended. */
     firstLoad(): () => void {
       if (!on) return nothing;
       loading += 1;

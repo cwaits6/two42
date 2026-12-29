@@ -34,11 +34,13 @@ async function plan(viewer: Viewer, group: GroupMembership): Promise<{ pages: Me
     backend.churchPeople(viewer),
     backend.directory(viewer, [group.groupId]),
   ]);
-  // A chat needs another phone set up for Messages, so a new database has none.
-  const chats = await backend.conversations(viewer).catch(() => []);
   const event = events.find((e) => e.title === "Event 1") ?? events[0];
   const team = serving.teams.find((t) => t.name === "Team 1") ?? serving.teams[0];
   const person = directory.people.find((p) => p.family_id && p.id !== viewer.userId) ?? directory.people[0];
+  // The offer to back messages up comes before the list until it is answered.
+  await backend.setUpMessages(viewer);
+  await backend.dismissBackupOffer(viewer);
+  const chat = await backend.startDirect(viewer, person.id);
   const g = `/g/${group.groupId}`;
   const list = (kind: MeasuredKind, entries: [name: string, href: string | null][]) =>
     entries.flatMap(([name, href]) => (href ? [{ name, kind, href }] : []));
@@ -60,7 +62,7 @@ async function plan(viewer: Viewer, group: GroupMembership): Promise<{ pages: Me
         ["Supper club", `${g}/group/supper-club`],
         ["About", `${g}/group/about`],
         ["Messages", `${g}/messages`],
-        ["A conversation", chats.length > 0 ? `${g}/messages/${chats[0].id}` : null],
+        ["A conversation", chat.ok ? `${g}/messages/${chat.conversationId}` : null],
         ["Group settings", `${g}/group/settings`],
         ["My profile", "/profile/my-profile"],
         ["Household", "/profile/household"],
@@ -98,13 +100,16 @@ async function plan(viewer: Viewer, group: GroupMembership): Promise<{ pages: Me
   };
 }
 
-async function run(phone: Phone, open: () => void, viewer: Viewer, group: GroupMembership): Promise<void> {
+async function run(phone: Phone, open: (href: string) => void, viewer: Viewer, group: GroupMembership): Promise<void> {
   measure.watchRequests(globalThis);
   let results: PageResult[] = [];
   try {
     const { pages, many } = await plan(viewer, group);
-    // The tabs open with their own pages, which would count in with the first page measured.
-    open();
+    // The tabs open with their own pages, which would count in with the first page measured. Messages
+    // shows its loading state until it is first opened.
+    open(`/g/${group.groupId}/messages`);
+    await wait(REST_FOR_MEMORY_MS);
+    open(`/g/${group.groupId}/group`);
     await wait(REST_FOR_MEMORY_MS);
     save("start", [], 0);
     await wait(REST_FOR_MEMORY_MS);
@@ -159,7 +164,7 @@ export default function MeasureScreen() {
         frame,
         wait,
       },
-      () => router.navigate(base),
+      (href) => router.navigate(href as Href),
       viewer,
       group,
     );

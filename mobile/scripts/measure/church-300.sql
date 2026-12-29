@@ -30,7 +30,7 @@ DECLARE
 BEGIN
   SELECT id INTO STRICT _group_a FROM public.groups WHERE org_id = _org AND name = 'Group A';
   SELECT id INTO STRICT _calendar FROM public.event_calendars WHERE org_id = _org AND group_id = _group_a ORDER BY created_at, id LIMIT 1;
-  UPDATE public.organizations SET directory_visibility = 'org' WHERE id = _org;
+  UPDATE public.organizations SET directory_visibility = 'org', messages_enabled = true WHERE id = _org;
 
   SELECT 300 - (SELECT count(*) FROM public.profiles WHERE org_id = _org)
              - (SELECT count(*) FROM public.family_members WHERE org_id = _org)
