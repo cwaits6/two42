@@ -77,6 +77,12 @@ function everyDateOf(read: EveryDateRead, eventId: string, userId: string): RowR
   };
 }
 
+/** `read` with no answers at all when it names them as unread, so keepNamedParts can't bring back ones that have changed since. */
+export function withoutUnreadAnswers(read: EveryDateRead): EveryDateRead {
+  if (!read.unread?.includes("answers")) return read;
+  return { ...read, answers: null, unread: read.unread.filter((part) => part !== "answers") };
+}
+
 /** Tapping the current answer again clears it, as on the event's page. */
 export function nextStatus(current: RsvpStatus | null, picked: RsvpStatus): RsvpStatus | null {
   return current === picked ? null : picked;

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
@@ -15,9 +15,17 @@ const viewer = { userId: "me", orgId: "o1", firstName: "Henry", preferredName: n
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: (stored: string | null) => (stored ? `signed:${stored}` : null), usePhotoLink: () => null }));
+const mockFocusEffects = new Set<() => void>();
+const focus = () => act(async () => [...mockFocusEffects].forEach((effect) => effect()));
 jest.mock("expo-router", () => ({
+  useFocusEffect: (effect: () => void) => {
+    const { useEffect } = jest.requireActual("react");
+    useEffect(() => {
+      mockFocusEffects.add(effect);
+      return () => void mockFocusEffects.delete(effect);
+    }, [effect]);
+  },
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
-  useFocusEffect: (run: () => void) => jest.requireActual("react").useEffect(run, [run]),
 }));
 jest.mock("./TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups() }) }));
@@ -58,6 +66,7 @@ async function show() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFocusEffects.clear();
   counts.mockResolvedValue({ a: 2 });
   prayerCounts.mockResolvedValue({ a: 1 });
   discovery.mockResolvedValue(true);
@@ -96,6 +105,16 @@ describe("All groups Home", () => {
     await show();
     expect(screen.getByText("Group A")).toBeTruthy();
     expect(screen.queryByText(/prayer request/)).toBeNull();
+  });
+
+  it("keeps the counts it showed when a return to the page can't read them", async () => {
+    await show();
+    counts.mockRejectedValue(new Error("offline"));
+    // The first is the page opening, which has read already.
+    await focus();
+    await focus();
+    expect(counts).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("2 announcements · 1 prayer request")).toBeTruthy();
   });
 
   it("shows an event's cover photo this week, its description read with the row", async () => {

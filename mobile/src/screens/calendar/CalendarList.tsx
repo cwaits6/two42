@@ -22,7 +22,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { readUpcomingAcross, visibleEvents } from "./allGroups";
-import { everyDateName, isEveryDateName, listReply, nextStatus, replyKeyName, withReply, type RowReply } from "./listReplies";
+import { everyDateName, isEveryDateName, listReply, nextStatus, replyKeyName, withoutUnreadAnswers, withReply, type RowReply } from "./listReplies";
 import { useEventChanges } from "./eventChanges";
 import { ListRow } from "./ListRow";
 import { occurrenceKey } from "./occurrence";
@@ -115,9 +115,10 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
         if (writes.current === began) {
           // What the household said for every date stays when it couldn't be read, unless it was just changed here.
           const changed = [...unread.current].some(isEveryDateName);
+          const said = changed ? withoutUnreadAnswers(everyDate) : everyDate;
           updateData((loaded) => {
-            const next = keepNamedParts(loaded, { ...loaded, replies, spots, everyDate });
-            return everyDate.answers || changed ? next : { ...next, everyDate: loaded.everyDate };
+            const next = keepNamedParts(loaded, { ...loaded, replies, spots, everyDate: said });
+            return said.answers || changed ? next : { ...next, everyDate: loaded.everyDate };
           });
           settleUnread();
         } else if (rowsSaving.current === 0) readReplies();

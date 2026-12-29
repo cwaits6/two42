@@ -337,6 +337,19 @@ describe("a date with a spot limit on the List", () => {
     expect(screen.queryByText("You’re going.")).toBeNull();
   });
 
+  it("still says Full when a reply saved elsewhere reads the rows again and the places can't be read", async () => {
+    jest.mocked(backend.listSpots).mockResolvedValue(listSpots(3));
+    await renderList();
+    expect(row().getByText("Full")).toBeTruthy();
+    jest.mocked(backend.listSpots).mockResolvedValue({
+      ...listSpots(3),
+      read: { spots: [], positions: [], hostedIds: [], unread: ["spots", "positions"] },
+    });
+    await act(async () => publishReply({ eventId: "s1", date: null, from: "elsewhere" }));
+    expect(backend.listSpots).toHaveBeenCalledTimes(2);
+    expect(row().getByText("Full")).toBeTruthy();
+  });
+
   it("loads the list again when the saved answer can't be read back", async () => {
     jest.mocked(backend.listSpots).mockResolvedValue(listSpots(1));
     await renderList();
@@ -411,6 +424,22 @@ describe("the choice for every date on a List row", () => {
     await fireEvent.press(every("no"));
     await act(async () => {});
     expect(screen.queryByText("Every date")).toBeNull();
+  });
+
+  it("doesn't go back to the answer from before when one was saved here and only some answers can be read", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ u1: "no" }));
+    await renderList();
+    expect(every("no").props.accessibilityState.selected).toBe(true);
+    // As when the series of a date edited on its own can't be read.
+    const partly = { ...everyDate({ u1: "yes" }), unread: ["answers", "repeatingIds", "askingIds"] };
+    jest.mocked(backend.everyDateAnswers).mockResolvedValueOnce(everyDate({ u1: "no" })).mockResolvedValue(partly);
+    await fireEvent.press(every("yes"));
+    await act(async () => {});
+    expect(backend.setEveryDate).toHaveBeenCalledWith(viewer, study, ["u1"], "yes");
+    expect(screen.queryByText("Every date")).toBeNull();
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ u1: "yes" }));
+    await act(async () => publishReply({ eventId: "s1", date: null, from: "elsewhere" }));
+    expect(every("yes").props.accessibilityState.selected).toBe(true);
   });
 
   it("reads again after a date is cleared where the answers for every date couldn't be read", async () => {
