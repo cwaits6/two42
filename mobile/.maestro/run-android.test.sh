@@ -170,7 +170,7 @@ done
 check "the workflow's Android job passes the changed and the added paths" 1 \
   "$(grep -cF '.maestro/run-android.sh --changed "$CHANGED" --added "$ADDED" $PART' "$workflow" || true)"
 check "the Android job lists the paths as the simulator job does" 2 \
-  "$(grep -cF 'git diff --name-only --no-renames "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/changed-paths"' "$workflow" || true)"
+  "$(grep -cE 'git diff --name-only --no-renames "origin/\$BASE_REF\.\.\.HEAD" >"\$RUNNER_TEMP/(changed|all)-paths"' "$workflow" || true)"
 # When the Android job starts, what it runs then, and what its result says.
 # job NAME: that job's lines in the workflow.
 job() { awk -v name="  $1:" '$0 == name { on = 1; print; next } on && /^  [a-z]/ { exit } on && !/^ *#/' "$workflow"; }

@@ -94,7 +94,7 @@ No required check is in this list. A pull request does not wait on these, but fi
 
 | Job | Runs for a change to |
 | --- | --- |
-| iPhone simulator jobs on macOS (`mobile.yml`) | `mobile/` or the workflow |
+| iPhone simulator jobs on macOS (`mobile.yml`) | `mobile/` or the workflow, unless every phone file it changes is Android-only |
 | Android emulator jobs on Linux (`mobile.yml`) | `mobile/` or the workflow |
 | Encryption library for iOS on macOS (`mobile-mls-binaries.yml`) | the Rust crate, `build-ios.sh`, the checksum scripts, `checksums.txt` or the workflow |
 | ZAP baseline scan (`zap-pr.yml`) | anything the web app is built from; not `mobile/`, `docs-site/`, `docs/` or Markdown files |
@@ -107,6 +107,10 @@ GitHub's macOS runners are few, and a job can wait a long time for one. A macOS 
 - The `ios-screenshots` label added to a pull request.
 - The full simulator run: nightly, by hand, and before each TestFlight build. GitHub starts this repository's scheduled runs hours late, so the watch job, which runs every four hours, starts the night's full run on `main` once 06:00 UTC has passed and none has started; a late nightly schedule then skips its macOS jobs. The rule is `mobile/scripts/sim-run-nightly.sh`.
 - A change to the encryption library's Rust crate or its iOS build, as in the table above.
+
+A pull request whose phone changes can only reach Android starts no simulator job and runs the Android emulator jobs alone. Android-only means a `.android.ts` or `.android.tsx` file, a module's `android/` folder, or a script only the Android run uses; unit tests and Markdown files count for neither phone. Every other file under `mobile/` counts as shared. The rule is `mobile/scripts/iphone-paths.sh`, and `npm run ios:check` with no group named follows it too: with nothing to check, it passes at once.
+
+A change to `.github/workflows/mobile.yml` alone runs the tab flow, not every flow.
 
 A pull request that changes only web files (`app/`, `components/`, `lib/`) or `docs-site/` starts no macOS job. "Mobile iOS simulator smoke test" is skipped for it. If the changed paths cannot be listed, or one of them has a character outside ASCII, the macOS job runs.
 

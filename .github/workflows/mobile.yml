@@ -10,8 +10,10 @@ name: Mobile
 # the release version mobile/app.config.test.ts compares the app's with. On a
 # push to main it starts only for the paths below. The macOS job starts only
 # for a change to APP_PATHS in the app-changes job, on a pull request and on a
-# push to main alike. The Android emulator job, on Linux, starts for the same
-# changes on a pull request, and never on a push to main.
+# push to main alike, except that a pull request whose phone changes can only
+# reach Android starts none (mobile/scripts/iphone-paths.sh). The Android
+# emulator job, on Linux, starts for every change to APP_PATHS on a pull
+# request, and never on a push to main.
 on:
   pull_request:
     branches: [main]
@@ -156,6 +158,10 @@ jobs:
       - name: macOS job path rules
         run: scripts/paths-changed.test.sh
 
+      # Which changed paths can reach the iPhone app at all.
+      - name: iPhone path rules
+        run: scripts/iphone-paths.test.sh
+
       # When the bot commits a rebuilt MLS library to a Renovate pull request.
       - name: Library commit rules
         run: scripts/library-stale.test.sh
@@ -186,6 +192,8 @@ jobs:
     outputs:
       app: ${{ steps.diff.outputs.app }}
       parts: ${{ steps.parts.outputs.parts }}
+      iphone: ${{ steps.diff.outputs.iphone }}
+      iphone_parts: ${{ steps.parts.outputs.iphone_parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -224,6 +232,13 @@ jobs:
           app=$(mobile/scripts/paths-changed.sh "$RUNNER_TEMP/changed-paths" $APP_PATHS)
           echo "changes the app: $app"
           echo "app=$app" >>"$GITHUB_OUTPUT"
+          # The paths an Android-only change has none of (iphone-paths.sh).
+          mobile/scripts/iphone-paths.sh "$RUNNER_TEMP/changed-paths" >"$RUNNER_TEMP/iphone-paths" ||
+            rm -f "$RUNNER_TEMP/iphone-paths"
+          # shellcheck disable=SC2086 # APP_PATHS is patterns separated by spaces
+          iphone=$(mobile/scripts/paths-changed.sh "$RUNNER_TEMP/iphone-paths" $APP_PATHS)
+          echo "changes the iPhone app: $iphone"
+          echo "iphone=$iphone" >>"$GITHUB_OUTPUT"
 
       # The same lists the simulator job makes, so the count here is of the
       # flows it will run. [0] is one job with no part.
@@ -233,9 +248,14 @@ jobs:
         run: |
           count=$(mobile/.maestro/run-devices.sh --changed "$RUNNER_TEMP/changed-paths" \
             --added "$RUNNER_TEMP/added-paths" --parts 3) || count=1
-          echo "simulator jobs: $count"
+          echo "emulator jobs: $count"
           if [ "$count" = 3 ]; then parts="[1, 2, 3]"; else parts="[0]"; fi
           echo "parts=$parts" >>"$GITHUB_OUTPUT"
+          count=$(mobile/.maestro/run-devices.sh --changed "$RUNNER_TEMP/iphone-paths" \
+            --added "$RUNNER_TEMP/added-paths" --parts 3) || count=1
+          echo "simulator jobs: $count"
+          if [ "$count" = 3 ]; then parts="[1, 2, 3]"; else parts="[0]"; fi
+          echo "iphone_parts=$parts" >>"$GITHUB_OUTPUT"
 
   # Whether a late nightly schedule still has a full run to do: the watch
   # starts the night's run when the schedule has not, and a second full run
@@ -303,7 +323,8 @@ jobs:
       (github.event_name != 'pull_request' && github.event_name != 'push') ||
       (github.event_name == 'push' && needs.app-changes.result != 'success') ||
       (github.event.action == 'labeled' && github.event.label.name == 'ios-screenshots') ||
-      (github.event.action != 'labeled' && needs.app-changes.outputs.app == 'true'))
+      (github.event_name == 'push' && needs.app-changes.outputs.app == 'true') ||
+      (github.event_name == 'pull_request' && github.event.action != 'labeled' && needs.app-changes.outputs.iphone == 'true'))
     runs-on: macos-26
     timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 120 || 150 }}
     strategy:
@@ -317,7 +338,7 @@ jobs:
         # A pull request's parts come from app-changes: [0], or three parts,
         # whose 3 is also in PART, in the name and in app-changes. A push to
         # main gets none from it, so [0].
-        shard: ${{ fromJSON((inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[1, 2, 3, 4, 5]' || needs.app-changes.outputs.parts || '[0]') }}
+        shard: ${{ fromJSON((inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[1, 2, 3, 4, 5]' || needs.app-changes.outputs.iphone_parts || '[0]') }}
     env:
       # The full run's part, which also picks the shapes; empty otherwise.
       SHAPES: ${{ matrix.shard != 0 && (inputs.full || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('--all --shard {0}/5', matrix.shard) || '' }}
@@ -371,10 +392,14 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if git diff --name-only --no-renames "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/changed-paths"; then
+          if git diff --name-only --no-renames "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/all-paths"; then
+            # An Android file beside a shared one adds no iPhone flow.
+            scripts/iphone-paths.sh "$RUNNER_TEMP/all-paths" >"$RUNNER_TEMP/changed-paths"
+            # The ios-screenshots label can start this job for a change with no
+            # iPhone path. An empty list would run every flow; this file's own
+            # path runs the tab flow alone.
+            [ -s "$RUNNER_TEMP/changed-paths" ] || echo .github/workflows/mobile.yml >"$RUNNER_TEMP/changed-paths"
             cat "$RUNNER_TEMP/changed-paths"
-          else
-            rm -f "$RUNNER_TEMP/changed-paths"
           fi
           if ! git diff --name-only --no-renames --diff-filter=A "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/added-paths"; then
             rm -f "$RUNNER_TEMP/added-paths"
