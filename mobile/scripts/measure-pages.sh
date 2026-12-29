@@ -188,6 +188,13 @@ maestro --device "$udid" test -e EMAIL=admin@local.dev .maestro/sign-in.yaml
 # iOS offers to save the password, over the app and holding its timers. Closing the app takes the
 # offer away, and the sign-in is kept.
 sleep 15
+# Starting the simulator slows every page, so wait up to ten minutes for the Mac to settle. The app is
+# opened after that, not before: left waiting on the page that times the others, it never got past
+# Messages' loading state.
+for _ in $(seq 1 60); do
+  sysctl -n vm.loadavg | awk -v cores="$(sysctl -n hw.ncpu)" '{ exit !($2 < cores) }' && break
+  sleep 10
+done
 xcrun simctl terminate "$udid" app.two42.mobile
 xcrun simctl launch "$udid" app.two42.mobile >/dev/null
 sleep 5
@@ -195,11 +202,6 @@ maestro --device "$udid" test -e LINK=two42://measure -e "ARRIVED=Measuring page
 
 # Other work on this Mac slows every page, so the table says how busy it was.
 load() { sysctl -n vm.loadavg | awk '{ print $2 ", " $3 ", " $4 }'; }
-# Starting the simulator is itself such work, so wait up to ten minutes for it to pass.
-for _ in $(seq 1 60); do
-  sysctl -n vm.loadavg | awk -v cores="$(sysctl -n hw.ncpu)" '{ exit !($2 < cores) }' && break
-  sleep 10
-done
 load_start=$(load)
 say "Measuring; the simulator opens pages by itself for about half an hour"
 documents="$(xcrun simctl get_app_container "$udid" app.two42.mobile data)/Documents"
