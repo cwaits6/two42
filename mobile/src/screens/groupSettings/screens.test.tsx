@@ -880,6 +880,25 @@ describe("Privacy and joining", () => {
     expect(screen.getByTestId("join-policy-approval").props.accessibilityState.disabled).toBe(true);
   });
 
+  it("takes up what another leader changed since it was last open, once the new read lands", async () => {
+    const policyChosen = (value: string) => screen.getByTestId(`join-policy-${value}`).props.accessibilityState.selected;
+    b.groupPrivacy.mockResolvedValue({ isPrivate: false, policy: "approval", discoveryOn: true });
+    await withGroup(<Privacy />);
+    await screen.findByLabelText("Private group");
+    expect(policyChosen("approval")).toBe(true);
+    await screen.unmount();
+
+    let land!: (value: Awaited<ReturnType<typeof backend.groupPrivacy>>) => void;
+    b.groupPrivacy.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    await withGroup(<Privacy />);
+    expect(screen.getByLabelText("Private group").props.value).toBe(false);
+    expect(policyChosen("approval")).toBe(true);
+    await act(async () => land({ isPrivate: true, policy: "open", discoveryOn: true }));
+    expect(screen.getByLabelText("Private group").props.value).toBe(true);
+    expect(policyChosen("open")).toBe(true);
+    expect(policyChosen("approval")).toBe(false);
+  });
+
   it("shows the failed state rather than controls it can't read", async () => {
     const { ReadError } = jest.requireActual("@/data/backend");
     b.groupPrivacy.mockRejectedValue(new ReadError("ref-2"));
