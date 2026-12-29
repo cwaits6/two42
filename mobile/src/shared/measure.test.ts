@@ -2,8 +2,9 @@ import { createMeasure } from "./measure";
 
 it("counts first loads until each has ended, once each", () => {
   const measure = createMeasure(true);
-  const end = [measure.firstLoad(), measure.firstLoad()];
+  const end = [measure.firstLoad("The list"), measure.firstLoad()];
   expect(measure.loading()).toBe(2);
+  expect(measure.stillLoading()).toEqual(["The list", "A read"]);
   end[0]();
   end[0]();
   expect(measure.loading()).toBe(1);

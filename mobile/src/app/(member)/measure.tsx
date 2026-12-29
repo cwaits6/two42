@@ -20,10 +20,20 @@ const REST_FOR_MEMORY_MS = 15_000;
 /** Longer than a page takes to slide away. */
 const BACK_MS = 800;
 
-function save(stage: Stage, pages: PageResult[], opened: number): void {
+type Stack = { key: string; routes: { name: string; state?: unknown }[] };
+
+/** The stack this page is in. */
+function stackOf(state: unknown): Stack | null {
+  const stack = state as Stack | undefined;
+  if (!stack?.routes) return null;
+  if (stack.routes.some((r) => r.name === "measure")) return stack;
+  return stack.routes.reduce<Stack | null>((found, r) => found ?? stackOf(r.state), null);
+}
+
+function save(stage: Stage, pages: PageResult[], opened: number, loading: string[] = []): void {
   const file = new File(Paths.document, "measure.json");
   if (!file.exists) file.create();
-  file.writeSync(JSON.stringify({ stage, opened, pages }));
+  file.writeSync(JSON.stringify({ stage, opened, pages, loading }));
 }
 
 /** Every page to open, with a real event, person and team of this church, and what to open for the memory check. */
@@ -107,8 +117,8 @@ async function run(phone: Phone, leave: () => void, open: (href: string) => void
     const { pages, many } = await plan(viewer, group);
     // The script says when nothing else is driving the simulator.
     while (!new File(Paths.document, "measure-go").exists) await wait(500);
-    // Back to the group the app opened on: from here, a link to a tab would add a second set of tabs, and
-    // the first set's Messages would show its loading state for good.
+    // One set of tabs and nothing else, whatever the link found open. In a second set, never shown,
+    // Messages would show its loading state for good.
     leave();
     await wait(BACK_MS);
     // The tabs open with their own pages, which would count in with the first page measured. Messages
@@ -118,7 +128,7 @@ async function run(phone: Phone, leave: () => void, open: (href: string) => void
     open(`/g/${group.groupId}/group`);
     await wait(REST_FOR_MEMORY_MS);
     // Every page would wait for it until the time ran out.
-    if (measure.loading() > 0) throw new Error("A page is still loading before the first one is timed");
+    if (measure.loading() > 0) throw new Error("Something is still loading before the first page is timed");
     save("start", [], 0);
     await wait(REST_FOR_MEMORY_MS);
     results = await measurePages(phone, pages);
@@ -130,7 +140,7 @@ async function run(phone: Phone, leave: () => void, open: (href: string) => void
     save("done", results, 200);
   } catch (error) {
     logError("Measuring stopped", error, { route: "/measure" });
-    save("failed", results, 0);
+    save("failed", results, 0, measure.stillLoading());
   }
 }
 
@@ -172,8 +182,12 @@ export default function MeasureScreen() {
         frame,
         wait,
       },
-      // Opened while the app was starting, the link has no group under it.
-      () => (router.canGoBack() ? router.back() : router.replace(`/g/${group.groupId}` as Href)),
+      () =>
+        navigation.dispatch({
+          type: "RESET",
+          target: stackOf(navigation.getRootState())?.key,
+          payload: { index: 0, routes: [{ name: "g/[groupId]", params: { groupId: group.groupId } }] },
+        }),
       (href) => router.navigate(href as Href),
       viewer,
       group,

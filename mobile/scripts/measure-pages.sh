@@ -225,7 +225,7 @@ while :; do
     done) break ;;
     failed)
       xcrun simctl spawn "$udid" log show --last 5m --predicate 'process == "two42"' >"$out/$label-app.log" 2>&1 || true
-      die "The app stopped measuring; see $out/$label-app.log"
+      die "The app stopped measuring, with this still loading: $(jq -c .loading "$result"). See $out/$label-app.log"
       ;;
   esac
   if [ -z "$stage" ] && [ "$(date +%s)" -gt $((started + 180)) ]; then

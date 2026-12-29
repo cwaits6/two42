@@ -10,23 +10,22 @@ const DELAY_MS = Number(process.env.EXPO_PUBLIC_MEASURE_DELAY_MS ?? 60);
 const nothing = () => {};
 
 export function createMeasure(on: boolean) {
-  let loading = 0;
+  const loading = new Map<number, string>();
+  let started = 0;
   let requests = 0;
   let waiting = 0;
   let wrapped = false;
   return {
     /** A page began a read with nothing to show, or shows a loading state. Returns what to call once that has ended. */
-    firstLoad(): () => void {
+    firstLoad(what = "A read"): () => void {
       if (!on) return nothing;
-      loading += 1;
-      let ended = false;
-      return () => {
-        if (ended) return;
-        ended = true;
-        loading -= 1;
-      };
+      const id = ++started;
+      loading.set(id, what);
+      return () => void loading.delete(id);
     },
-    loading: () => loading,
+    loading: () => loading.size,
+    /** What each of those is, for a run that stops. */
+    stillLoading: () => [...loading.values()],
     requests: () => requests,
     /** Whether every request asked for has been answered. */
     quiet: () => waiting === 0,
