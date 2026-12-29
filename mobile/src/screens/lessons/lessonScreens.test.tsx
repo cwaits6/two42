@@ -33,6 +33,7 @@ jest.mock("expo-router", () => {
     Stack: { Screen: () => null, Toolbar },
     useRouter: () => ({ push: mockPush, back: mockBack, dismissTo: mockDismissTo }),
     useIsFocused: () => true,
+    useNavigation: () => ({ getState: () => ({ routes: [] }) }),
   };
 });
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));

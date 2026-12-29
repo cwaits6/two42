@@ -1,18 +1,16 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { useEffect, useRef } from "react";
 
 import { useGroup } from "@/member/GroupContext";
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
 import { announcementStatus } from "@/shared/announcements";
-import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 import { Card } from "@/ui/Card";
 import { Row } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
-import { announcementSession, noticeFor } from "./announcementSession";
+import { noticeFor, useRefreshOnAnnouncementWrite } from "./announcementSession";
 import { listedDate } from "./announcementContent";
 import { managesAnnouncements } from "./managesAnnouncements";
 
@@ -27,13 +25,7 @@ export function DraftsScreen() {
     [group.groupId, manages],
     "/g/[groupId]/announcements/drafts",
   );
-  const session = useStore(announcementSession);
-  const seen = useRef(session.writes);
-  useEffect(() => {
-    if (seen.current === session.writes) return;
-    seen.current = session.writes;
-    refresh();
-  }, [session.writes, refresh]);
+  const session = useRefreshOnAnnouncementWrite(refresh);
 
   if (!manages) {
     return (

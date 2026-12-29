@@ -1,15 +1,14 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { Platform } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { AnnouncementCard } from "@/screens/AnnouncementCard";
 import { AnnouncementBody } from "@/screens/AnnouncementDetail";
-import { announcementSession, noticeFor } from "@/screens/announcements/announcementSession";
+import { announcementSession, noticeFor, useRefreshOnAnnouncementWrite } from "@/screens/announcements/announcementSession";
 import { managesAnnouncements } from "@/screens/announcements/managesAnnouncements";
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
-import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -41,15 +40,11 @@ export default function Announcements() {
     [group.groupId, manages],
     ROUTE,
   );
-  const session = useStore(announcementSession);
-  const seen = useRef(session.writes);
-  const refreshDrafts = unpublished.refresh;
-  useEffect(() => {
-    if (seen.current === session.writes) return;
-    seen.current = session.writes;
+  const refreshAll = () => {
     refresh();
-    refreshDrafts();
-  }, [session.writes, refresh, refreshDrafts]);
+    unpublished.refresh();
+  };
+  const session = useRefreshOnAnnouncementWrite(refreshAll);
   // A line from an earlier visit says nothing about this one.
   useEffect(() => () => announcementSession.say(null), []);
 
@@ -57,10 +52,6 @@ export default function Announcements() {
   const list = state.status === "ready" ? state.data : [];
   const drafts = unpublished.state.status === "ready" ? unpublished.state.data : null;
   const open = list.find((a) => a.id === selection.selected) ?? null;
-  const pullToRefresh = () => {
-    refresh();
-    unpublished.refresh();
-  };
 
   return (
     <>
@@ -77,7 +68,7 @@ export default function Announcements() {
           />
         </Stack.Toolbar>
       )}
-      <Screen onRefresh={pullToRefresh} refreshing={refreshing} wide={selection.wide}>
+      <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>
           {`News and updates for ${group.name}.`}
         </Text>

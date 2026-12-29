@@ -26,7 +26,7 @@ function Tile({ tile, zone, now, onOpen }: { tile: NewTile; zone: string; now: D
   switch (tile.kind) {
     case "lesson":
       return (
-        <PressableCard onPress={open} accessibilityHint="Opens the lesson on the web" testID={testID}>
+        <PressableCard onPress={open} accessibilityHint="Opens the lesson" testID={testID}>
           <AdaptiveRow style={styles.lesson}>
             <View style={styles.play}>
               <Icon name="play" size={24} tintColor={colors.clayText} />

@@ -1,0 +1,4 @@
+# Home's shortcuts to the app's own pages, each coming back to Home: a new lesson and
+# Lessons, then Add event, Add announcement and the draft to publish in a group just
+# added. Only the church admin adds a group outright, so only that role runs it.
+pr|home-shortcuts-church-admin|home-shortcuts.yaml|admin

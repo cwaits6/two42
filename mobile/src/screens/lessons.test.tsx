@@ -4,6 +4,10 @@ import { Linking } from "react-native";
 
 import Lessons from "@/app/(member)/g/[groupId]/group/lessons/index";
 import LessonScreen from "@/app/(member)/g/[groupId]/group/lessons/[id]";
+import HomeLesson from "@/app/(member)/g/[groupId]/(home)/lessons/[id]";
+import HomeLessons from "@/app/(member)/g/[groupId]/(home)/lessons/index";
+import HomeManageSeries from "@/app/(member)/g/[groupId]/(home)/lessons/series/index";
+import HomeSeries from "@/app/(member)/g/[groupId]/(home)/lessons/series/[id]";
 import SeriesScreen from "@/app/(member)/g/[groupId]/group/lessons/series/[id]";
 import { ReadError } from "@/data/backend";
 import type { Lesson, LessonRead, LessonSeries } from "@/data/lessons";
@@ -34,7 +38,7 @@ jest.mock("expo-router", () => {
 });
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "opened" })) }));
-jest.mock("@/services", () => ({ backend: { lessons: jest.fn(), lesson: jest.fn(), lessonSeries: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { lessons: jest.fn(), lesson: jest.fn(), lessonSeries: jest.fn(), manageSeries: jest.fn() } }));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
   default: () => ({ width: mockWidth, height: 844, scale: 3, fontScale: 1 }),
@@ -355,5 +359,44 @@ describe("a series' page", () => {
     jest.mocked(backend.lessonSeries).mockRejectedValue(new ReadError("REF12345"));
     await show(<SeriesScreen />);
     expect(screen.getByText("Couldn’t load this series.")).toBeTruthy();
+  });
+});
+
+describe("lessons opened from Home", () => {
+  it("open their lessons, series and forms in Home's own stack", async () => {
+    const manager = { ...group(), permissions: ["lessons"] };
+    const opened = () => {
+      const href = mockPush.mock.calls.at(-1)![0] as string | { pathname: string };
+      return typeof href === "string" ? href : href.pathname;
+    };
+    await show(<HomeLessons />, manager);
+    await fireEvent.press(screen.getByLabelText("View lesson Lesson l2"));
+    expect(opened()).toBe("/g/g1/lessons/l2");
+    await fireEvent.press(screen.getByLabelText("View series Romans"));
+    expect(opened()).toBe("/g/g1/lessons/series/s1");
+    await fireEvent.press(screen.getByTestId("edit-latest-lesson"));
+    expect(opened()).toBe("/g/g1/lessons/lesson-form");
+    await fireEvent.press(screen.getByTestId("lessons-manage-series"));
+    expect(opened()).toBe("/g/g1/lessons/series");
+    await screen.unmount();
+
+    jest.mocked(backend.lesson).mockResolvedValue({ lesson: lessons[0], series: romans, inSeries: [lessons[0], lessons[1]] });
+    await show(<HomeLesson />, manager);
+    await fireEvent.press(screen.getByTestId("view-series"));
+    expect(opened()).toBe("/g/g1/lessons/series/s1");
+    await fireEvent.press(screen.getByLabelText("Edit lesson"));
+    expect(opened()).toBe("/g/g1/lessons/lesson-form");
+    await screen.unmount();
+
+    jest.mocked(backend.lessonSeries).mockResolvedValue({ series: romans, lessons: [lessons[0], lessons[1]], lessonsReference: null });
+    await show(<HomeSeries />, manager);
+    await fireEvent.press(screen.getByLabelText(/^Lesson l1/));
+    expect(opened()).toBe("/g/g1/lessons/l1");
+    await screen.unmount();
+
+    jest.mocked(backend.manageSeries).mockResolvedValue([{ ...romans, lessonCount: 2 }]);
+    await show(<HomeManageSeries />, manager);
+    await fireEvent.press(screen.getByTestId("manage-series-s1"));
+    expect(opened()).toBe("/g/g1/lessons/series-form");
   });
 });

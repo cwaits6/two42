@@ -1,0 +1,4 @@
+# The lesson pages open from the Group tab, which the roles flow walks, and from Home.
+roles home-shortcuts|mobile/src/screens/lessons/*
+roles home-shortcuts|mobile/src/screens/LessonDetail.tsx
+roles people home-shortcuts|mobile/src/data/toDoItem.ts

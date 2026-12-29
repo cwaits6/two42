@@ -223,7 +223,7 @@ describe("demo Home", () => {
     const reads = await backend.groupHome(viewer, groupA);
     const home = buildGroupHome(reads, { groupId: groupA, userId: viewer.userId, timeZone: viewer.timeZone, now: new Date() });
 
-    expect(home.startingNow).toMatchObject({ title: "Midweek Check-in", recordings: { web: `/g/${groupA}/lectures` } });
+    expect(home.startingNow).toMatchObject({ title: "Midweek Check-in", recordings: { app: `/g/${groupA}/lessons` } });
     expect(home.notices.map((n) => n.kind).sort()).toEqual(["cancelled", "moved", "skipped"]);
     expect(home.notices.find((n) => n.kind === "moved")?.detail).toBe("It's in Fellowship Hall, not The Sampleton home.");
     expect(home.weekRows?.some((row) => row.reply)).toBe(true);
@@ -248,6 +248,34 @@ describe("demo Home", () => {
 
     expect(await backend.announcementCounts(viewer, [groupA, groupB])).toEqual({ [groupA]: 1, [groupB]: 1 });
     expect(await backend.discoveryOn(viewer)).toBe(true);
+  });
+
+  it.each([
+    ["the church admin in Group A", "admin@local.dev"],
+    ["the leader in Group B", "zoe.dummyfield@example.test"],
+  ])("opens a real lesson from Home for %s, with more in its series", async (_who, email) => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email, password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = (await backend.memberships(viewer)).find((g) => g.isLeader)!;
+    const [shown] = (await backend.groupHome(viewer, group.groupId)).lessons!;
+    const read = (await backend.lesson(viewer, group.groupId, shown.id))!;
+    expect(read.lesson.title).toBe(shown.title);
+    expect(read.inSeries.length).toBeGreaterThan(1);
+  });
+
+  it("starts a group added in the app with an empty Home its leader can add to", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "admin@local.dev", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const added = await backend.addGroup(viewer, { name: "Sample group", description: null }, null);
+    if (!added.ok) throw new Error("not added");
+    expect(added.viewerIsLeader).toBe(true);
+    const home = async () =>
+      buildGroupHome(await backend.groupHome(viewer, added.groupId), { groupId: added.groupId, userId: viewer.userId, timeZone: viewer.timeZone, now: new Date() });
+    expect((await home()).nothingAtAll).toBe(true);
+    await backend.addAnnouncement(viewer, added.groupId, { title: "Snack list", content: "", is_published: true, published_at: new Date().toISOString() });
+    expect((await home()).newTiles).toEqual([expect.objectContaining({ kind: "announcement", title: "Snack list" })]);
   });
 
   it("keeps a reply made on Home for the event's page", async () => {

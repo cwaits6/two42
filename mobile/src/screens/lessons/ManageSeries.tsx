@@ -17,6 +17,7 @@ import { AddFab } from "@/ui/AddFab";
 
 import { managesLessons } from "./lessonRules";
 import { lessonNoticeFor, useRefreshOnLessonWrite } from "./lessonSession";
+import { useLessonsBase } from "./lessonsPlace";
 
 /** "Noah Sampleton · 3 lessons · Current series" */
 export function seriesMeta(series: ManagedSeries): string {
@@ -30,7 +31,7 @@ export function ManageSeries() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesLessons(group);
-  const base = `/g/${group.groupId}/group/lessons`;
+  const base = useLessonsBase();
   const { state, refresh, refreshing, reload } = useLoad(
     () => (manages ? backend.manageSeries(viewer, group.groupId) : Promise.resolve([])),
     [group.groupId, manages],

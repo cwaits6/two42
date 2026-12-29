@@ -62,6 +62,7 @@ describe("readGroupToDo", () => {
       expect.stringMatching(/^Greeters has \d+ open dates?$/),
       "1 announcement to publish",
     ]);
+    expect(rows.at(-1)).toMatchObject({ kind: "announcement", draftId: "a1" });
     expect(rows[1]).toMatchObject({ kind: "team-request", key: "team-request-t1", detail: "Approve or decline", href: "/g/g1/serving/t1" });
     // The function resolves the church from the caller's own profile; every table read names it.
     for (const s of statements.filter((x) => x.op !== "rpc")) expect(has(s, "eq", "org_id", "o1")).toBe(true);
@@ -72,6 +73,16 @@ describe("readGroupToDo", () => {
     expect(has(names, "in", "id", ["t2", "t1"])).toBe(true);
     const drafts = statements.find((s) => s.table === "announcements")!;
     expect(has(drafts, "eq", "is_published", false)).toBe(true);
+  });
+
+  it("names no draft when more than one waits, so none is hidden", async () => {
+    const { client } = pagingClient((s) => {
+      if (s.table === "group_join_requests") return { data: null, error: null, count: 0 } as never;
+      return ok(s.table === "announcements" ? [{ id: "a2", title: "Retreat" }, { id: "a1", title: "Picnic" }] : []);
+    });
+    const rows = await readGroupToDo(client, viewer, group(true));
+    expect(rows).toEqual([expect.objectContaining({ title: "2 announcements to publish", detail: "Retreat" })]);
+    expect(rows[0]).not.toHaveProperty("draftId");
   });
 
   it("fails a leader's list when any of its reads fails", async () => {

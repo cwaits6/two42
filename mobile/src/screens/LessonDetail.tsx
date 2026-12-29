@@ -16,6 +16,7 @@ import { Text } from "@/ui/Text";
 import { lessonPage, type Recording } from "./lessonLibrary";
 import { canEditLesson } from "./lessons/lessonRules";
 import { useRefreshOnLessonWrite } from "./lessons/lessonSession";
+import { useLessonsBase } from "./lessons/lessonsPlace";
 import { LessonPoster } from "./LessonPoster";
 import { LessonRows } from "./LessonRow";
 import { watchLesson } from "./watchLesson";
@@ -147,6 +148,7 @@ export function LessonDetail({
 }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
+  const base = useLessonsBase();
   const { state, reload, refresh } = useLoad(
     () => backend.lesson(viewer, group.groupId, id),
     [group.groupId, id],
@@ -164,7 +166,7 @@ export function LessonDetail({
   if (!state.data) return <Empty message="This lesson isn’t available. It may have been deleted." />;
   const read = state.data;
   const edit = canEditLesson(group, viewer.userId, read.lesson)
-    ? () => router.push({ pathname: `/g/${group.groupId}/group/lessons/lesson-form`, params: { id: read.lesson.id } } as Href)
+    ? () => router.push({ pathname: `${base}/lesson-form`, params: { id: read.lesson.id } } as Href)
     : undefined;
   return (
     <>

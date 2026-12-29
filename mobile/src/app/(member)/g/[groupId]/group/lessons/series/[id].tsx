@@ -7,6 +7,7 @@ import { LessonDetail } from "@/screens/LessonDetail";
 import { seriesPage } from "@/screens/lessonLibrary";
 import { managesLessons } from "@/screens/lessons/lessonRules";
 import { useRefreshOnLessonWrite } from "@/screens/lessons/lessonSession";
+import { useLessonsBase } from "@/screens/lessons/lessonsPlace";
 import { LessonRows } from "@/screens/LessonRow";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -27,7 +28,8 @@ export default function SeriesScreen() {
     [group.groupId, id],
     "/g/[groupId]/lessons/series/[id]",
   );
-  const selection = useSelection<string>((lessonId) => `/g/${group.groupId}/group/lessons/${lessonId}` as Href);
+  const base = useLessonsBase();
+  const selection = useSelection<string>((lessonId) => `${base}/${lessonId}` as Href);
   const [refreshes, setRefreshes] = useState(0);
   const refreshAll = () => {
     refresh();
@@ -35,7 +37,6 @@ export default function SeriesScreen() {
   };
   useRefreshOnLessonWrite(refreshAll);
   const router = useRouter();
-  const base = `/g/${group.groupId}/group/lessons`;
   const read = state.status === "ready" ? state.data : null;
   const page = read ? seriesPage(read) : null;
 

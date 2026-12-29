@@ -1,4 +1,4 @@
-import { Stack, useRouter, type Href } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
 
@@ -33,6 +33,7 @@ import { Text } from "@/ui/Text";
 
 import { canEditLesson, managesLessons } from "./lessonRules";
 import { lessonSession } from "./lessonSession";
+import { useAfterLessonsDelete } from "./lessonsPlace";
 
 const EMPTY_SERIES: SeriesDraft = { name: "", teacher: "" };
 
@@ -111,6 +112,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();
+  const afterDelete = useAfterLessonsDelete();
   const lesson = read.lesson;
   // Without the lessons permission, a lesson's creator edits it but adds no series and can't delete it.
   const canManage = managesLessons(group);
@@ -178,7 +180,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
     }
     lessonSession.wrote(group.groupId, { kind: "success", text: "Lesson deleted." });
     // The lesson's own page may be beneath the form, and it is gone.
-    back(`/g/${group.groupId}/group/lessons` as Href);
+    back(afterDelete());
   }
 
   const dateOn = draft.lecture_date !== "";

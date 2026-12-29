@@ -491,7 +491,8 @@ function cancelledEvents(): Event[] {
 
 /**
  * Home's fixtures that are not events, for the two groups the simulator flows open on: whose birthday and
- * anniversary fall this week, who is new, and which weekly event's next date the viewer serves on.
+ * anniversary fall this week, who is new, which weekly event's next date the viewer serves on, and which
+ * seeded lesson shows as posted this week.
  */
 const HOME_FIXTURES: Record<string, { birthday: string; anniversary: string; joined: string; servingOn: string; lesson: string }> = {
   [GROUP_A]: {
@@ -499,14 +500,14 @@ const HOME_FIXTURES: Record<string, { birthday: string; anniversary: string; joi
     anniversary: "f0000000-0000-0000-0000-000000000004",
     joined: "a0000000-0000-0000-0000-000000000108",
     servingOn: MEETING,
-    lesson: "1e000000-0000-0000-0000-00000000000a",
+    lesson: "1e000000-0000-0000-0000-000000000003",
   },
   [GROUP_B]: {
     birthday: "a0000000-0000-0000-0000-000000000117",
     anniversary: "f0000000-0000-0000-0000-000000000009",
     joined: "a0000000-0000-0000-0000-000000000120",
     servingOn: "e0000000-0000-0000-0000-000000000002",
-    lesson: "1e000000-0000-0000-0000-00000000000b",
+    lesson: "1e000000-0000-0000-0000-000000000008",
   },
 };
 const HOME_ANSWERED = "b1000000-0000-0000-0000-000000000004";
@@ -1789,6 +1790,10 @@ export function createDemoBackend(): Backend {
           .filter((email): email is string => !!email),
       labels,
       teamRequests: (group) => serving.waitingRequests(group),
+      drafts: (groupId) =>
+        announcements
+          .filter((a) => a.group_id === groupId && !a.is_published)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at)),
       join(profileId, groupId) {
         const key = `${profileId}:${groupId}`;
         left.delete(key);
@@ -2655,6 +2660,7 @@ export function createDemoBackend(): Backend {
       const wall = await this.prayerWall(viewer, groupId);
       const open = wall.filter((r) => !r.is_answered);
       const pick = open.find((r) => !r.mine && !r.i_am_praying);
+      const lesson = fixtures ? (await this.lesson(viewer, groupId, fixtures.lesson))?.lesson : undefined;
       // The seed's birthdays and anniversaries are fixed dates, so Home gets one of each dated this
       // week; the Directory keeps the seeded dates.
       const birthday = daysAhead(2);
@@ -2687,14 +2693,14 @@ export function createDemoBackend(): Backend {
               },
             ]
           : [],
-        lessons: fixtures
+        lessons: lesson
           ? [
               {
-                id: fixtures.lesson,
-                title: "No Condemnation",
-                video_url: "https://example.test/lessons/no-condemnation",
+                id: lesson.id,
+                title: lesson.title,
+                video_url: lesson.video_url,
                 lecture_date: daysAhead(-1).date,
-                scripture_reference: "Romans 8:1–17",
+                scripture_reference: null,
                 created_at: hoursAgo(20),
               },
             ]

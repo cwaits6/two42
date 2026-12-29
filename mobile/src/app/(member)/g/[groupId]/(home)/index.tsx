@@ -1,5 +1,5 @@
-import { useRouter, type Href } from "expo-router";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Alert, AppState, StyleSheet } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
@@ -9,6 +9,7 @@ import { useMember } from "@/member/MemberContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
 import { useServingChanges } from "@/member/servingChanges";
 import { AllGroupsHome } from "@/screens/AllGroupsHome";
+import { announcementSession, noticeFor, useRefreshOnAnnouncementWrite } from "@/screens/announcements/announcementSession";
 import { useEventChanges } from "@/screens/calendar/eventChanges";
 import { withTap } from "@/screens/calendar/goingTap";
 import { buildGroupHome, isLimited, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
@@ -17,17 +18,18 @@ import { NoticeCard } from "@/screens/home/NoticeCard";
 import { StartingNow } from "@/screens/home/StartingNow";
 import { ToDo } from "@/screens/home/ToDo";
 import { replyId, WeekRows } from "@/screens/home/WeekRows";
+import { lessonSession, useRefreshOnLessonWrite } from "@/screens/lessons/lessonSession";
 import { useBlockChanges } from "@/screens/messages/blocks";
 import { NextSupperCard } from "@/screens/homeCards/NextSupperCard";
 import { ServingCards } from "@/screens/homeCards/ServingCards";
 import { PrayerCard } from "@/screens/PrayerCard";
+import { Notice } from "@/screens/supperClub/Notice";
 import { TabHeader } from "@/screens/TabHeader";
 import { usePraying } from "@/screens/usePraying";
 import { activeGroup, backend } from "@/services";
 import { CANCELLED_ANSWER } from "@/shared/cancelled";
 import { greeting } from "@/shared/format";
 import { msUntilNextJoinTransition } from "@/shared/meetings";
-import { openWeb } from "@/shared/openWeb";
 import { opensForm } from "@/shared/questions";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
@@ -126,6 +128,19 @@ function GroupHome() {
   useServingChanges(refresh);
   // An event cancelled, restored or changed on this phone changes this week and its notices.
   useEventChanges(() => refresh());
+  // An announcement or lesson added, changed or deleted on this phone changes what is new in the group.
+  const announced = useRefreshOnAnnouncementWrite(refresh);
+  useRefreshOnLessonWrite(refresh);
+  // A line about a write says nothing about the next visit, to Home or to the page that would show it.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        if (announcementSession.get().notice) announcementSession.say(null);
+        if (lessonSession.get().notice) lessonSession.say(null);
+      },
+      [],
+    ),
+  );
   // A block or unblock changes which prayer requests show. Read afresh rather than refreshed, so a
   // failed read shows Home's failed state instead of keeping a blocked person's request.
   useBlockChanges(reload);
@@ -138,8 +153,7 @@ function GroupHome() {
       return next;
     });
   const open = (target: HomeOpen) => {
-    if ("web" in target) void openWeb(target.web);
-    else if (target.anchored) router.push(target.app as Href, { withAnchor: true });
+    if (target.anchored) router.push(target.app as Href, { withAnchor: true });
     else router.navigate(target.app as Href);
   };
   async function reply(row: WeekReply, chosen: RsvpStatus) {
@@ -176,9 +190,8 @@ function GroupHome() {
   const openCalendar = () => router.navigate(`${base}/calendar` as Href);
   const openAnnouncements = () => router.push(`${base}/announcements` as Href);
   const openPrayer = () => router.push(`${base}/group/prayer` as Href, { withAnchor: true });
-  // Adding an event or an announcement stays on the web until the app has its own forms.
-  const addEvent = () => void openWeb(`${base}/calendar/new`);
-  const addAnnouncement = () => void openWeb(`${base}/announcements/new`);
+  const addEvent = () => router.push(`${base}/add-event` as Href);
+  const addAnnouncement = () => router.push(`${base}/announcements/new` as Href);
   const refreshAll = () => {
     tick();
     refresh();
@@ -192,6 +205,7 @@ function GroupHome() {
       <TabHeader title="Home" />
       <Screen onRefresh={refreshAll} refreshing={refreshing}>
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
+        <Notice notice={noticeFor(announced, group.groupId)} />
         {state.status === "loading" ? <Loading label="Loading your group" /> : null}
         {state.status === "failed" ? <Failed what="your group" reference={state.reference} onRetry={reload} /> : null}
         {home?.nothingAtAll ? (

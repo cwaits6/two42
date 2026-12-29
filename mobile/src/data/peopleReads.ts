@@ -16,7 +16,6 @@ import {
   type ServingSignupRow,
   type ServingTeamRow,
   type TeamRequestCount,
-  type TodoRow,
 } from "@/shared/servingCards";
 import { todayIn } from "@/shared/servingDates";
 
@@ -32,6 +31,7 @@ import type {
   MemberRole,
   NewPersonRequest,
 } from "./peopleBackend";
+import { withDraftId, type ToDoItem } from "./toDoItem";
 import type { GroupMembership, Viewer } from "./types";
 
 type Page = { data: unknown[] | null; error: unknown };
@@ -68,7 +68,7 @@ async function readWaitingTeamRequests(client: SupabaseClient, viewer: Viewer, g
  * requests, open dates and dates running out, and its drafts; anyone else's the requests to join
  * the teams they can answer for and the set-date teams they lead that are running out of dates.
  */
-export async function readGroupToDo(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<TodoRow[]> {
+export async function readGroupToDo(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<ToDoItem[]> {
   const route = "/g/[groupId]";
   const today = todayIn(viewer.timeZone);
   const settings = client
@@ -128,7 +128,8 @@ export async function readGroupToDo(client: SupabaseClient, viewer: Viewer, grou
   if (drafts.error) fail("To do drafts read failed", drafts.error, route, "announcements");
   const servingTeams = (teams.data ?? []) as unknown as ServingTeamRow[];
   const coverage = teamCoverage(servingTeams, (signups.data ?? []) as unknown as ServingSignupRow[], viewer.userId, today);
-  return todoRows(waiting.count ?? 0, teamRequests, coverage, servingTeams, (drafts.data ?? []) as DraftRow[], group.groupId, today);
+  const toPublish = (drafts.data ?? []) as DraftRow[];
+  return withDraftId(todoRows(waiting.count ?? 0, teamRequests, coverage, servingTeams, toPublish, group.groupId, today), toPublish);
 }
 
 /** The group's waiting requests and the empty list's sentence, which the join policy words. */

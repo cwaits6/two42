@@ -4,6 +4,7 @@
 // reads back what these pages write. The requesters and the links are the demo's own.
 import type { WriteResult } from "@/data/backend";
 import type { InviteLink, JoinRequest, Membership, NewPersonRequest, PeopleBackend } from "@/data/peopleBackend";
+import { withDraftId } from "@/data/toDoItem";
 import type { GroupMembership } from "@/data/types";
 import { expiresAtFromPreset, maxUsesFromPreset } from "@/shared/invites";
 import { NO_PENDING_TEXT } from "@/shared/joining";
@@ -14,7 +15,7 @@ import { memberSinceErrors, memberSinceParts, sameMemberSince, type MemberDates,
 import { validateWithoutAccountDraft } from "@/shared/memberWithoutAccount";
 import { normalizePhone } from "@/shared/sanitize";
 import { EMAIL_IN_USE } from "@/shared/withoutAccountResponse";
-import { teamRequestRows, todoRows, type TeamRequestCount } from "@/shared/servingCards";
+import { teamRequestRows, todoRows, type DraftRow, type TeamRequestCount } from "@/shared/servingCards";
 import { todayIn } from "@/shared/servingDates";
 
 import { DEMO_LABELS, type DemoLabel } from "./directoryExtras";
@@ -90,6 +91,8 @@ export type DemoPeopleHooks = {
   savePerson: (profileId: string, person: DemoProfile) => void;
   /** The requests to join the group's teams that wait for the viewer's answer, by team. */
   teamRequests: (group: GroupMembership) => TeamRequestCount[];
+  /** The group's announcements saved as drafts, newest first. */
+  drafts: (groupId: string) => DraftRow[];
 };
 
 export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
@@ -163,7 +166,8 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       const teamRequests = hooks.teamRequests(group);
       if (!group.isLeader) return teamRequestRows(teamRequests, group.groupId);
       const waiting = (requests[group.groupId] ?? []).length + (newPeople[group.groupId] ?? []).length;
-      return todoRows(waiting, teamRequests, [], [], [], group.groupId, todayIn(ZONE));
+      const drafts = hooks.drafts(group.groupId);
+      return withDraftId(todoRows(waiting, teamRequests, [], [], drafts, group.groupId, todayIn(ZONE)), drafts);
     },
 
     async joinRequests(_viewer, groupId) {
