@@ -17,18 +17,10 @@ const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => r
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** How long the app rests at each stage, for scripts/measure-pages.sh to read the memory it holds. */
 const REST_FOR_MEMORY_MS = 15_000;
+/** How long the tabs may take to load on a new phone. */
+const FIRST_LOAD_MS = 180_000;
 /** Longer than a page takes to slide away. */
 const BACK_MS = 800;
-
-type Stack = { key: string; routes: { name: string; state?: unknown }[] };
-
-/** The stack this page is in. */
-function stackOf(state: unknown): Stack | null {
-  const stack = state as Stack | undefined;
-  if (!stack?.routes) return null;
-  if (stack.routes.some((r) => r.name === "measure")) return stack;
-  return stack.routes.reduce<Stack | null>((found, r) => found ?? stackOf(r.state), null);
-}
 
 function save(stage: Stage, pages: PageResult[], opened: number, loading: string[] = []): void {
   const file = new File(Paths.document, "measure.json");
@@ -110,7 +102,7 @@ async function plan(viewer: Viewer, group: GroupMembership): Promise<{ pages: Me
   };
 }
 
-async function run(phone: Phone, leave: () => void, open: (href: string) => void, viewer: Viewer, group: GroupMembership): Promise<void> {
+async function run(phone: Phone, leave: () => Promise<void>, open: (href: string) => void, viewer: Viewer, group: GroupMembership): Promise<void> {
   measure.watchRequests(globalThis);
   let results: PageResult[] = [];
   try {
@@ -119,12 +111,12 @@ async function run(phone: Phone, leave: () => void, open: (href: string) => void
     while (!new File(Paths.document, "measure-go").exists) await wait(500);
     // One set of tabs and nothing else, whatever the link found open. In a second set, never shown,
     // Messages would show its loading state for good.
-    leave();
-    await wait(BACK_MS);
+    await leave();
     // The tabs open with their own pages, which would count in with the first page measured. Messages
-    // shows its loading state until it is first opened.
+    // shows its loading state until it has been open once, and a new phone first joins every chat.
     open(`/g/${group.groupId}/messages`);
     await wait(REST_FOR_MEMORY_MS);
+    for (let waited = 0; measure.loading() > 0 && waited < FIRST_LOAD_MS; waited += 500) await wait(500);
     open(`/g/${group.groupId}/group`);
     await wait(REST_FOR_MEMORY_MS);
     // Every page would wait for it until the time ran out.
@@ -182,12 +174,12 @@ export default function MeasureScreen() {
         frame,
         wait,
       },
-      () =>
-        navigation.dispatch({
-          type: "RESET",
-          target: stackOf(navigation.getRootState())?.key,
-          payload: { index: 0, routes: [{ name: "g/[groupId]", params: { groupId: group.groupId } }] },
-        }),
+      async () => {
+        if (router.canDismiss()) router.dismissAll();
+        await wait(BACK_MS);
+        router.replace(`/g/${group.groupId}` as Href);
+        await wait(BACK_MS);
+      },
       (href) => router.navigate(href as Href),
       viewer,
       group,

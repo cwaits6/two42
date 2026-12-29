@@ -188,9 +188,7 @@ maestro --device "$udid" test -e EMAIL=admin@local.dev .maestro/sign-in.yaml
 # iOS offers to save the password, over the app and holding its timers. Closing the app takes the
 # offer away, and the sign-in is kept.
 sleep 15
-# Starting the simulator slows every page, so wait up to ten minutes for the Mac to settle. The app is
-# opened after that, not before: left waiting on the page that times the others, it never got past
-# Messages' loading state.
+# Starting the simulator slows every page, so wait up to ten minutes for the Mac to settle.
 for _ in $(seq 1 60); do
   sysctl -n vm.loadavg | awk -v cores="$(sysctl -n hw.ncpu)" '{ exit !($2 < cores) }' && break
   sleep 10
@@ -230,9 +228,9 @@ while :; do
       die "The app stopped measuring, with this still loading: $(jq -c .loading "$result"). See $out/$label-app.log"
       ;;
   esac
-  if [ -z "$stage" ] && [ "$(date +%s)" -gt $((started + 180)) ]; then
+  if [ -z "$stage" ] && [ "$(date +%s)" -gt $((started + 420)) ]; then
     xcrun simctl io "$udid" screenshot "$out/$label-stuck.png" >/dev/null 2>&1 || true
-    die "The app did not start measuring within 3 minutes; see $out/$label-stuck.png"
+    die "The app did not start measuring within 7 minutes; see $out/$label-stuck.png"
   fi
   [ "$(date +%s)" -lt "$deadline" ] || die "The app did not finish within 90 minutes."
   sleep 2
