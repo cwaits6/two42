@@ -15,6 +15,8 @@ import type { Viewer } from "@/data/types";
 import { memoryFolder } from "./files";
 import { createMessages } from "./index";
 import { createMessagesServer } from "./server";
+import type { Passkeys } from "./passkey";
+import { fakePasskeys } from "./testPasskeys";
 import { fakeMls } from "./testWorld";
 
 const url = process.env.LOCAL_SUPABASE_URL;
@@ -69,12 +71,13 @@ async function member(email: string) {
   });
   const viewer = { userId: row.id, orgId: row.org_id, role: "member", firstName: row.first_name } as Viewer;
   /** Another phone the member signs in on: the same session, with nothing kept from the first. */
-  const newPhone = () => {
+  const newPhone = (passkeys: Passkeys | null = null) => {
     const other = memoryFolder();
     return createMessages({
       server: createMessagesServer(client),
       mls: fakeMls((path) => other.files.set(path.slice(other.root().length + 1), "(encrypted store)")).mls,
       folder: other,
+      passkeys,
       foreground: { active: () => true, listen: () => () => undefined },
       newId: randomUUID,
     });
@@ -228,9 +231,9 @@ describe("Messages against a local stack", () => {
     const started = await mia.messages.startDirect(mia.viewer, ava.viewer.userId);
     if (!started.ok) throw new Error(started.message);
     const id = started.conversationId;
-    const first = await mia.messages.turnOnBackup(mia.viewer);
-    if (!first.ok) throw new Error(first.message);
-    await expect(mia.messages.backupOn(mia.viewer)).resolves.toBe(true);
+    const first = await mia.messages.turnOnBackup(mia.viewer, "key");
+    if (!first.ok) throw new Error(first.why);
+    await expect(mia.messages.backupStatus(mia.viewer)).resolves.toMatchObject({ state: "on" });
     const stored = await admin.from("messages_backups").select("ciphertext").eq("org_id", mia.viewer.orgId).eq("profile_id", mia.viewer.userId).single();
     const bytes = Buffer.from(String((stored.data as { ciphertext: string }).ciphertext).replace(/^\\x/, ""), "hex").toString("latin1");
     expect(bytes).not.toContain("Welcome");
@@ -238,18 +241,43 @@ describe("Messages against a local stack", () => {
 
     const second = mia.newPhone();
     await expect(second.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });
-    await expect(second.backupPrompt(mia.viewer)).resolves.toBe("restore");
+    await expect(second.backupPrompt(mia.viewer)).resolves.toBe("restoreKey");
     await expect(second.restoreBackup(mia.viewer, first.key)).resolves.toEqual({ ok: true });
     const texts = (await second.openConversation(mia.viewer, id)).get().messages.map((m) => m.text);
     expect(texts).toEqual(expect.arrayContaining(["Welcome, Ava", "Thanks @Mia"]));
 
     // The stand-in's random bytes are fixed; a real phone's never repeat.
     mia.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
-    const next = await mia.messages.turnOnBackup(mia.viewer);
-    if (!next.ok) throw new Error(next.message);
+    const next = await mia.messages.turnOnBackup(mia.viewer, "key");
+    if (!next.ok) throw new Error(next.why);
     const third = mia.newPhone();
     await expect(third.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });
     await expect(third.restoreBackup(mia.viewer, first.key)).resolves.toEqual({ ok: false, why: "wrong_key" });
     await expect(third.restoreBackup(mia.viewer, next.key)).resolves.toEqual({ ok: true });
+  });
+
+  it("turns on backup with a passkey, and the passkey opens it until an app that knows nothing of passkeys makes a new key", async () => {
+    // Stand-ins for the password app and the sign-in server; the backup and the sealed key are the stack's.
+    const passkeys = fakePasskeys().passkeys();
+    const row = () => admin.from("messages_backups").select("passkey_id, passkey_sealed_key").eq("org_id", mia.viewer.orgId).eq("profile_id", mia.viewer.userId).single();
+    await admin.from("messages_backup_tries").delete().eq("org_id", mia.viewer.orgId).eq("profile_id", mia.viewer.userId);
+    const first = mia.newPhone(passkeys);
+    await expect(first.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });
+    await expect(first.turnOnBackup(mia.viewer, "passkey")).resolves.toMatchObject({ ok: true, stored: true });
+    expect((await row()).data).toMatchObject({ passkey_id: expect.any(String), passkey_sealed_key: expect.any(String) });
+
+    const second = mia.newPhone(passkeys);
+    await expect(second.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });
+    await expect(second.backupPrompt(mia.viewer)).resolves.toBe("restore");
+    await expect(second.restoreWithPasskey(mia.viewer)).resolves.toEqual({ ok: true });
+
+    const old = await mia.client
+      .from("messages_backups")
+      .update({ key_id: randomUUID(), ciphertext: "\\x01" })
+      .eq("org_id", mia.viewer.orgId)
+      .eq("profile_id", mia.viewer.userId)
+      .select("updated_at");
+    expect(old.data).toHaveLength(1);
+    expect((await row()).data).toEqual({ passkey_id: null, passkey_sealed_key: null });
   });
 });

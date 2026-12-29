@@ -9,6 +9,7 @@ import { backend } from "@/services";
 import { DEFAULT_REACTIONS } from "@/shared/reactionUsage";
 import { createStore } from "@/shared/store";
 
+import { ARRIVING_MS } from "./backup/Page";
 import { ChatDetails } from "./ChatDetails";
 import { Conversation, JOINED_LATE_LINE, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
@@ -212,8 +213,10 @@ describe("the Messages list", () => {
     jest.mocked(backend.backupPrompt).mockResolvedValueOnce("offer");
     conversations.mockResolvedValue([row({})]);
     await render(inGroup(<MessagesList />));
-    expect(await screen.findByText("Keep your messages if you get a new phone")).toBeTruthy();
+    expect(await screen.findByText("Keep your messages if you get a new phone.")).toBeTruthy();
     expect(conversations).not.toHaveBeenCalled();
+    // A page takes no taps for its first moment.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, ARRIVING_MS + 50)));
     await fireEvent.press(screen.getByText("Not now"));
     expect(await screen.findByText("Ann Lee")).toBeTruthy();
     expect(backend.dismissBackupOffer).toHaveBeenCalledWith(viewer);

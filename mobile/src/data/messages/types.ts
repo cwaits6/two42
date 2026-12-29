@@ -215,11 +215,25 @@ export type Exported = { ok: true; json: string } | { ok: false; message: string
 
 export type { BackupPrompt };
 
-/** A new Messages key, made and saved on this phone: shown to the person once, to keep where they choose. */
-export type KeyMade = { ok: true; key: string } | { ok: false; message: string };
+/**
+ * A backup made with a new Messages key. `stored` is false when the server never answered, so
+ * nothing may say backup is on: the phone keeps the key and stores the backup again later.
+ * `needs_key` when no passkey could do it here, and `declined` when the person cancelled: either
+ * way nothing changed.
+ */
+export type BackupMade =
+  | { ok: true; key: string; stored: boolean }
+  | { ok: false; why: "declined" }
+  | { ok: false; why: "needs_key" }
+  | { ok: false; why: "failed"; message: string };
+
+/** `waiting` while the server hasn't confirmed that it holds this phone's backup. `passkey`: whether a passkey opens it. */
+export type BackupStatus = { state: "off" | "waiting" | "on"; passkey: boolean };
 
 export type Restored =
   | { ok: true }
+  | { ok: false; why: "declined" }
+  | { ok: false; why: "needs_key" }
   | { ok: false; why: "wrong_key" }
   | { ok: false; why: "wait"; until: string }
   | { ok: false; why: "failed"; message: string };
@@ -228,18 +242,25 @@ export type BackupBackend = {
   /** What Messages shows before the list, once this phone is set up: restore, the offer, its one reminder, or nothing. */
   backupPrompt(viewer: Viewer): Promise<BackupPrompt>;
   /** Whether backup is on on this phone; null where Messages can't run on it. */
-  backupOn(viewer: Viewer): Promise<boolean | null>;
+  backupStatus(viewer: Viewer): Promise<BackupStatus | null>;
   /**
    * Makes a Messages key, keeps it on this phone, and stores a backup sealed
    * with it in place of any other: a key made before stops opening anything.
+   * With `passkey`, the person's passkey opens the backup too.
    */
-  turnOnBackup(viewer: Viewer): Promise<KeyMade>;
+  turnOnBackup(viewer: Viewer, how: "passkey" | "key"): Promise<BackupMade>;
+  /** As turning on, in place of the key this backup has. A passkey that opened the old backup is asked for, and opens the new one. */
+  makeNewKey(viewer: Viewer): Promise<BackupMade>;
+  /** The key this phone holds, to show the person; null when it holds none. */
+  backupKey(viewer: Viewer): Promise<string | null>;
   /** Deletes the stored backup and the key this phone keeps. */
   turnOffBackup(viewer: Viewer): Promise<WriteResult>;
   /** Not now: the offer, or its one reminder, is done with. */
   dismissBackupOffer(viewer: Viewer): Promise<void>;
   /** Opens the stored backup with what the person typed or AutoFill filled, and lays it into this phone's conversations. */
   restoreBackup(viewer: Viewer, typed: string): Promise<Restored>;
+  /** The same, with the passkey the backup was turned on with. */
+  restoreWithPasskey(viewer: Viewer): Promise<Restored>;
   /** Start fresh: this phone won't offer to restore again. */
   startFresh(viewer: Viewer): Promise<void>;
 };

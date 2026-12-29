@@ -4,6 +4,7 @@ import {
   REMOVED_BY_CHURCH,
   deletedLine,
   isShared,
+  type BackupMade,
   type ChatMessage,
   type ChatPerson,
   type ChatPhoto,
@@ -14,6 +15,7 @@ import {
   type MessagesBackend,
   type OpenConversation,
   type Remover,
+  type Restored,
 } from "@/data/messages/types";
 import { backupPrompt, readKey, type BackupRecord, NO_BACKUP_RECORD } from "@/data/messages/backup";
 import { messagesExport } from "@/data/messages/export";
@@ -179,8 +181,15 @@ const DAY = 24 * 60 * MINUTE;
 /** The key the demo makes every time, so a simulator flow can type it back. */
 export const DEMO_MESSAGES_KEY = "7Q2M9KXD4HTW3BNR6CVJ8PZF";
 
-/** Set before Messages opens, the demo offers to restore a backup, as a new phone would. */
-export const demoBackup = { stored: false };
+/**
+ * Set before Messages opens, the demo offers to restore a backup, as a new phone would. `passkey`
+ * is what the demo's passkey does: gives its secret, is cancelled, gives none, or can't be asked
+ * for because the server never answers.
+ */
+export const demoBackup: { stored: "passkey" | "key" | null; passkey: "works" | "declined" | "needs_key" | "offline" } = {
+  stored: null,
+  passkey: "works",
+};
 
 /** Messages for the demo build: fixtures held in memory, with no keys, files or server. */
 export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
@@ -405,11 +414,31 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     }
   }
 
-  const backups = new Map<string, { record: BackupRecord; tries: number[]; stored: boolean }>();
+  const backups = new Map<string, { record: BackupRecord; tries: number[]; stored: "passkey" | "key" | null }>();
   function backupOf(me: string) {
     let found = backups.get(me);
     if (!found) backups.set(me, (found = { record: { ...NO_BACKUP_RECORD }, tries: [], stored: demoBackup.stored }));
     return found;
+  }
+
+  function sealed(me: string, how: "passkey" | "key"): BackupMade {
+    const b = backupOf(me);
+    b.record = { ...b.record, on: true, decided: true, offeredAt: b.record.offeredAt ?? new Date(now()).toISOString() };
+    b.stored = how;
+    return { ok: true, key: DEMO_MESSAGES_KEY, stored: true };
+  }
+
+  /** One of the five tries an hour, shared by the key and the passkey. */
+  function restored(me: string, key: string): Restored {
+    const b = backupOf(me);
+    if (!b.stored) return { ok: false, why: "failed", message: "There’s no backup of your messages to restore." };
+    const at = now();
+    b.tries = b.tries.filter((t) => t > at - 60 * MINUTE);
+    if (b.tries.length >= 5) return { ok: false, why: "wait", until: new Date(b.tries[0] + 60 * MINUTE).toISOString() };
+    b.tries.push(at);
+    if (key !== DEMO_MESSAGES_KEY) return { ok: false, why: "wrong_key" };
+    b.record = { ...b.record, on: true, decided: true, offeredAt: b.record.offeredAt ?? new Date(at).toISOString() };
+    return { ok: true };
   }
 
   function worldOf(me: string): World {
@@ -794,21 +823,34 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     },
     async backupPrompt(viewer) {
       const b = backupOf(viewer.userId);
-      return backupPrompt(b.record, b.stored, new Date(now()));
+      return backupPrompt(b.record, b.stored ?? "none", new Date(now()));
     },
-    async backupOn(viewer) {
-      return backupOf(viewer.userId).record.on;
-    },
-    async turnOnBackup(viewer) {
+    async backupStatus(viewer) {
       const b = backupOf(viewer.userId);
-      b.record = { ...b.record, on: true, decided: true, offeredAt: b.record.offeredAt ?? new Date(now()).toISOString() };
-      b.stored = true;
-      return { ok: true, key: DEMO_MESSAGES_KEY };
+      return { state: b.record.on ? "on" : "off", passkey: b.record.on && b.stored === "passkey" };
+    },
+    async turnOnBackup(viewer, how) {
+      if (how === "passkey" && demoBackup.passkey !== "works") {
+        return demoBackup.passkey === "offline"
+          ? { ok: false, why: "failed", message: "Couldn’t turn on backup. Check your connection and try again." }
+          : { ok: false, why: demoBackup.passkey };
+      }
+      return sealed(viewer.userId, how);
+    },
+    async makeNewKey(viewer) {
+      const how = backupOf(viewer.userId).stored === "passkey" ? "passkey" : "key";
+      if (how === "passkey" && demoBackup.passkey !== "works") {
+        return { ok: false, why: demoBackup.passkey === "declined" ? "declined" : "needs_key" };
+      }
+      return sealed(viewer.userId, how);
+    },
+    async backupKey(viewer) {
+      return backupOf(viewer.userId).record.on ? DEMO_MESSAGES_KEY : null;
     },
     async turnOffBackup(viewer) {
       const b = backupOf(viewer.userId);
       b.record = { ...b.record, on: false };
-      b.stored = false;
+      b.stored = null;
       return { ok: true };
     },
     async dismissBackupOffer(viewer) {
@@ -822,17 +864,15 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       b.record = { ...b.record, decided: true };
     },
     async restoreBackup(viewer, typed) {
-      const b = backupOf(viewer.userId);
       const key = readKey(typed);
-      if (!key) return { ok: false, why: "wrong_key" };
-      if (!b.stored) return { ok: false, why: "failed", message: "There’s no backup of your messages to restore." };
-      const at = now();
-      b.tries = b.tries.filter((t) => t > at - 60 * MINUTE);
-      if (b.tries.length >= 5) return { ok: false, why: "wait", until: new Date(b.tries[0] + 60 * MINUTE).toISOString() };
-      b.tries.push(at);
-      if (key !== DEMO_MESSAGES_KEY) return { ok: false, why: "wrong_key" };
-      b.record = { ...b.record, on: true, decided: true, offeredAt: b.record.offeredAt ?? new Date(at).toISOString() };
-      return { ok: true };
+      return key ? restored(viewer.userId, key) : { ok: false, why: "wrong_key" };
+    },
+    async restoreWithPasskey(viewer) {
+      const { stored } = backupOf(viewer.userId);
+      if (stored === "key") return { ok: false, why: "needs_key" };
+      // Opening the backup asks the server for no passkey, so only the passkey itself can stop it.
+      if (stored && demoBackup.passkey !== "works" && demoBackup.passkey !== "offline") return { ok: false, why: demoBackup.passkey };
+      return restored(viewer.userId, DEMO_MESSAGES_KEY);
     },
     async exportMessages(viewer) {
       const me = viewer.userId;

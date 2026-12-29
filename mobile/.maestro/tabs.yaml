@@ -374,6 +374,7 @@ appId: app.two42.mobile
     visibilityPercentage: 100
 - tapOn:
     id: "backup-not-now"
+    retryTapIfNoChange: true
 - scrollUntilVisible:
     element:
       id: "messages-row-ce700000-b000-0000-0000-000000000001"
@@ -382,3 +383,9 @@ appId: app.two42.mobile
 - assertVisible:
     text: ".*Serving Team · .*"
 - takeScreenshot: ${SHOT}-12-messages-team-chat
+# This flow is the one that also runs at the largest text size, so the Messages
+# backup pages are gone through here too.
+- runFlow:
+    file: messages-backup.yaml
+    env:
+      SHOT: ${SHOT}

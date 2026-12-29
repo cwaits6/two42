@@ -62,7 +62,7 @@ function httpsHost(env: Record<string, string | undefined>): string | undefined 
 export function associatedDomains(env: Record<string, string | undefined>): string[] | undefined {
   if (env[DEMO_MODE_VAR]) return undefined;
   const host = httpsHost(env);
-  // webcredentials: lets the app save the Messages key to the password app, and AutoFill fill it back, for this host.
+  // webcredentials: lets the app make and use the person's passkey for this host, and AutoFill offer a Messages key an earlier version saved.
   return host ? [`applinks:${host}`, `webcredentials:${host}`] : undefined;
 }
 

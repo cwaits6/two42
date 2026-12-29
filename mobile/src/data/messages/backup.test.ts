@@ -1,11 +1,13 @@
 import {
   backupPlaintext,
   backupPrompt,
+  heldKeyIdBytes,
   keyGroups,
   mergeConversation,
   newMessagesKey,
   NO_BACKUP_RECORD,
   parseBackupRecord,
+  parseHeldKeyId,
   readKey,
   REMIND_AFTER_MS,
   restoredConversations,
@@ -58,10 +60,24 @@ describe("the Messages key", () => {
   });
 });
 
+describe("what the phone keeps beside the key", () => {
+  const keyId = "d0000000-0000-4000-8000-000000000001";
+
+  it("carries the key sealed for a passkey", () => {
+    const held = { keyId, confirmed: false, passkey: { id: "cred_A-1", sealed: new Uint8Array([0, 94, 255]) } };
+    expect(parseHeldKeyId(heldKeyIdBytes(held))).toEqual(held);
+  });
+
+  it("reads what an earlier version kept", () => {
+    expect(parseHeldKeyId(new TextEncoder().encode(JSON.stringify({ keyId, confirmed: true })))).toEqual({ keyId, confirmed: true });
+  });
+});
+
 describe("what Messages shows first", () => {
   it("offers to restore while a backup is stored and this phone hasn't decided", () => {
-    expect(backupPrompt(NO_BACKUP_RECORD, true, NOW)).toBe("restore");
-    expect(backupPrompt({ ...NO_BACKUP_RECORD, decided: true }, true, NOW)).toBe("offer");
+    expect(backupPrompt(NO_BACKUP_RECORD, "passkey", NOW)).toBe("restore");
+    expect(backupPrompt(NO_BACKUP_RECORD, "key", NOW)).toBe("restoreKey");
+    expect(backupPrompt({ ...NO_BACKUP_RECORD, decided: true }, "passkey", NOW)).toBe("offer");
   });
 
   it("offers nothing while it can't tell whether a backup is stored", () => {
@@ -69,15 +85,15 @@ describe("what Messages shows first", () => {
   });
 
   it("offers once, reminds once a week later, then leaves it to Settings", () => {
-    expect(backupPrompt(NO_BACKUP_RECORD, false, NOW)).toBe("offer");
+    expect(backupPrompt(NO_BACKUP_RECORD, "none", NOW)).toBe("offer");
     const offered = { ...NO_BACKUP_RECORD, offeredAt: NOW.toISOString() };
-    expect(backupPrompt(offered, false, new Date(NOW.getTime() + REMIND_AFTER_MS - 1))).toBe("none");
-    expect(backupPrompt(offered, false, new Date(NOW.getTime() + REMIND_AFTER_MS))).toBe("remind");
-    expect(backupPrompt({ ...offered, remindedAt: NOW.toISOString() }, false, new Date(NOW.getTime() + 10 * REMIND_AFTER_MS))).toBe("none");
+    expect(backupPrompt(offered, "none", new Date(NOW.getTime() + REMIND_AFTER_MS - 1))).toBe("none");
+    expect(backupPrompt(offered, "none", new Date(NOW.getTime() + REMIND_AFTER_MS))).toBe("remind");
+    expect(backupPrompt({ ...offered, remindedAt: NOW.toISOString() }, "none", new Date(NOW.getTime() + 10 * REMIND_AFTER_MS))).toBe("none");
   });
 
   it("shows nothing while backup is on", () => {
-    expect(backupPrompt({ ...NO_BACKUP_RECORD, on: true }, true, NOW)).toBe("none");
+    expect(backupPrompt({ ...NO_BACKUP_RECORD, on: true }, "passkey", NOW)).toBe("none");
   });
 
   it("reads a damaged record as a new one", () => {

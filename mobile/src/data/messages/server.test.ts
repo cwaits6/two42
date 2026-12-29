@@ -404,14 +404,33 @@ describe("a group's chat and a team's chat on the server", () => {
 describe("the backup server calls", () => {
   const KEY_ID = "d0000000-0000-4000-8000-000000000001";
 
-  it("tells whether a backup is stored without reading its ciphertext", async () => {
-    const { server: s, statements } = server(() => ok({ updated_at: "2026-12-18T00:00:00Z" }));
-    await expect(s.backupStored(ORG, ME)).resolves.toBe(true);
-    expect(statements[0]).toMatchObject({ table: "messages_backups", columns: "updated_at" });
+  const SEALED = { id: "cred_A-1", sealed: new Uint8Array([94, 161]) };
+
+  it("reads which key and passkey open the stored backup, and never its ciphertext", async () => {
+    const { server: s, statements } = server(() => ok({ key_id: KEY_ID, passkey_id: SEALED.id, passkey_sealed_key: "\\x5ea1" }));
+    await expect(s.storedBackup(ORG, ME)).resolves.toEqual({ keyId: KEY_ID, passkey: SEALED });
+    expect(statements[0]).toMatchObject({ table: "messages_backups", columns: "key_id, passkey_id, passkey_sealed_key" });
     expect(has(statements[0], "eq", "org_id", ORG)).toBe(true);
     expect(has(statements[0], "eq", "profile_id", ME)).toBe(true);
-    await expect(server(() => ok(null)).server.backupStored(ORG, ME)).resolves.toBe(false);
-    await expect(server(() => failed()).server.backupStored(ORG, ME)).resolves.toBeNull();
+    // A backup made by an earlier version, which only its key opens.
+    await expect(server(() => ok({ key_id: KEY_ID, passkey_id: null, passkey_sealed_key: null })).server.storedBackup(ORG, ME)).resolves.toEqual({
+      keyId: KEY_ID,
+      passkey: null,
+    });
+    await expect(server(() => ok(null)).server.storedBackup(ORG, ME)).resolves.toBe("none");
+    await expect(server(() => failed()).server.storedBackup(ORG, ME)).resolves.toBeNull();
+  });
+
+  it("stores the key sealed for a passkey in the same write as the backup, and clears it for a key alone", async () => {
+    const values = { key_id: KEY_ID, ciphertext: "\\x01", passkey_id: SEALED.id, passkey_sealed_key: "\\x5ea1" };
+    const both = server((st) => (st.op === "update" ? ok([]) : ok([{ updated_at: "now" }])));
+    await expect(both.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), SEALED)).resolves.toBe("saved");
+    expect(both.statements).toHaveLength(2);
+    expect(both.statements[0]).toMatchObject({ op: "update", values });
+    expect(both.statements[1]).toMatchObject({ op: "insert", values: { profile_id: ME, ...values } });
+    const alone = server(() => ok([{ updated_at: "now" }]));
+    await alone.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null);
+    expect(alone.statements[0]).toMatchObject({ values: { passkey_id: null, passkey_sealed_key: null } });
   });
 
   it("keeps the backup current only while it is sealed with this phone's key", async () => {
@@ -432,21 +451,21 @@ describe("the backup server calls", () => {
 
   it("stores a backup with a new key in place of any other, and adds one only when there is none", async () => {
     const updated = server(() => ok([{ updated_at: "now" }]));
-    await expect(updated.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1, 255]))).resolves.toBe("saved");
+    await expect(updated.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1, 255]), null)).resolves.toBe("saved");
     expect(updated.statements).toHaveLength(1);
     expect(updated.statements[0]).toMatchObject({ table: "messages_backups", op: "update", values: { key_id: KEY_ID, ciphertext: "\\x01ff" } });
     expect(has(updated.statements[0], "eq", "org_id", ORG)).toBe(true);
     expect(has(updated.statements[0], "eq", "key_id", KEY_ID)).toBe(false);
 
     const added = server((st) => (st.op === "update" ? ok([]) : ok([{ updated_at: "now" }])));
-    await expect(added.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("saved");
+    await expect(added.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("saved");
     expect(added.statements[1]).toMatchObject({ op: "insert", values: { profile_id: ME, key_id: KEY_ID, ciphertext: "\\x01" } });
 
     const refused = server((st) => (st.op === "update" ? ok([]) : ok([])));
-    await expect(refused.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("refused");
-    await expect(server(() => failed()).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("refused");
+    await expect(refused.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("refused");
+    await expect(server(() => failed()).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("refused");
     // No answer: the write may have been stored.
-    await expect(server(() => failed("")).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("unknown");
+    await expect(server(() => failed("")).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("unknown");
     for (const statement of updated.statements) expect(statement.filters.some(([method]) => method === "abortSignal")).toBe(true);
   });
 
@@ -455,7 +474,7 @@ describe("the backup server calls", () => {
       if (statement.op === op) throw new TypeError("Network request failed");
       return ok([]);
     });
-    await expect(s.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("unknown");
+    await expect(s.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("unknown");
     expect(jest.mocked(logWarn).mock.calls).toEqual([["Backup not saved", { code: "no_answer" }, { route: "/g/[groupId]/messages", step: "messages_backups" }]]);
   });
 

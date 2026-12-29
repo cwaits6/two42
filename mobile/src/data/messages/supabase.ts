@@ -1,15 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { randomUUID } from "expo-crypto";
+import { getRandomBytes, randomUUID } from "expo-crypto";
 import { AppState } from "react-native";
 
 import { createMessageShare } from "@/push/messageShare";
+import { keyHost } from "@/shared/keyHost";
 
+import { credentials } from "../../../modules/two42-credentials";
 import { messagesFolder } from "../../../modules/two42-files";
 import * as mlsModule from "../../../modules/two42-mls";
 
 import type { Mls } from "./device";
 import { messagesMls } from "./devMls";
 import { createMessages, type Foreground } from "./index";
+import { createPasskeys } from "./passkey";
 import { nativePhotoDeps } from "./photosNative";
 import { createMessagesServer } from "./server";
 import type { MessagesBackend } from "./types";
@@ -30,6 +33,7 @@ export function createSupabaseMessages(client: SupabaseClient): MessagesBackend 
     mls: messagesMls(mlsModule as unknown as Mls, messagesFolder, __DEV__),
     folder: messagesFolder,
     photos: nativePhotoDeps(client),
+    passkeys: createPasskeys({ native: credentials, host: keyHost(), auth: () => client.auth.passkey, random: getRandomBytes }),
     foreground,
     newId: randomUUID,
     share: createMessageShare(messagesFolder),

@@ -1,56 +1,38 @@
 import * as Clipboard from "expo-clipboard";
 import { Share } from "react-native";
 
-import { API_URL } from "@/config";
 import { savedKey } from "@/data/messages/backup";
 import type { Viewer } from "@/data/types";
 import { formalName, hasName } from "@/shared/names";
 
-import { credentials } from "../../../../modules/two42-credentials";
-
 import { KEY_ACCOUNT } from "./copy";
 
-/** The web app's host: the password app files the key under it, and AutoFill offers it back there. */
-export function keyHost(url: string = API_URL): string | null {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" && parsed.hostname ? parsed.hostname : null;
-  } catch {
-    return null;
-  }
-}
+export { keyHost } from "@/shared/keyHost";
 
 /**
- * The name the key is saved under: each person's own, so two people saving on one password app
- * keep two entries, and a new key replaces only its person's. The first name, not a preferred
- * one, which changes less often; the account id when there is no name.
+ * The name earlier versions saved the key under in a password app: each person's own, with the
+ * first name, not a preferred one, or the account id when there is no name.
  */
 export function keyAccount(viewer: Viewer): string {
   const name = { first_name: viewer.firstName, last_name: viewer.lastName, suffix: viewer.suffix };
   return `${KEY_ACCOUNT} (${hasName(name) ? formalName(name) : viewer.userId})`;
 }
 
-/** True only when the phone's password app says it saved the key. */
-export async function saveToPasswordApp(viewer: Viewer, key: string): Promise<boolean> {
-  const host = keyHost();
-  if (!credentials || !host) return false;
-  try {
-    return (await credentials.savePassword(host, keyAccount(viewer), savedKey(key))) === "saved";
-  } catch {
-    return false;
-  }
-}
-
-/** The share sheet with the key alone; true when the person sent it somewhere. */
-export async function shareKey(key: string): Promise<boolean> {
+/** The share sheet with the key alone: whether the person sent it somewhere, closed it, or it never opened. */
+export async function shareKey(key: string): Promise<"shared" | "closed" | "failed"> {
   try {
     const result = await Share.share({ message: savedKey(key) });
-    return result.action === Share.sharedAction;
+    return result.action === Share.sharedAction ? "shared" : "closed";
   } catch {
-    return false;
+    return "failed";
   }
 }
 
-export async function copyKey(key: string): Promise<void> {
-  await Clipboard.setStringAsync(savedKey(key));
+/** Whether the key is on the clipboard. */
+export async function copyKey(key: string): Promise<boolean> {
+  try {
+    return await Clipboard.setStringAsync(savedKey(key));
+  } catch {
+    return false;
+  }
 }

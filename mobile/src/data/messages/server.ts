@@ -7,6 +7,7 @@ import { displayName } from "@/shared/names";
 
 import { ReadError } from "../backend";
 import { fetchHiddenPeople, fillPeople, hiddenById } from "../hiddenPeople";
+import type { SealedKey } from "./backup";
 import { fromBytea, toBytea } from "./identity";
 import type { ChatPerson, ConversationKind } from "./types";
 
@@ -128,8 +129,8 @@ export type MessagesServer = {
    * `onJoined` runs each time the channel joins or joins again. Returns the stop.
    */
   subscribe(profileId: string, onRows: (conversationId: string) => void, onJoined?: () => void): () => void;
-  /** Whether the person has a backup stored; null when it couldn't be read. */
-  backupStored(orgId: string, profileId: string): Promise<boolean | null>;
+  /** Which key the person's stored backup is sealed with, and that key sealed for their passkey if one opens it; null when it couldn't be read. */
+  storedBackup(orgId: string, profileId: string): Promise<StoredBackup | "none" | null>;
   /**
    * Stores the sealed backup in place of the last one, only while that one is
    * sealed with the same key: `replaced` when another phone made a new key or
@@ -138,9 +139,10 @@ export type MessagesServer = {
   saveBackup(orgId: string, profileId: string, keyId: string, sealed: Uint8Array): Promise<"saved" | "replaced" | "failed">;
   /**
    * Stores a backup sealed with a new key in place of any other: `refused` when the server said no,
-   * `unknown` when no answer came, so the write may have been stored.
+   * `unknown` when no answer came, so the write may have been stored. `passkey` goes in the same
+   * write; null leaves the backup with no passkey that opens it.
    */
-  replaceBackup(orgId: string, profileId: string, keyId: string, sealed: Uint8Array): Promise<"saved" | "refused" | "unknown">;
+  replaceBackup(orgId: string, profileId: string, keyId: string, sealed: Uint8Array, passkey: SealedKey | null): Promise<"saved" | "refused" | "unknown">;
   /**
    * The sealed backup and its key's id, counted by the server as a try;
    * `waitUntil` after five tries in an hour; `none` when nothing is stored;
@@ -149,6 +151,8 @@ export type MessagesServer = {
   fetchBackup(): Promise<{ sealed: Uint8Array; keyId: string } | { waitUntil: string } | "none" | null>;
   deleteBackup(orgId: string, profileId: string): Promise<boolean>;
 };
+
+export type StoredBackup = { keyId: string; passkey: SealedKey | null };
 
 type Failure = { code?: string } | null;
 
@@ -225,15 +229,18 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
   }
 
   return {
-    async backupStored(orgId, profileId) {
+    async storedBackup(orgId, profileId) {
       const { data, error } = await bounded((signal) =>
-        client.from("messages_backups").select("updated_at").eq("org_id", orgId).eq("profile_id", profileId).abortSignal(signal).maybeSingle(),
+        client.from("messages_backups").select("key_id, passkey_id, passkey_sealed_key").eq("org_id", orgId).eq("profile_id", profileId).abortSignal(signal).maybeSingle(),
       );
       if (error) {
         warn("Backup read failed", error, "messages_backups");
         return null;
       }
-      return data !== null;
+      if (data === null) return "none";
+      const row = data as { key_id: string; passkey_id: string | null; passkey_sealed_key: string | null };
+      const sealed = fromBytea(row.passkey_sealed_key);
+      return { keyId: row.key_id, passkey: row.passkey_id && sealed ? { id: row.passkey_id, sealed } : null };
     },
 
     async saveBackup(orgId, profileId, keyId, sealed) {
@@ -254,16 +261,21 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       return (updated.data ?? []).length > 0 ? "saved" : "replaced";
     },
 
-    async replaceBackup(orgId, profileId, keyId, sealed) {
+    async replaceBackup(orgId, profileId, keyId, sealed, passkey) {
       // Outside the try: failing here is the phone's, with nothing sent.
-      const bytes = toBytea(sealed);
+      const values = {
+        key_id: keyId,
+        ciphertext: toBytea(sealed),
+        passkey_id: passkey?.id ?? null,
+        passkey_sealed_key: passkey ? toBytea(passkey.sealed) : null,
+      };
       const outcome = (error: { code?: string }) => (ANSWERED.test(error.code ?? "") ? "refused" : "unknown");
       try {
         // Updated in place, and added only when there is none: the ciphertext is never read back, so no upsert.
         const updated = await bounded((signal) =>
           client
             .from("messages_backups")
-            .update({ key_id: keyId, ciphertext: bytes })
+            .update(values)
             .eq("org_id", orgId)
             .eq("profile_id", profileId)
             .select("updated_at")
@@ -275,7 +287,7 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
         }
         if ((updated.data ?? []).length > 0) return "saved";
         const added = await bounded((signal) =>
-          client.from("messages_backups").insert({ profile_id: profileId, key_id: keyId, ciphertext: bytes }).select("updated_at").abortSignal(signal),
+          client.from("messages_backups").insert({ profile_id: profileId, ...values }).select("updated_at").abortSignal(signal),
         );
         if (added.error) {
           warn("Backup not saved", added.error, "messages_backups");
