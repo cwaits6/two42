@@ -7,15 +7,25 @@ export const BACKUP_COPY = {
   saveSomewhereElse: "Save somewhere else",
   somewhereElseWarning:
     "Anyone who has this key and can sign in to your account can read your messages. Keep it only where you alone can open it.",
-  writeItDown: "Write it down instead",
+  otherWays: "Other ways to keep it",
+  otherWaysTitle: "Other ways to keep your key",
+  writeItDown: "Write it down",
   notNow: "Not now",
   writeDownTitle: "Your Messages key",
   writeDownBody: "Write these six groups down and keep them somewhere safe. A new phone asks for this key to restore your messages.",
-  copy: "Copy",
+  copy: "Copy key",
   copied: "Copied",
+  copyAgain: "Copy again",
+  notCopied: "Couldn't copy the key. Write it down instead.",
   done: "Done",
   notSavedTitle: "Your key wasn't saved",
-  notSavedBody: "Save it another way, so a new phone can restore your messages.",
+  noSheetBody: "Your phone couldn't open a save sheet. Copy the key and add it to your password app yourself.",
+  notSavedBody: "Copy the key and add it to your password app yourself, or keep it another way.",
+  askTitle: "Did your password app save your key?",
+  askBody:
+    "Your phone doesn't tell two42 what you chose. If you're not sure, look in your password app for \"Messages key\". If nothing opened, choose No.",
+  askYes: "Yes, it's saved",
+  askNo: "No, it isn't",
   savedTitle: "Your key is saved",
   savedBody: "Your password app keeps your Messages key. A new phone can fill it in to restore your messages.",
   restoreTitle: "Restore your messages",
@@ -52,3 +62,12 @@ export function waitMessage(time: string): string {
 
 /** The account name on the password app's entry: never the sign-in email, so it can't replace the saved sign-in. */
 export const KEY_ACCOUNT = "Messages key";
+
+/** Adding the key by hand. The website is what makes AutoFill offer the key on Restore your messages. */
+export function addByHandSteps(host: string | null): string[] {
+  return [
+    `Tap ${BACKUP_COPY.copy}.`,
+    "Open your password app and add a new password.",
+    `Paste the key as the password. Enter ${host ? `${host} as the website and ` : ""}${KEY_ACCOUNT} as the username.`,
+  ];
+}

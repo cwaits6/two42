@@ -49,7 +49,8 @@ describe("Messages backup", () => {
     expect(screen.getByText("Save to password app")).toBeTruthy();
     expect(screen.getByText("Cancel")).toBeTruthy();
     expect(screen.queryByText("Not now")).toBeNull();
-    await fireEvent.press(screen.getByText("Write it down instead"));
+    await fireEvent.press(screen.getByText("Other ways to keep it"));
+    await fireEvent.press(screen.getByText("Write it down"));
     expect(await screen.findByText("Your Messages key")).toBeTruthy();
     backupOn.mockResolvedValue(true);
     await fireEvent.press(screen.getByText("Done"));

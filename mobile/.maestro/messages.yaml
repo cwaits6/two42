@@ -6,8 +6,9 @@
 # sent and opened full size, and its details, the group's chat from the Group
 # tab with Seen, who has seen it and a leader's removal, New message for a chat,
 # the same list after a group switch, and Message on a Directory entry. The
-# first open offers the backup, and Not now skips it with no warning; Settings ›
-# Messages backup then turns it on with the key written down.
+# first open offers the backup, with the other ways to keep the key behind one
+# choice, and Not now skips it with no warning; Settings › Messages backup then
+# turns it on with the key written down.
 # The demo build has no keys: its conversations are fixtures, and the message
 # "fail" is the one the demo refuses once. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -25,8 +26,22 @@ appId: app.two42.mobile
     timeout: 60000
 - assertVisible: "Keep your messages if you get a new phone"
 - assertVisible: "Save to password app"
-- assertVisible: "Anyone who has this key and can sign in to your account can read your messages\\..*"
 - takeScreenshot: ${SHOT}-0-backup-offer
+- tapOn:
+    id: "backup-other-ways"
+- extendedWaitUntil:
+    visible:
+      id: "backup-write-it-down"
+    timeout: 30000
+- assertVisible: "Save somewhere else"
+- assertVisible: "Anyone who has this key and can sign in to your account can read your messages\\..*"
+- takeScreenshot: ${SHOT}-0a-backup-other-ways
+- tapOn:
+    id: "backup-other-ways-back"
+- extendedWaitUntil:
+    visible:
+      id: "backup-not-now"
+    timeout: 30000
 - tapOn:
     id: "backup-not-now"
 - extendedWaitUntil:
@@ -492,8 +507,8 @@ appId: app.two42.mobile
       id: "composer-input"
     timeout: 30000
 - takeScreenshot: ${SHOT}-13-from-directory
-# Settings › Messages backup turns backup on after Not now. The demo build has
-# no password app entry to save to, so the key is written down instead. The
+# Settings › Messages backup turns backup on after Not now. The demo build
+# isn't linked to a web address to save a key under, so the key is written down. The
 # conversation hides the tab bar, so the flow goes back to the Directory first.
 - runFlow: steps/back-to-tab.yaml
 - tapOn:
@@ -525,6 +540,12 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-14-backup-settings-off
 - tapOn:
     id: "messages-backup-on"
+- extendedWaitUntil:
+    visible:
+      id: "backup-other-ways"
+    timeout: 30000
+- tapOn:
+    id: "backup-other-ways"
 - extendedWaitUntil:
     visible:
       id: "backup-write-it-down"

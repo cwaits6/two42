@@ -1,3 +1,4 @@
+import AuthenticationServices
 import ExpoModulesCore
 import Security
 
@@ -9,12 +10,56 @@ public class Two42CredentialsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("Two42Credentials")
 
-    // "saved" only when the system said so; a refusal, a cancel or a host the
-    // app isn't associated with are all "not_saved", with nothing to tell them apart.
-    AsyncFunction("savePassword") { (domain: String, account: String, password: String, promise: Promise) in
+    // The results are described in ../../README.md.
+    AsyncFunction("savePassword") { (domain: String, account: String, password: String) async -> [String: String] in
+      if #available(iOS 26.2, *) {
+        // A failure here never falls back to the older call: that one reaches
+        // only Apple's own store, and could ask the person a second time.
+        return await self.saveToChosenApp(domain: domain, account: account, password: password)
+      }
+      return await Self.saveToAppleStore(domain: domain, account: account, password: password)
+    }
+  }
+
+  @available(iOS 26.2, *)
+  @MainActor
+  private func saveToChosenApp(domain: String, account: String, password: String) async -> [String: String] {
+    guard let window = appContext?.utilities?.currentViewController()?.view.window else {
+      return ["result": "failed", "code": "NoWindow"]
+    }
+    do {
+      try await ASCredentialDataManager().save(
+        password: ASPasswordCredential(user: account, password: password),
+        for: ASAutoFillURLScope(host: domain),
+        anchor: window
+      )
+      // The system returns the same way whether the person saved or refused.
+      return ["result": "asked"]
+    } catch let error as ASAuthorizationError where error.code == .canceled {
+      return ["result": "declined"]
+    } catch {
+      return Self.failed(error)
+    }
+  }
+
+  private static func saveToAppleStore(domain: String, account: String, password: String) async -> [String: String] {
+    await withCheckedContinuation { continuation in
       SecAddSharedWebCredential(domain as CFString, account as CFString, password as CFString) { error in
-        promise.resolve(error == nil ? "saved" : "not_saved")
+        guard let error else {
+          continuation.resume(returning: ["result": "saved"])
+          return
+        }
+        let declined = CFErrorGetCode(error) == Int(errSecUserCanceled)
+        continuation.resume(returning: declined ? ["result": "declined"] : failed(error))
       }
     }
+  }
+
+  // The end of the error's domain and its number, which fits what the app's
+  // log accepts. Its description could quote what was being saved.
+  private static func failed(_ error: Error) -> [String: String] {
+    let error = error as NSError
+    let domain = error.domain.split(separator: ".").last.map(String.init) ?? "Error"
+    return ["result": "failed", "code": "\(domain).\(error.code)"]
   }
 }
