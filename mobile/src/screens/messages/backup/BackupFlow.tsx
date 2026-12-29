@@ -140,7 +140,7 @@ export function BackupFlow({
       <Page key={step} testID="backup-ask" title={COPY.askTitle} body={COPY.askBody} focus={moved}>
         {/* An entry for an older key has the same name: only the key itself tells them apart. */}
         <KeyGroups messagesKey={key} />
-        <View style={styles.actions}>
+        <View style={styles.actions} testID="backup-ask-buttons">
           <Button label={COPY.askYes} onPress={onDone} testID="backup-ask-yes" />
           <Button kind="secondary" label={COPY.askNo} onPress={() => setStep("notSaved")} testID="backup-ask-no" />
         </View>
@@ -367,22 +367,24 @@ function AddByHand({
   return (
     <>
       <KeyGroups messagesKey={messagesKey} />
-      <View style={styles.block}>
-        {addByHandSteps(keyHost(), account).map((step, at) => (
-          <View key={step} style={styles.step} accessible>
-            <Text variant="bodyStrong">{`${at + 1}.`}</Text>
-            <Text variant="body" style={styles.stepText}>
-              {step}
-            </Text>
-          </View>
-        ))}
-      </View>
-      <Failure message={failure} />
-      <View style={styles.actions}>
-        {/* After a copy the two trade looks, not places, so a double tap on Copy can't land on Done. */}
-        <Button kind={copied ? "secondary" : "primary"} label={label} disabled={resting} onPress={copy} testID="backup-copy" />
-        <Button kind={copied ? "primary" : "secondary"} label={COPY.done} onPress={onDone} testID="backup-done" />
-        <Button kind="plain" label={COPY.otherWays} onPress={onOtherWays} testID="backup-other-ways" />
+      <View style={styles.choices} testID="backup-by-hand">
+        <View style={styles.block}>
+          {addByHandSteps(keyHost(), account).map((step, at) => (
+            <View key={step} style={styles.step} accessible>
+              <Text variant="bodyStrong">{`${at + 1}.`}</Text>
+              <Text variant="body" style={styles.stepText}>
+                {step}
+              </Text>
+            </View>
+          ))}
+        </View>
+        <Failure message={failure} />
+        <View style={styles.actions}>
+          {/* After a copy the two trade looks, not places, so a double tap on Copy can't land on Done. */}
+          <Button kind={copied ? "secondary" : "primary"} label={label} disabled={resting} onPress={copy} testID="backup-copy" />
+          <Button kind={copied ? "primary" : "secondary"} label={COPY.done} onPress={onDone} testID="backup-done" />
+          <Button kind="plain" label={COPY.otherWays} onPress={onOtherWays} testID="backup-other-ways" />
+        </View>
       </View>
     </>
   );
@@ -395,7 +397,7 @@ function WriteDown({ account, messagesKey, onDone }: { account: string; messages
     <>
       <KeyGroups messagesKey={messagesKey} />
       <Failure message={failure} />
-      <View style={styles.actions}>
+      <View style={styles.actions} testID="backup-write-down-buttons">
         <Button label={COPY.done} onPress={onDone} testID="backup-done" />
         <View style={styles.withNote}>
           <Button kind="secondary" label={label} disabled={resting} onPress={copy} testID="backup-copy" />

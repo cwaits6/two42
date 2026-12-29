@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import { AccessibilityInfo, Share, StyleSheet } from "react-native";
 
@@ -172,6 +172,25 @@ describe("the offer", () => {
     expect(labels()).toEqual(["Copy key", "Done", "Other ways to keep it"]);
     expect(mainButtons()).toEqual(["Copy key"]);
     expect(screen.queryByText(/Proton|Bitwarden|1Password|Apple|iCloud|Google|Keychain/i)).toBeNull();
+  });
+
+  // The phone flow crops its screenshots to these parts.
+  it("keeps the key out of every part of a page that is screenshotted", async () => {
+    const noKeyIn = (...parts: string[]) => {
+      expect(screen.getByTestId("messages-key")).toBeTruthy();
+      for (const part of parts) {
+        const inside = within(screen.getByTestId(part));
+        expect(inside.queryByTestId("messages-key")).toBeNull();
+        for (const group of DASHED.split("-")) expect(inside.queryByText(new RegExp(group))).toBeNull();
+      }
+    };
+    await trySave("asked");
+    noKeyIn("backup-ask", "backup-ask-buttons");
+    await press(screen.getByText("No, it isn't"));
+    noKeyIn("backup-not-saved", "backup-by-hand");
+    await press(screen.getByText("Other ways to keep it"));
+    await press(screen.getByText("Write it down"));
+    noKeyIn("backup-write-down-buttons");
   });
 
   it("moves VoiceOver to the title of each page that takes the last one's place", async () => {
