@@ -6,6 +6,8 @@
 # one is matched as a substring. At the largest text size a card can be taller
 # than the screen, so scrolls stop once part of the target shows.
 # Group A's row id is its seeded group id.
+# On the Group tab, the Prayer row with its count must be as tall as the row
+# after it.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -143,6 +145,46 @@ appId: app.two42.mobile
     visible:
       id: "group-prayer"
     timeout: 60000
+# The count loads after the row.
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+      text: "Prayer, .* new"
+    timeout: 60000
+# Both rows are held to Row's minHeight, 52, so a count that breaks onto more
+# lines fails here. Maestro reads points on the iPhone and pixels on Android,
+# where 52 dp is 137 at the Pixel 8's 420 dpi. The rows may differ at the
+# largest text size.
+- runFlow:
+    when:
+      true: ${!SHOT.includes('largest-text')}
+    commands:
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - assertVisible:
+                id: "group-prayer"
+                text: "Prayer, .* new"
+                height: 52
+                tolerance: 3
+            - assertVisible:
+                text: "Announcements"
+                height: 52
+                tolerance: 3
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - assertVisible:
+                id: "group-prayer"
+                text: "Prayer, .* new"
+                height: 137
+                tolerance: 8
+            - assertVisible:
+                text: "Announcements"
+                height: 137
+                tolerance: 8
 - tapOn:
     id: "group-prayer"
 - scrollUntilVisible:

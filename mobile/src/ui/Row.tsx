@@ -1,11 +1,15 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "./Icon";
 
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 
-import { AdaptiveRow, adaptiveText } from "./AdaptiveRow";
-import { Text } from "./Text";
+import { AdaptiveRow, adaptiveText, useStacked } from "./AdaptiveRow";
+import { Text, TEXT_MAX_SCALE } from "./Text";
+
+const ICON_SIZE = 22;
+/** Just over the widest word in a label that has a count, "Requests", at the default text size. */
+const LABEL_MIN = 75;
 
 /** What VoiceOver reads for a row: its label, then its count and detail. */
 export function rowAccessibilityLabel(label: string, count?: string | null, detail?: string | null): string {
@@ -34,7 +38,7 @@ export function Row({
 }: {
   label: string;
   detail?: string | null;
-  /** A short count such as "2 new", kept on the right so the row stays one line tall. */
+  /** A short count such as "2 new", kept on the right, on one line. */
   count?: string | null;
   icon?: IconName;
   leading?: ReactNode;
@@ -51,29 +55,39 @@ export function Row({
   /** What a control inside a pressable row does: VoiceOver can't focus it, so the row offers it as an action. */
   action?: { label: string; onPress: () => void };
 }) {
+  const { fontScale } = useWindowDimensions();
+  const stacked = useStacked();
+  const labelBasis = LABEL_MIN * Math.min(fontScale, TEXT_MAX_SCALE) + (icon && !stacked ? ICON_SIZE + space.md : 0);
+  const main = (
+    <AdaptiveRow style={count ? [styles.main, { flexBasis: labelBasis }] : styles.main}>
+      {leading}
+      {icon ? <Icon name={icon} size={ICON_SIZE} tintColor={destructive ? colors.danger : colors.clayText} /> : null}
+      <View style={styles.text}>
+        <Text variant="body" color={destructive ? colors.danger : colors.espresso}>
+          {label}
+        </Text>
+        {detail ? (
+          <Text variant="caption" color={colors.muted}>
+            {detail}
+          </Text>
+        ) : null}
+      </View>
+    </AdaptiveRow>
+  );
   const body = (
     <>
-      <AdaptiveRow style={styles.main}>
-        {leading}
-        {icon ? <Icon name={icon} size={22} tintColor={destructive ? colors.danger : colors.clayText} /> : null}
-        <View style={styles.text}>
-          <Text variant="body" color={destructive ? colors.danger : colors.espresso}>
-            {label}
-          </Text>
-          {detail ? (
-            <Text variant="caption" color={colors.muted}>
-              {detail}
-            </Text>
-          ) : null}
-        </View>
-      </AdaptiveRow>
       {count ? (
-        <View style={styles.count} testID={testID ? `${testID}-count` : undefined}>
-          <Text variant="caption" color={colors.clayText} style={styles.countText}>
-            {count}
-          </Text>
+        <View style={styles.line}>
+          {main}
+          <View style={styles.count} testID={testID ? `${testID}-count` : undefined}>
+            <Text variant="caption" color={colors.clayText} style={styles.countText}>
+              {count}
+            </Text>
+          </View>
         </View>
-      ) : null}
+      ) : (
+        main
+      )}
       {trailing}
       {onPress && !trailing ? <Icon name="chevronRight" size={14} tintColor={colors.muted} /> : null}
     </>
@@ -133,10 +147,22 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.panel },
   main: { ...adaptiveText, gap: space.md },
   text: { ...adaptiveText, gap: 2 },
-  // Capped so a long count wraps inside the pill instead of squeezing the label on a narrow phone.
+  // Both bases must be definite: Yoga starts a growing container without one at the full row width,
+  // which squeezes the pill. The pill moves to its own line once the label's longest word needs the space.
+  line: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    columnGap: space.md,
+    rowGap: space.xs,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+  },
   count: {
     flexShrink: 1,
-    maxWidth: "40%",
+    maxWidth: "100%",
     minWidth: 24,
     alignItems: "center",
     paddingHorizontal: space.sm,

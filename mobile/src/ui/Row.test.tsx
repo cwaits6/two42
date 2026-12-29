@@ -36,6 +36,10 @@ describe("rowAccessibilityLabel", () => {
 });
 
 describe("Row", () => {
+  beforeEach(() => {
+    dimensions.mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
+  });
+
   it("shows the count in a pill on the right, and reads it with the label", async () => {
     await render(<Row label="Prayer" count="1 new" onPress={() => {}} testID="row" />);
     expect(screen.getByRole("button")).toHaveProp("accessibilityLabel", "Prayer, 1 new");
@@ -59,21 +63,43 @@ describe("Row", () => {
     expect(screen.getByTestId("row")).toHaveProp("accessible", false);
   });
 
-  it("keeps the pill beside the label at the largest text sizes", async () => {
-    dimensions.mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 3.1 });
-    await render(<Row label="Group settings" count="2 waiting" onPress={() => {}} testID="row" />);
-    const row = screen.getByTestId("row");
-    const pill = screen.getByTestId("row-count");
-    // At this size the label column stacks; the pill sits in the row beside it, never inside it.
-    expect(hostParent(pill)).toBe(row);
-    expect(hostParent(screen.getByText("Group settings"))).not.toBe(row);
+  /** The styles of the label side and of the line it shares with the pill. */
+  function parts(label: string) {
+    const line = hostParent(screen.getByTestId("row-count"));
+    let side = screen.getByText(label);
+    while (hostParent(side) && hostParent(side) !== line) side = hostParent(side)!;
+    expect(hostParent(side)).toBe(line);
+    return { line: StyleSheet.flatten(line!.props.style), side: StyleSheet.flatten(side.props.style) };
+  }
+
+  // Jest does no layout, so these pin the styles; the tab flow checks the drawn height.
+  it.each([
+    [1, 75 + 34, 75],
+    [1.3, 97.5 + 34, 97.5],
+    [2, 150, 150],
+    [3.1, 150, 150],
+  ])("starts the label at its longest word and lets the pill wrap below it, at text scale %s", async (fontScale, withIcon, plain) => {
+    dimensions.mockReturnValue({ width: 390, height: 844, scale: 3, fontScale });
+    const view = await render(<Row icon="prayer" label="Prayer" count="120 waiting" onPress={() => {}} testID="row" />);
+    const { line, side } = parts("Prayer");
+    expect(side.flexBasis).toBeCloseTo(withIcon);
+    expect(line).toMatchObject({ flexWrap: "wrap", justifyContent: "flex-end", flexBasis: 0 });
+    expect(StyleSheet.flatten(screen.getByTestId("row-count").props.style).maxWidth).toBe("100%");
+    await view.rerender(<Row label="Prayer" count="120 waiting" onPress={() => {}} testID="row" />);
+    expect(parts("Prayer").side.flexBasis).toBeCloseTo(plain);
   });
 
-  it("caps a long count's pill so the label keeps most of a narrow row", async () => {
-    dimensions.mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 3.1 });
-    await render(<Row label="Group settings" count="120 waiting" onPress={() => {}} testID="row" />);
-    const pill = StyleSheet.flatten(screen.getByTestId("row-count").props.style);
-    expect(pill.maxWidth).toBe("40%");
-    expect(pill.flexShrink).toBe(1);
+  it("never cuts off a long label beside a count", async () => {
+    const label = "Requests from people who asked to join the group";
+    await render(<Row label={label} count="3 waiting" onPress={() => {}} testID="row" />);
+    parts(label);
+    expect(screen.getByText(label).props.numberOfLines).toBeUndefined();
+  });
+
+  it("gives a row without a count no starting width of its own", async () => {
+    await render(<Row label="Prayer" onPress={() => {}} testID="row" />);
+    const side = hostParent(hostParent(screen.getByText("Prayer"))!)!;
+    expect(hostParent(side)).toBe(screen.getByTestId("row"));
+    expect(StyleSheet.flatten(side.props.style).flexBasis).toBeUndefined();
   });
 });
