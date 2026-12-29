@@ -430,6 +430,24 @@ describe("one choice at a time", () => {
     expect(screen.getByText("Did your password app save your key?")).toBeTruthy();
   });
 
+  it.each([
+    ["Other ways", undefined, ["backup-write-it-down", "backup-somewhere-else", "backup-other-ways-back"]],
+    ["the offer in Settings", jest.fn(), ["backup-password-app", "backup-other-ways", "backup-cancel"]],
+  ])("holds every button on %s while the key is being made", async (_page, onCancel, ids) => {
+    let finish: (value: { ok: false; message: string }) => void = () => {};
+    turnOn.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    await render(<BackupFlow viewer={viewer} prompt="offer" onCancel={onCancel} onDone={jest.fn()} />);
+    if (!onCancel) await press(screen.getByText("Other ways to keep it"));
+    await act(async () => jest.advanceTimersByTime(ARRIVING_MS));
+    const making = fireEvent.press(screen.getByTestId(ids[0]));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(turnOn).toHaveBeenCalledTimes(1);
+    for (const id of ids) expect(screen.getByTestId(id)).toBeDisabled();
+    finish({ ok: false, message: "Couldn’t back up your messages. Try again." });
+    await making;
+    for (const id of ids) expect(screen.getByTestId(id)).toBeEnabled();
+  });
+
   it("ignores a key choice while Not now is still being saved", async () => {
     let finish = () => {};
     jest.mocked(backend.dismissBackupOffer).mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
