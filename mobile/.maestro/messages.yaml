@@ -8,7 +8,10 @@
 # the same list after a group switch, and Message on a Directory entry. The
 # first open offers the backup, with the other ways to keep the key behind one
 # choice, and Not now skips it with no warning; Settings › Messages backup then
-# turns it on with the key written down.
+# turns it on, where Save to password app has to lead to another page, and the
+# key ends up written down.
+# A backup page takes no taps for its first moment, so a tap on a page that just
+# appeared is tried again when nothing changed.
 # The demo build has no keys: its conversations are fixtures, and the message
 # "fail" is the one the demo refuses once. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -38,12 +41,14 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-0a-backup-other-ways
 - tapOn:
     id: "backup-other-ways-back"
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible:
       id: "backup-not-now"
     timeout: 30000
 - tapOn:
     id: "backup-not-now"
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible:
       id: "messages-row-ce000000-0000-0000-0000-000000000001"
@@ -508,7 +513,8 @@ appId: app.two42.mobile
     timeout: 30000
 - takeScreenshot: ${SHOT}-13-from-directory
 # Settings › Messages backup turns backup on after Not now. The demo build
-# isn't linked to a web address to save a key under, so the key is written down. The
+# isn't linked to a web address to save a key under, so no key can be saved from it:
+# iOS may refuse the save or return without saying, and each has its own page. The
 # conversation hides the tab bar, so the flow goes back to the Directory first.
 - runFlow: steps/back-to-tab.yaml
 - tapOn:
@@ -542,16 +548,55 @@ appId: app.two42.mobile
     id: "messages-backup-on"
 - extendedWaitUntil:
     visible:
-      id: "backup-other-ways"
+      id: "backup-password-app"
     timeout: 30000
 - tapOn:
+    id: "backup-password-app"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-ask|backup-not-saved"
+    timeout: 30000
+- assertNotVisible: "Your key is saved"
+- takeScreenshot: ${SHOT}-14a-backup-after-save
+- runFlow:
+    when:
+      visible:
+        id: "backup-ask"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "backup-ask-no"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "backup-ask-no"
+          retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-not-saved"
+    timeout: 30000
+- assertVisible: "Your key wasn't saved"
+- assertNotVisible: "Save to password app"
+- takeScreenshot: ${SHOT}-14b-backup-not-saved
+- scrollUntilVisible:
+    element:
+      id: "backup-other-ways"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-14c-backup-not-saved-buttons
+- tapOn:
     id: "backup-other-ways"
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible:
       id: "backup-write-it-down"
     timeout: 30000
 - tapOn:
     id: "backup-write-it-down"
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible:
       id: "messages-key"
