@@ -2662,7 +2662,7 @@ export function createDemoBackend(): Backend {
       const pick = open.find((r) => !r.mine && !r.i_am_praying);
       const lesson = fixtures ? (await this.lesson(viewer, groupId, fixtures.lesson))?.lesson : undefined;
       // The seed's birthdays and anniversaries are fixed dates, so Home gets one of each dated this
-      // week; the Directory keeps the seeded dates.
+      // week and none of the others, which would show in some weeks only; the Directory keeps the seeded dates.
       const birthday = daysAhead(2);
       const anniversary = daysAhead(4);
       const served = fixtures ? events.find((e) => e.id === fixtures.servingOn) : undefined;
@@ -2674,11 +2674,16 @@ export function createDemoBackend(): Backend {
         spots: await spotsFor(viewer, events.filter((e) => e.group_id === groupId && !e.series_id)),
         lessonCount: fixtures ? 1 : 0,
         people: directory.people.map((p) =>
-          p.id === fixtures?.birthday ? { ...p, birth_month: birthday.month, birth_day: birthday.day } : p,
+          p.id === fixtures?.birthday
+            ? { ...p, birth_month: birthday.month, birth_day: birthday.day }
+            : { ...p, birth_month: null, birth_day: null },
         ),
-        households: directory.households.map((h) =>
-          h.id === fixtures?.anniversary ? { ...h, anniversary_month: anniversary.month, anniversary_day: anniversary.day } : h,
-        ),
+        households: directory.households.map((h) => ({
+          ...h,
+          anniversary_month: h.id === fixtures?.anniversary ? anniversary.month : null,
+          anniversary_day: h.id === fixtures?.anniversary ? anniversary.day : null,
+          family_members_list: h.family_members_list.map((m) => ({ ...m, birth_month: null, birth_day: null })),
+        })),
         roster: inGroup(groupId).map((p) => ({
           profile_id: p.id,
           joined_at: p.id === fixtures?.joined ? hoursAgo(5) : hoursAgo(24 * 60),

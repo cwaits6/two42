@@ -139,6 +139,10 @@ appId: app.two42.mobile
     timeout: 30000
 - takeScreenshot: ${SHOT}-6-add-event
 - tapOn: "Cancel"
+# The form has the same words as Home's buttons and rows, so it is gone before they are looked for.
+- extendedWaitUntil:
+    notVisible: "Posting to Sample group"
+    timeout: 30000
 - extendedWaitUntil:
     visible: "No upcoming events\\."
     timeout: 30000
@@ -156,6 +160,9 @@ appId: app.two42.mobile
     index: 0
 - runFlow: steps/keyboard-closed.yaml
 - tapOn: "Save"
+- extendedWaitUntil:
+    notVisible: "Posting to Sample group"
+    timeout: 30000
 - runFlow: steps/wait-for-tab.yaml
 - scrollUntilVisible:
     element:
@@ -187,6 +194,9 @@ appId: app.two42.mobile
 - tapOn: "Save as draft"
 - takeScreenshot: ${SHOT}-8-add-announcement
 - tapOn: "Save draft"
+- extendedWaitUntil:
+    notVisible: "Posting to Sample group"
+    timeout: 30000
 - runFlow: steps/wait-for-tab.yaml
 # Home was left scrolled down, and the line and To do are above.
 - scrollUntilVisible:
@@ -213,6 +223,9 @@ appId: app.two42.mobile
 - tapOn: "Publish now"
 - takeScreenshot: ${SHOT}-10-publish-draft
 - tapOn: "Publish( announcement)?"
+- extendedWaitUntil:
+    notVisible: "Posting to Sample group"
+    timeout: 30000
 - runFlow: steps/wait-for-tab.yaml
 - extendedWaitUntil:
     notVisible:

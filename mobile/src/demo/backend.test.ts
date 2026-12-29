@@ -210,8 +210,8 @@ const GROUP_B = "c0000000-0000-0000-0000-00000000000b";
 });
 
 describe("demo Home", () => {
-  // The fixtures are dated relative to now, and the seed's own birthdays and the daylight-saving change
-  // can fall into Home's seven-day windows; a fixed clock keeps the expected rows the same every day.
+  // The fixtures are dated relative to now, and the daylight-saving change can fall into Home's
+  // seven-day windows; a fixed clock keeps the expected rows the same every day.
   beforeEach(() => jest.useFakeTimers({ now: new Date("2026-06-17T16:00:00Z"), advanceTimers: true }));
   afterEach(() => jest.useRealTimers());
 
@@ -264,7 +264,24 @@ describe("demo Home", () => {
     expect(read.inSeries.length).toBeGreaterThan(1);
   });
 
-  it("starts a group added in the app with an empty Home its leader can add to", async () => {
+  it("shows only this week's own birthday and anniversary, whichever seeded dates are near", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "admin@local.dev", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const groupA = DEMO_GROUPS[0].id;
+    for (let week = 0; week < 53; week++) {
+      jest.setSystemTime(new Date(Date.UTC(2026, 0, 1 + week * 7, 17)));
+      const reads = await backend.groupHome(viewer, groupA);
+      const home = buildGroupHome(reads, { groupId: groupA, userId: viewer.userId, timeZone: viewer.timeZone, now: new Date() });
+      expect(home.celebrations?.map((row) => row.names)).toEqual(["Ava Sampleton", "Grace & Owen Testwell"]);
+    }
+  });
+
+  it.each([
+    ["in June", "2026-06-17T16:00:00Z"],
+    ["in the week of the church admin's seeded birthday", "2026-12-29T16:00:00Z"],
+  ])("starts a group added in the app %s with an empty Home its leader can add to", async (_when, now) => {
+    jest.setSystemTime(new Date(now));
     const backend = createDemoBackend();
     await backend.auth.signInWithPassword({ email: "admin@local.dev", password: SEED_PASSWORD });
     const viewer = (await backend.viewer())!;
