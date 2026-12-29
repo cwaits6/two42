@@ -14,7 +14,7 @@ import type { GroupMembership, Viewer } from "./types";
 
 /** The Supper club's reads and writes, each made as the signed-in member. */
 export type SupperBackend = {
-  /** Whether the group has the Supper club on; off when that couldn't be read, which hides the row. */
+  /** Whether the group has the Supper club on, which shows its row; throws ReadError when that couldn't be read. */
   supperClubEnabled(viewer: Viewer, groupId: string): Promise<boolean>;
   supperClub(viewer: Viewer, group: GroupMembership): Promise<SupperClubRead>;
   /** Signs up, or saves a sign-up's details, in the web's order: the party, its answers, address, food needs, dates. */

@@ -96,11 +96,13 @@ type DateProps = {
 type KeptEvent = EventRead & { repliesKept?: true };
 
 /** Replies and hosts that couldn't be read again stay as they were, for the same date. */
-function keepUnreadParts(shown: KeptEvent | null, next: KeptEvent | null, zone: string): KeptEvent | null {
+function keepUnreadParts(shown: KeptEvent | null, next: KeptEvent | null, answer: KeptEvent | null, zone: string): KeptEvent | null {
   if (!shown || !next) return next;
   const [was, is] = [replyKey(shown.event, zone), replyKey(next.event, zone)];
   if (was.eventId !== is.eventId || was.date !== is.date) return next;
-  const keepReplies = next.replies === "unavailable" && !!shown.replies && shown.replies !== "unavailable";
+  // Without the host's check the new replies leave out what only a host is shown.
+  const unread = next.replies === "unavailable" || (!!next.replies && !!answer?.unread?.includes("access"));
+  const keepReplies = unread && !!shown.replies && shown.replies !== "unavailable";
   return {
     ...next,
     hosts: next.hosts === "unavailable" ? shown.hosts : next.hosts,
@@ -123,9 +125,9 @@ function EventDate({
     (): Promise<KeptEvent | null> => backend.event(viewer, group.groupId, eventId, occurrence),
     [group.groupId, eventId, occurrence],
     "/g/[groupId]/calendar/[id]",
-    { merge: (shown, next) => keepUnreadParts(shown, next, viewer.timeZone) },
+    { merge: (shown, next, answer) => keepUnreadParts(shown, next, answer, viewer.timeZone) },
   );
-  // The id of the event's chat; a failed read shows no row, as an answer of none does.
+  // The id of the event's chat; no row until a read answers with one.
   const chat = useKeptLoad("eventChat", () => backend.eventChat(viewer, eventId), [eventId], "/g/[groupId]/calendar/[id]", { keepNone: true });
   const refreshChat = chat.reread;
   const [saving, setSaving] = useState<RsvpStatus | null>(null);

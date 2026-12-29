@@ -116,10 +116,10 @@ describe("servingOffered", () => {
     expect(calls.map((c) => c.table)).toEqual(["serving_menu_groups", "serving_menu_groups", "serving_menu_groups"]);
   });
 
-  it("is no when the server names no group, and when the read fails", async () => {
+  it("is no when the server names no group, and no answer when the read fails", async () => {
     await expect(servingOffered(stubClient({ serving_menu_groups: [ok([])] }).client, viewer, group())).resolves.toBe(false);
     await expect(servingOffered(stubClient({ serving_menu_groups: [ok(null)] }).client, viewer, group())).resolves.toBe(false);
-    await expect(servingOffered(stubClient({ serving_menu_groups: [failed] }).client, viewer, group(true))).resolves.toBe(false);
+    await expect(servingOffered(stubClient({ serving_menu_groups: [failed] }).client, viewer, group(true))).rejects.toThrow(ReadError);
   });
 });
 
@@ -128,7 +128,7 @@ describe("findSpouse", () => {
 
   it("reads the other half of the couple on the team, and never an address", async () => {
     const { client, calls } = stubClient({ team_members: [ok({ profiles: person("u2", "Chloe") })] });
-    await expect(findSpouse(client, viewer, self, "t1")).resolves.toEqual({ id: "u2", name: "Chloe" });
+    await expect(findSpouse(client, viewer, self, "t1")).resolves.toEqual({ spouse: { id: "u2", name: "Chloe" } });
     expect(calls[0].select).not.toMatch(/email|\*/);
     expect(calls[0].filters).toEqual(
       expect.arrayContaining([
@@ -142,16 +142,16 @@ describe("findSpouse", () => {
   });
 
   it("offers nobody when the viewer cannot read a spouse on the team", async () => {
-    await expect(findSpouse(stubClient({ team_members: [ok(null)] }).client, viewer, self, "t1")).resolves.toBeNull();
+    await expect(findSpouse(stubClient({ team_members: [ok(null)] }).client, viewer, self, "t1")).resolves.toEqual({ spouse: null });
   });
 
-  it("offers nobody when the read fails", async () => {
-    await expect(findSpouse(stubClient({ team_members: [failed] }).client, viewer, self, "t1")).resolves.toBeNull();
+  it("offers nobody when the read fails, and says it was not read", async () => {
+    await expect(findSpouse(stubClient({ team_members: [failed] }).client, viewer, self, "t1")).resolves.toEqual({ spouse: null, unread: ["spouse"] });
   });
 
   it("asks nothing for someone who is not one of a couple", async () => {
     const { client, calls } = stubClient({});
-    await expect(findSpouse(client, viewer, { family_id: "f1", relationship: "child" }, "t1")).resolves.toBeNull();
+    await expect(findSpouse(client, viewer, { family_id: "f1", relationship: "child" }, "t1")).resolves.toEqual({ spouse: null });
     expect(calls).toEqual([]);
   });
 });

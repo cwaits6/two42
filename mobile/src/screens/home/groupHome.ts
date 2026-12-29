@@ -641,7 +641,7 @@ export function buildGroupHome(reads: GroupHomeReads, ctx: HomeContext): GroupHo
     const anchors = anchorsOf(events);
     const occurrences = recentOccurrences(events, ctx);
     notices = dateNotices(events, ctx, reads.removals);
-    starting = startingNowEvent(occurrences, anchors, ctx, reads.lessonCount > 0);
+    starting = startingNowEvent(occurrences, anchors, ctx, (reads.lessonCount ?? 0) > 0);
     eventsAhead = occurrences.some((o) => !hasEnded(o, now));
     // Replies pick the chosen button and signups the serving mark, so the rows fail with either.
     rows =

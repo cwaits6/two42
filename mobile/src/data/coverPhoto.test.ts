@@ -6,7 +6,7 @@ import { ReadError } from "./backend";
 import { attachCovers, createSupabaseCoverPhoto, withCovers } from "./coverPhoto";
 import { createSupabaseEventTell } from "./eventTell";
 import { createSupabaseEventWrites } from "./eventWrites";
-import { ok, recordingClient, refused, respond, type Answer } from "./testing/recordingClient";
+import { type Answer, dropped, ok, recordingClient, refused, respond } from "./testing/recordingClient";
 import type { Event, Viewer } from "./types";
 
 jest.mock("expo-crypto", () => ({ randomUUID: () => "11111111-2222-3333-4444-555555555555" }));
@@ -216,6 +216,10 @@ describe("a date saved on its own", () => {
     expect(held.queries.events).toBeUndefined();
     const rows = [row("d2", "s2")];
     expect(await attachCovers(recordingClient({ events: refused }).client, viewer, "g1", rows)).toEqual(rows);
+    expect(await attachCovers(recordingClient({ events: dropped }).client, viewer, "g1", [...rows, row("s1", null)])).toEqual([
+      { ...rows[0], unread: ["cover_photo_url", "cover_photo_shape", "cover_photo_description"] },
+      row("s1", null),
+    ]);
   });
 });
 

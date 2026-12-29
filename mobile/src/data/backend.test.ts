@@ -1,4 +1,4 @@
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 
 it.each([
   ["403", { status: 403 }],
@@ -18,4 +18,10 @@ it.each([
   ["a dropped connection", new TypeError("Network request failed")],
 ])("doesn't count %s", (_what, cause) => {
   expect(new ReadError("R1", cause).refused).toBe(false);
+});
+
+it("names the parts a page keeps, but none the server refused", () => {
+  const dropped = new TypeError("Network request failed");
+  expect(unreadParts([dropped, "contact", "phone"], [null, "place"], [{ code: "42501" }, "household"])).toEqual({ unread: ["contact", "phone"] });
+  expect(unreadParts([null, "place"], [{ status: 403 }, "household"])).toEqual({});
 });

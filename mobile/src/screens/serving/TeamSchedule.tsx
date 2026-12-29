@@ -164,7 +164,7 @@ export function TeamSchedule({
     [group.groupId, teamId, manage],
     ROUTE,
   );
-  // The id of the team's chat; a failed read shows no row, as an answer of none does.
+  // The id of the team's chat; no row until a read answers with one.
   const chat = useKeptLoad("teamChat", () => backend.teamChat(viewer, teamId), [teamId], ROUTE, { keepNone: true });
   const refreshChat = chat.reread;
   // Read for everyone who can open the team: the server answers no note to those who may not see it.

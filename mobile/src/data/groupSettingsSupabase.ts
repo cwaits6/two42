@@ -12,7 +12,7 @@ import { validateGroupColor } from "@/shared/groupSettings";
 import { fetchAll } from "@/shared/fetchAll";
 import { displayName } from "@/shared/names";
 
-import { ReadError, type WriteResult } from "./backend";
+import { ReadError, unreadParts, type WriteResult } from "./backend";
 import { GROUP_PERMISSIONS, isGroupPermission, type GroupPermission } from "./groupPermissions";
 import type {
   DetailsSave,
@@ -214,12 +214,13 @@ export async function setPrayerTeam(client: SupabaseClient, viewer: Viewer, grou
 export async function readGroupPrivacy(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<GroupPrivacy> {
   const [flags, discoveryOn] = await Promise.all([
     client.from("groups").select("is_private, join_policy").eq("org_id", viewer.orgId).eq("id", groupId).maybeSingle(),
-    readDiscoveryOn(client, viewer),
+    // It only words the page.
+    readDiscoveryOn(client, viewer).catch(() => null),
   ]);
   // Never guessed values: a leader who sees "not private" for a private group may save on top of it.
   if (flags.error || !flags.data) fail("Group privacy read failed", flags.error ?? "no row", PRIVACY, "groups");
   const row = flags.data as { is_private: boolean; join_policy: string };
-  return { isPrivate: row.is_private, policy: parseJoinPolicy(row.join_policy), discoveryOn };
+  return { isPrivate: row.is_private, policy: parseJoinPolicy(row.join_policy), discoveryOn: discoveryOn === true, ...unreadParts([discoveryOn === null, "discoveryOn"]) };
 }
 
 async function updateGroup(client: SupabaseClient, viewer: Viewer, groupId: string, values: Record<string, unknown>, step: string) {

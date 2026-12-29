@@ -285,6 +285,15 @@ describe("readGive's hidden funds", () => {
     expect(read.hidden).toEqual([]);
   });
 
+  it("says they were not read when only they couldn't be", async () => {
+    const { client } = stubClient(results());
+    const dropped = stubClient(results({ giving_funds: { data: null, error: { message: "boom" } } })).client;
+    const from = client.from.bind(client);
+    let asked = 0;
+    client.from = ((table: string) => (table === "giving_funds" && ++asked === 2 ? dropped : { from }).from(table)) as typeof client.from;
+    expect(await readGive(client, viewer, group(["giving"]), NOW)).toMatchObject({ hidden: null, unread: ["hidden", "hiddenReference"] });
+  });
+
   it("reads none for a member who may not add a fund", async () => {
     const { client } = stubClient(results({ site_settings: ok({ value: "leaders" }) }));
     expect((await readGive(client, viewer, group(), NOW)).hidden).toEqual([]);

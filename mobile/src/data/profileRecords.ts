@@ -120,7 +120,7 @@ export interface SuggestedChild {
 /**
  * The children the church's records suggest for this household. RLS shows
  * them only to its primary and spouse, and only while the church suggests
- * children. A failed read shows no card: nothing is offered wrongly.
+ * children.
  */
 export async function readSuggestedChildren(
   client: SupabaseClient,
@@ -134,10 +134,7 @@ export async function readSuggestedChildren(
     .eq("family_id", householdId)
     .eq("state", "open")
     .order("first_name");
-  if (error) {
-    logError("Suggested children read failed", error, { route: "/household", step: "records_child_suggestions" });
-    return [];
-  }
+  if (error) throw new ReadError(logError("Suggested children read failed", error, { route: "/household", step: "records_child_suggestions" }), error);
   return ((data ?? []) as (Omit<SuggestedChild, "first_name" | "last_name"> & { first_name: string | null; last_name: string | null })[]).flatMap(
     (row) => (row.first_name && row.last_name ? [{ ...row, first_name: row.first_name, last_name: row.last_name }] : []),
   );

@@ -8,6 +8,7 @@ import type { AttendeePerson } from "@/shared/attendees";
 import type { HeldStatuses } from "@/shared/householdReply";
 import type { SpotsRead, WaitingList } from "@/shared/spots";
 import type { SocialProfileLink, SocialProfiles, WebsiteKind } from "@/shared/socialProfiles";
+import type { PartRead } from "@/shared/unreadParts";
 
 export type RsvpStatus = "yes" | "no" | "maybe";
 
@@ -526,7 +527,7 @@ export interface DirectoryHouseholdFull extends DirectoryHousehold {
 }
 
 /** Everyone the member may read in the church's directory, and what the "Show people from" choice needs. */
-export interface DirectoryRead {
+export interface DirectoryRead extends PartRead {
   people: DirectoryPerson[];
   households: DirectoryHouseholdFull[];
   /** Profile ids per group, for the member's own groups. */

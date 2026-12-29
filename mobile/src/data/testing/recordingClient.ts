@@ -8,6 +8,8 @@ export type Call = [method: string, ...args: unknown[]];
 
 export const ok = (data: unknown): Answer => ({ data, error: null });
 export const refused: Answer = { data: null, error: { code: "42501" } };
+/** The connection dropped, which says nothing about what the person may see. */
+export const dropped: Answer = { data: null, error: { code: "", message: "TypeError: Network request failed" } };
 
 /** The API gives at most this many rows of one answer. */
 const MAX_ROWS = 1000;

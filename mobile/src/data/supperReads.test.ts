@@ -35,10 +35,10 @@ describe("supperClubEnabled", () => {
     ]);
   });
 
-  it("is off when the setting is off, missing or couldn't be read", async () => {
+  it("is off when the setting is off or missing, and gives no answer when it couldn't be read", async () => {
     await expect(supperClubEnabled(settings({ data: { supper_club_enabled: false }, error: null }).client, viewer, "g1")).resolves.toBe(false);
     await expect(supperClubEnabled(settings({ data: null, error: null }).client, viewer, "g1")).resolves.toBe(false);
-    await expect(supperClubEnabled(settings({ data: null, error: { code: "500" } }).client, viewer, "g1")).resolves.toBe(false);
+    await expect(supperClubEnabled(settings({ data: null, error: { code: "500" } }).client, viewer, "g1")).rejects.toMatchObject({ refused: false });
   });
 });
 

@@ -1,8 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PartRead } from "@/shared/unreadParts";
 
 import { logError, logWarn } from "@/log";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import type { Viewer } from "./types";
 
 // The rows the web's lesson pages read. Tables say "lectures"; the product word is lesson.
@@ -36,7 +37,7 @@ export type LessonRead = {
   lesson: Lesson;
   series: Pick<LessonSeries, "id" | "name" | "teacher"> | null;
   inSeries: SeriesSibling[];
-};
+} & PartRead;
 
 export type SeriesLesson = {
   id: string;
@@ -47,7 +48,7 @@ export type SeriesLesson = {
 };
 
 /** `lessons` is null when the series was read and its lessons couldn't be; `lessonsReference` is what that failure was logged under. */
-export type SeriesRead = { series: LessonSeries; lessons: SeriesLesson[] | null; lessonsReference: string | null };
+export type SeriesRead = { series: LessonSeries; lessons: SeriesLesson[] | null; lessonsReference: string | null } & PartRead;
 
 const LESSON_COLUMNS = "id, title, description, video_url, lecture_date, summary, series_id, created_by";
 const SERIES_COLUMNS = "id, name, teacher, is_archived";
@@ -122,6 +123,7 @@ export async function readLesson(
     lesson,
     series: series.error ? null : ((series.data as LessonRead["series"]) ?? null),
     inSeries: inSeries.error ? [] : ((inSeries.data ?? []) as SeriesSibling[]),
+    ...unreadParts([series.error, "series"], [inSeries.error, "inSeries"]),
   };
 }
 
@@ -151,7 +153,7 @@ export async function readSeries(
   const found = series.data as LessonSeries;
   if (lessons.error) {
     const lessonsReference = logError("Lessons in series read failed", lessons.error, { route: SERIES_ROUTE, step: "lectures" });
-    return { series: found, lessons: null, lessonsReference };
+    return { series: found, lessons: null, lessonsReference, ...unreadParts([lessons.error, "lessons", "lessonsReference"]) };
   }
   return { series: found, lessons: (lessons.data ?? []) as SeriesLesson[], lessonsReference: null };
 }

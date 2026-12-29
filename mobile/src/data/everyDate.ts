@@ -8,8 +8,9 @@ import { fetchAll } from "@/shared/fetchAll";
 import { asksWithGoing, countArgs, countRefusal, COUNTS_COLUMNS, type CountsRow } from "@/shared/headCounts";
 import type { HeldStatuses } from "@/shared/householdReply";
 import { spotsRefusal } from "@/shared/spots";
+import type { PartRead } from "@/shared/unreadParts";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import { supperFoodNote, type AnswerForm } from "./eventDetails";
 import type { Event, Viewer } from "./types";
 
@@ -20,7 +21,7 @@ export type EveryDateRead = {
   repeatingIds: readonly string[];
   /** The events that ask for anything on a Going answer, so Going to every date opens their page. */
   askingIds: readonly string[];
-};
+} & PartRead;
 
 export const NO_EVERY_DATE_READ: EveryDateRead = { answers: [], repeatingIds: [], askingIds: [] };
 
@@ -62,13 +63,16 @@ export async function readEveryDate(client: SupabaseClient, viewer: Viewer, date
   const roots = new Map<string, AskingEvent>(asking.filter((e) => !e.series_id).map((e) => [e.id, e]));
   // A date edited on its own carries neither its series' repeat nor what it asks.
   const missing = [...new Set(asking.map(eventRootId))].filter((id) => !roots.has(id));
+  let seriesError: unknown = null;
   if (missing.length > 0) {
     const { data, error } = await client.from("events").select(ASKS_COLUMNS).eq("org_id", viewer.orgId).in("id", missing);
     if (error) logError("Event series read failed", error, { route, step: "events" });
+    seriesError = error;
     for (const series of (data ?? []) as AskingEvent[]) roots.set(series.id, series);
   }
   const repeating = [...roots.values()].filter((e) => e.recurrence_frequency && e.is_rsvp_enabled && !e.event_cancelled_at);
-  if (repeating.length === 0) return NO_EVERY_DATE_READ;
+  const unread = unreadParts([seriesError, "answers", "repeatingIds", "askingIds"]);
+  if (repeating.length === 0) return { ...NO_EVERY_DATE_READ, ...unread };
   const ids = repeating.map((e) => e.id);
   const [answers, questions] = await Promise.all([
     answersOf(client, ids),
@@ -83,6 +87,7 @@ export async function readEveryDate(client: SupabaseClient, viewer: Viewer, date
     answers: answers.error ? null : ((answers.data ?? []) as EveryDateAnswer[]),
     repeatingIds: ids,
     askingIds: repeating.filter((e) => !asked || asked.has(e.id) || e.ask_food_needs || asksWithGoing(e)).map((e) => e.id),
+    ...(seriesError ? unread : unreadParts([questions.error, "askingIds"])),
   };
 }
 

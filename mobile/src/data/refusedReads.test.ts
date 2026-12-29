@@ -17,8 +17,12 @@ const reads: [string, (backend: Backend) => Promise<unknown>][] = [
   ["findAGroup", (b) => b.findAGroup(viewer)],
   ["groupAbout", (b) => b.groupAbout(viewer, "g1")],
   ["groupRoster", (b) => b.groupRoster(viewer, "g1")],
+  ["discoveryOn", (b) => b.discoveryOn(viewer)],
   ["ownProfile", (b) => b.ownProfile(viewer)],
+  ["servingOffered", (b) => b.servingOffered(viewer, group)],
   ["servingTeams", (b) => b.servingTeams(viewer, group)],
+  ["suggestedChildren", (b) => b.suggestedChildren(viewer, "h1")],
+  ["supperClubEnabled", (b) => b.supperClubEnabled(viewer, "g1")],
   ["supperRotation", (b) => b.supperRotation(viewer, group, "r1")],
 ];
 

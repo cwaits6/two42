@@ -10,6 +10,7 @@ import type { DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import type { ReplyRow } from "@/shared/replies";
+import type { PartRead } from "@/shared/unreadParts";
 
 import type { DataExport, DeletionResult, DeletionReview, FeedbackKind, FeedbackResult } from "./accountWrites";
 import type { AnnouncementResponsesBackend } from "./announcementResponses";
@@ -114,6 +115,15 @@ export class ReadError extends Error {
 }
 
 /**
+ * Names the parts whose read failed, for an answer given without them. A page that showed them keeps
+ * them, unless the server refused the read: then they are no longer the person's to see.
+ */
+export function unreadParts(...reads: [error: unknown, ...parts: string[]][]): PartRead {
+  const unread = reads.flatMap(([error, ...parts]) => (error && !isRefusal(error) ? parts : []));
+  return unread.length > 0 ? { unread } : {};
+}
+
+/**
  * What a write returns: the refusal message is shown as is, so it is always copy, never server text.
  * `changed` marks a refusal that came after part of the write had landed, so the caller still reloads.
  */
@@ -127,7 +137,7 @@ export type CommentPosted = ({ ok: true } & PostedPrayerComment) | { ok: false; 
 
 /**
  * `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read;
- * so are `hosts`. `access` allows nothing when it couldn't be checked.
+ * so are `hosts`. `access` allows nothing when it couldn't be checked, and is then named in `unread`.
  */
 export type EventDetail = {
   event: Event;
@@ -141,7 +151,7 @@ export type EventDetail = {
   hasDateToCome: boolean;
   /** The member took this cancelled event or date off their own calendar. */
   removed: boolean;
-};
+} & PartRead;
 
 /** The message is shown as is, so it is always copy, never server text. */
 export type CalendarLinkToken = { ok: true; token: string } | { ok: false; message: string };
@@ -198,7 +208,7 @@ export type Backend = {
   everyDateAnswers(viewer: Viewer, dates: readonly Event[]): Promise<EveryDateRead>;
   /** The events of these groups whose quick Going opens their page, a moved date by its series; null when they couldn't be read. */
   formEventIds(viewer: Viewer, groupIds: string[]): Promise<string[] | null>;
-  /** The spots, waiting places and settings of the dates List shows; what couldn't be read is left out, and never fails the list. */
+  /** The spots, waiting places and settings of the dates List shows; what couldn't be read is named in `unread`, and never fails the list. */
   listSpots(viewer: Viewer, dates: readonly Event[]): Promise<ListSpots>;
   prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
   setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;
@@ -254,7 +264,7 @@ export type Backend = {
   openPrayerCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
   /** Open prayer requests posted in the group in the last 14 days, for the Group tab's Prayer row; null when they couldn't be counted. */
   newPrayerCount(viewer: Viewer, groupId: string): Promise<number | null>;
-  /** Whether the church lists groups a member may ask to join; false when it couldn't be read. */
+  /** Whether the church lists groups a member may ask to join; throws ReadError when it couldn't be read. */
   discoveryOn(viewer: Viewer): Promise<boolean>;
   /** Households first-time setup offers the member to join, by last name. */
   findHouseholds(lastName: string): Promise<HouseholdSearch>;

@@ -221,6 +221,34 @@ describe("the memory", () => {
   });
 });
 
+describe("a read that brings only some of its parts", () => {
+  const whole = { title: "Supper", hosts: ["Ann"] };
+  const partial = { title: "Dinner", hosts: [], unread: ["hosts"] };
+
+  it("keeps the part it names as shown, takes the rest, and hands `merge` the answer as it was read", async () => {
+    const { read, asked } = byHand();
+    const merge = jest.fn((_shown: unknown, next: unknown) => next);
+    const page = await open(read, { merge });
+    await act(async () => asked[0].answer(whole));
+    await comeBack();
+    await act(async () => asked[1].answer(partial));
+    expect(page.now().state).toEqual(ready({ title: "Dinner", hosts: ["Ann"] }));
+    expect(merge).toHaveBeenCalledWith(whole, { title: "Dinner", hosts: ["Ann"] }, partial);
+    await page.unmount();
+    expect((await open(byHand().read)).drawn[0]).toEqual({ title: "Dinner", hosts: ["Ann"] });
+  });
+
+  it("carries nothing over a clear, such as a block", async () => {
+    const { read, asked } = byHand();
+    const page = await open(read);
+    await act(async () => asked[0].answer(whole));
+    await act(async () => pageMemory.clear());
+    await comeBack();
+    await act(async () => asked[1].answer(partial));
+    expect(page.now().state).toEqual(ready(partial));
+  });
+});
+
 describe("readNow()", () => {
   it("answers with a read begun after it was asked for, not one on its way", async () => {
     const { read, asked } = byHand();

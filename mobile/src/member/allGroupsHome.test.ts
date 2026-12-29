@@ -6,6 +6,7 @@ import type { Announcement, Event, GroupMembership, Viewer } from "@/data/types"
 import {
   buildAllGroupsHome,
   countsLine,
+  keepCounts,
   nextEvent,
   nextLine,
   OPTIONAL_READ_DEADLINE_MS,
@@ -284,6 +285,18 @@ describe("All groups Home", () => {
     expect(home.cards.map((card) => card.counts)).toEqual([null, null]);
   });
 
+  it("keeps the counts a card showed when they couldn't be read again", async () => {
+    const shown = await readAllGroupsHome(fakeBackend(), viewer, [a], now);
+    const uncounted = {
+      ...fakeBackend(),
+      openPrayerCounts: jest.fn(async (): Promise<Record<string, number>> => {
+        throw new ReadError("ref");
+      }),
+    };
+    const next = keepCounts(shown, await readAllGroupsHome(uncounted, viewer, [a, b], now));
+    expect(next.cards.map((card) => card.counts)).toEqual([{ announcements: 1, prayers: 2 }, null]);
+  });
+
   it("offers Find a group only when the church lists groups to join", async () => {
     expect((await readAllGroupsHome(fakeBackend(), viewer, [a, b], now)).discoveryOn).toBe(true);
     const off = { ...fakeBackend(), discoveryOn: jest.fn(async () => false) };
@@ -294,6 +307,6 @@ describe("All groups Home", () => {
         throw new Error("offline");
       }),
     };
-    expect((await readAllGroupsHome(failed, viewer, [a, b], now)).discoveryOn).toBe(false);
+    expect(await readAllGroupsHome(failed, viewer, [a, b], now)).toMatchObject({ discoveryOn: false, unread: ["discoveryOn"] });
   });
 });

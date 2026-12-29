@@ -6,14 +6,18 @@ import { logError } from "@/log";
 import { measure } from "./measure";
 import { pageMemory } from "./pageMemory";
 import { sameData } from "./sameData";
+import { keepNamedParts } from "./unreadParts";
 
 export type Loaded<T> =
   | { status: "loading" }
   | { status: "failed"; reference: string }
   | { status: "ready"; data: T };
 
-/** How a read is kept between openings: under what name, and what of the shown data outlives a part that failed. */
-export type Keep<T> = { name: string; merge?: (shown: T, next: T) => T; eachRead?: boolean; keepNone?: boolean };
+/**
+ * How a read is kept between openings: under what name, and what of the shown data outlives a part that failed.
+ * `merge` gets the new data with the parts it named in `unread` kept already, and `answer` as it was read.
+ */
+export type Keep<T> = { name: string; merge?: (shown: T, next: T, answer: T) => T; eachRead?: boolean; keepNone?: boolean };
 
 type Shown<T> = {
   key: string;
@@ -106,7 +110,8 @@ export function useReads<T>(read: () => Promise<T>, deps: readonly unknown[], ro
         if (cancelled) return;
         const before = readyNow();
         // Nothing is carried over a clear, such as a block: the shown part may be what the person may no longer see.
-        const merged = kept?.merge && before && before.on.readIn === startedIn ? kept.merge(before.data, answer) : answer;
+        const whole = kept && before && before.on.readIn === startedIn ? keepNamedParts(before.data, answer) : answer;
+        const merged = kept?.merge && before && before.on.readIn === startedIn ? kept.merge(before.data, whole, answer) : whole;
         // The same data keeps its identity, so nothing on the page is drawn again.
         const data = kept && !kept.eachRead && before && sameData(before.data, merged) ? before.data : merged;
         if (startedIn === pageMemory.generation()) hold(heldAs, data, startedIn, kept?.keepNone);

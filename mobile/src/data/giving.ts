@@ -5,8 +5,9 @@ import { fundPaused, fundThroughTag } from "@/shared/givingFunds";
 import { METHOD_ORDER, resolveFundMethods, type ResolvedMethod } from "@/shared/givingMethods";
 import { displayName, initials } from "@/shared/names";
 import { dayKey } from "@/shared/zone";
+import type { PartRead } from "@/shared/unreadParts";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import { fetchHiddenPeople, fillPerson, hiddenById, type HiddenById } from "./hiddenPeople";
 import type { GroupMembership, Viewer } from "./types";
 
@@ -60,7 +61,7 @@ export type GiveRead = {
   today: string;
   hidden: HiddenFund[] | null;
   hiddenReference: string | null;
-};
+} & PartRead;
 
 /** Whoever holds the group's Manage giving permission; a leader holds every permission. */
 export function managesGiving(group: Pick<GroupMembership, "isLeader" | "permissions">): boolean {
@@ -249,7 +250,7 @@ export async function readGive(
   const canAdd = canManageGiving || membersMayAdd;
   const hidden = canAdd
     ? await readHidden(client, viewer, group.groupId, new Set(funds.map((f) => f.id)), canManageGiving, named)
-    : { funds: [], reference: null };
+    : { funds: [], reference: null, unread: undefined };
   return {
     funds,
     canAdd,
@@ -258,6 +259,7 @@ export async function readGive(
     today,
     hidden: hidden.funds,
     hiddenReference: hidden.reference,
+    ...(hidden.unread ? { unread: hidden.unread } : {}),
   };
 }
 
@@ -269,7 +271,7 @@ async function readHidden(
   shownIds: ReadonlySet<string>,
   canManageGiving: boolean,
   named: HiddenById,
-): Promise<{ funds: HiddenFund[] | null; reference: string | null }> {
+): Promise<{ funds: HiddenFund[] | null; reference: string | null } & PartRead> {
   const [fundRead, methodRead] = await Promise.all([
     client
       .from("giving_funds")
@@ -284,7 +286,7 @@ async function readHidden(
   ]);
   if (fundRead.error || methodRead.error) {
     const reference = logWarn("Hidden funds read failed", fundRead.error ?? methodRead.error, { route: ROUTE, step: "hidden_funds" });
-    return { funds: null, reference };
+    return { funds: null, reference, ...unreadParts([fundRead.error ?? methodRead.error, "hidden", "hiddenReference"]) };
   }
   const funds = hiddenFunds(
     ((fundRead.data ?? []) as unknown as HiddenFundRow[]).map((fund) => ({

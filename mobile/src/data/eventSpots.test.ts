@@ -1,5 +1,5 @@
 import { readListSpots, readSpots, type ListSpots } from "./eventSpots";
-import { ok, refused, type Answer, type Call } from "./testing/recordingClient";
+import { dropped, ok, refused, type Answer, type Call } from "./testing/recordingClient";
 import type { Event, Viewer } from "./types";
 
 jest.mock("@/log", () => ({ logError: jest.fn(() => "ref-1") }));
@@ -73,6 +73,13 @@ describe("the spots of the dates on a screen", () => {
       hostedIds: [],
     });
   });
+
+  it("names each part a dropped connection left out", async () => {
+    const { client } = pagedClient({ event_spots: dropped, my_waiting_positions: dropped, can_manage_event: dropped });
+    expect(await readSpots(client, [event("a", { spot_limit: 3, reply_by: REPLY_BY })], "/r", days)).toMatchObject({
+      unread: ["spots", "positions", "hostedIds"],
+    });
+  });
 });
 
 describe("the List's spots", () => {
@@ -107,5 +114,6 @@ describe("the List's spots", () => {
     const { client, rpcs } = pagedClient(answers, refused);
     expect(settings(await readListSpots(client, viewer, [edited]))).toEqual({});
     expect(rpcs).toEqual([]);
+    expect(await readListSpots(pagedClient(answers, dropped).client, viewer, [edited])).toMatchObject({ unread: ["settings", "read"] });
   });
 });

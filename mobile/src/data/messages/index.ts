@@ -1119,6 +1119,14 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   }
 
   const refused = (message: string): WriteResult => ({ ok: false, message });
+  const unreadList = (step: string) => new ReadError(logError("Conversations read failed", undefined, { route: MESSAGES_ROUTE, step }));
+
+  /** The conversations the viewer can read, asked without a session: a page names one before this phone is set up. */
+  async function readable(viewer: Viewer, step: string): Promise<Listed[]> {
+    const rows = await server.list(viewer.orgId);
+    if (!rows) throw unreadList(step);
+    return rows;
+  }
 
   return {
     messagesEnabled: (viewer) => server.enabled(viewer.orgId),
@@ -1184,18 +1192,19 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
     async groupChat(viewer, groupId) {
       // The list holds only what the person can read, so a chat that is off, or a group they aren't in, isn't there.
-      const rows = await server.list(viewer.orgId);
-      return rows?.find((r) => r.kind === "group" && r.groupId === groupId)?.id ?? null;
+      return (await readable(viewer, "group_chat")).find((r) => r.kind === "group" && r.groupId === groupId)?.id ?? null;
     },
 
     async teamChat(viewer, teamId) {
-      const rows = await server.list(viewer.orgId);
-      return rows?.find((r) => r.kind === "team" && r.teamId === teamId)?.id ?? null;
+      return (await readable(viewer, "team_chat")).find((r) => r.kind === "team" && r.teamId === teamId)?.id ?? null;
     },
 
     async eventChat(viewer, eventId) {
-      const rows = await server.list(viewer.orgId);
-      return rows?.find((r) => r.kind === "event" && r.event?.id === eventId)?.id ?? null;
+      const chats = (await readable(viewer, "event_chat")).filter((r) => r.kind === "event");
+      const found = chats.find((r) => r.event?.id === eventId);
+      // One listed without its event may be this event's.
+      if (!found && chats.some((r) => !r.event)) throw unreadList("event_chat");
+      return found?.id ?? null;
     },
 
     async openConversation(viewer, conversationId) {

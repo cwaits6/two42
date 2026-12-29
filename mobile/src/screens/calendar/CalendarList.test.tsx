@@ -377,6 +377,42 @@ describe("the choice for every date on a List row", () => {
     expect(screen.queryByText("Every date")).toBeNull();
   });
 
+  it("keeps the household's answers, and which events open a form, when a return to the page can't read them", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ chloe: "yes" }));
+    await renderList();
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue({ ...everyDate(), answers: null });
+    jest.mocked(backend.formEventIds).mockResolvedValue(null);
+    // The first is the page opening, which has read already.
+    await focus();
+    await focus();
+    expect(backend.everyDateAnswers).toHaveBeenCalledTimes(2);
+    expect(inRow().getByText("Going to every date: Chloe")).toBeTruthy();
+    jest.mocked(backend.formEventIds).mockResolvedValue([]);
+    await fireEvent.press(inRow().getByTestId("list-reply-yes"));
+    await act(async () => {});
+    // One that couldn't be read would open the event instead.
+    expect(push).not.toHaveBeenCalled();
+    expect(backend.setReply).toHaveBeenCalledWith(viewer, study, "yes");
+  });
+
+  it("keeps them when a reply saved elsewhere reads the rows again and they can't be read", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate({ chloe: "yes" }));
+    await renderList();
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue({ ...everyDate(), answers: null });
+    await act(async () => publishReply({ eventId: "s1", date: null, from: "elsewhere" }));
+    expect(backend.everyDateAnswers).toHaveBeenCalledTimes(2);
+    expect(inRow().getByText("Going to every date: Chloe")).toBeTruthy();
+  });
+
+  it("offers no choice for every date after one was saved here and the answers can't be read", async () => {
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue(everyDate());
+    await renderList();
+    jest.mocked(backend.everyDateAnswers).mockResolvedValue({ ...everyDate(), answers: null });
+    await fireEvent.press(every("no"));
+    await act(async () => {});
+    expect(screen.queryByText("Every date")).toBeNull();
+  });
+
   it("reads again after a date is cleared where the answers for every date couldn't be read", async () => {
     jest.mocked(backend.everyDateAnswers).mockResolvedValue({ ...everyDate(), answers: null });
     await renderList([a], [own("no", false)]);

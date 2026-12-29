@@ -5,7 +5,7 @@ import { StyleSheet, View } from "react-native";
 import type { Event, GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
-import { countsLine, nextLine, readAllGroupsHome, type GroupCounts } from "@/member/allGroupsHome";
+import { countsLine, keepCounts, nextLine, readAllGroupsHome, type GroupCounts } from "@/member/allGroupsHome";
 import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
 import { groupTextColor } from "@/shared/groupSettings";
@@ -86,6 +86,7 @@ export function AllGroupsHome() {
     () => readAllGroupsHome(backend, viewer, groups),
     [viewer.userId, groups.map((g) => [g.groupId, g.name, g.color, g.isLeader].join(":")).join(",")],
     "/g/[groupId]",
+    { merge: keepCounts },
   );
   // An event cancelled, restored or changed on this phone changes the cards and the week.
   useEventChanges(reread);

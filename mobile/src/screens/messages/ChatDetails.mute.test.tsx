@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Alert } from "react-native";
 
+import { ReadError } from "@/data/backend";
 import type { ConversationView, OpenConversation } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
@@ -112,7 +113,7 @@ describe("Mute in a conversation's details", () => {
   });
 
   it("waits to offer either while the mute can't be read", async () => {
-    conversationMuted.mockResolvedValue(null);
+    conversationMuted.mockRejectedValue(new ReadError("R1"));
     await render(<ChatDetails viewer={viewer} conversation={conversation()} onLeft={jest.fn()} />);
     await act(async () => fireEvent.press(await screen.findByTestId("details-mute")));
     expect(muteConversation).not.toHaveBeenCalled();

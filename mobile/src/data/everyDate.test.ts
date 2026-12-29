@@ -71,7 +71,12 @@ describe("the answers for every date List shows", () => {
 
   it("never fail the list, and count questions that couldn't be read as asked", async () => {
     const { client } = clientWith({ my_household_every_date: "fails", event_questions: "fails" });
-    expect(await readEveryDate(client, viewer, [event("s1")])).toEqual({ answers: null, repeatingIds: ["s1"], askingIds: ["s1"] });
+    expect(await readEveryDate(client, viewer, [event("s1")])).toEqual({
+      answers: null,
+      repeatingIds: ["s1"],
+      askingIds: ["s1"],
+      unread: ["askingIds"],
+    });
   });
 });
 

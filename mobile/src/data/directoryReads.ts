@@ -5,7 +5,7 @@ import { CONTROL } from "@/shared/branding";
 import { toDiscoverableGroup, type DiscoverableGroup } from "@/shared/joining";
 import type { RosterIndex } from "@/shared/rosterFilter";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import { fetchHiddenPeople, hiddenDirectoryRow } from "./hiddenPeople";
 import type { DirectoryHouseholdFull, DirectoryPerson, DirectoryRead, Viewer } from "./types";
 
@@ -145,6 +145,7 @@ export async function readDirectory(
     discoveryOn: org?.group_discovery === true,
     orgName: directoryOrgName(org?.display_name),
     viewerFamilyId,
+    ...unreadParts([settings.error, "orgVisible", "discoveryOn", "orgName"], [own.error, "viewerFamilyId"]),
   };
 }
 

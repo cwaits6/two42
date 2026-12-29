@@ -71,7 +71,7 @@ export function ChatDetails({
       };
     }, []),
   );
-  // Null until read, and when the read failed: the row waits rather than guess.
+  // Null until a read has answered: the row waits rather than guess.
   const mutedRead = useKeptLoad("conversationMuted", () => backend.conversationMuted(viewer, view.id), [viewer.userId, view.id], ROUTE);
   const muted = mutedRead.state.status === "ready" ? mutedRead.state.data : null;
   const [muting, setMuting] = useState(false);

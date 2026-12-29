@@ -4,7 +4,7 @@ import { logError } from "@/log";
 import { failureMessage } from "@/shared/errorCopy";
 import type { ContactPerson, GettingThere, GettingThereValues } from "@/shared/gettingThere";
 
-import { ReadError, type WriteResult } from "./backend";
+import { ReadError, unreadParts, type WriteResult } from "./backend";
 import { fetchHiddenPeople, fillPerson, hiddenById } from "./hiddenPeople";
 import type { Viewer } from "./types";
 
@@ -62,6 +62,8 @@ export async function readGettingThere(
     contact,
     contactId: row.contact_profile_id,
     phone: contact && !phone.error ? ((phone.data as string | null) ?? null) : null,
+    // Kept together: a number belongs to the person it was read for.
+    ...unreadParts([phone.error ?? hiddenPeople.error, "contact", "contactId", "phone"]),
   };
 }
 

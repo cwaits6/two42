@@ -11,6 +11,7 @@ import { dateSpots, NO_DATE_SPOTS, NO_NAME, placeLines, replyRules, type DateSpo
 export const replyKeyName = (key: ReplyKey) => `${key.eventId}|${key.date}`;
 /** The same for an event's answer for every date. */
 export const everyDateName = (eventId: string) => `${eventId}|every`;
+export const isEveryDateName = (name: string) => name.endsWith("|every");
 
 /** What a List row's reply control shows. */
 export type RowReply = {

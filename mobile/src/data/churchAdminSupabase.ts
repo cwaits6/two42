@@ -13,7 +13,7 @@ import type { NameParts } from "@/shared/names";
 import { toUserRole } from "@/shared/roles";
 import { totalWaiting } from "@/shared/requestsWaiting";
 
-import { ReadError, type WriteResult } from "./backend";
+import { ReadError, unreadParts, type WriteResult } from "./backend";
 import type {
   AccessRequest,
   ChurchAdminBackend,
@@ -263,6 +263,7 @@ export async function readChurchMember(client: SupabaseClient, viewer: Viewer, m
     hasLogin: has_login,
     adminCount: typeof admins.count === "number" ? admins.count : 1,
     household,
+    ...unreadParts([admins.error ?? (typeof admins.count === "number" ? null : { code: "no_count" }), "adminCount"]),
   };
 }
 

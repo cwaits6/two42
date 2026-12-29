@@ -80,10 +80,7 @@ export async function supperClubEnabled(client: SupabaseClient, viewer: Viewer, 
     .eq("org_id", viewer.orgId)
     .eq("group_id", groupId)
     .maybeSingle();
-  if (error) {
-    logError("Supper club setting read failed", error, { route: "/g/[groupId]/group", step: "group_settings" });
-    return false;
-  }
+  if (error) throw new ReadError(logError("Supper club setting read failed", error, { route: "/g/[groupId]/group", step: "group_settings" }), error);
   return data?.supper_club_enabled === true;
 }
 

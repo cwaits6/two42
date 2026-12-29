@@ -252,6 +252,16 @@ describe("privacy and joining", () => {
     await expect(readGroupPrivacy(client, viewer, "g1")).resolves.toEqual({ isPrivate: true, policy: "open", discoveryOn: true });
   });
 
+  it("shows the flags without the church's setting, and says it was not read", async () => {
+    const { client } = recordingClient((s) => (s.table === "groups" ? ok({ is_private: true, join_policy: "open" }) : failed()));
+    await expect(readGroupPrivacy(client, viewer, "g1")).resolves.toEqual({
+      isPrivate: true,
+      policy: "open",
+      discoveryOn: false,
+      unread: ["discoveryOn"],
+    });
+  });
+
   it("never guesses the flags", async () => {
     const { client } = recordingClient((s) => (s.table === "groups" ? ok(null) : ok({ group_discovery: true })));
     await expect(readGroupPrivacy(client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);

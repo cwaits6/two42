@@ -270,7 +270,7 @@ describe("readChurchMember", () => {
       if (s.table === "profiles") return ok({ ...person, family_id: null });
       return ok(null);
     });
-    expect((await readChurchMember(client, viewer, "p1"))?.adminCount).toBe(1);
+    expect(await readChurchMember(client, viewer, "p1")).toMatchObject({ adminCount: 1, unread: ["adminCount"] });
   });
 
   it("is null for someone not in the church, and fails when the person can't be read", async () => {

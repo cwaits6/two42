@@ -1,6 +1,7 @@
 import type { ExpiryPreset, UsePreset } from "@/shared/invites";
 import type { MemberDates, MemberSince, MemberSinceErrors } from "@/shared/memberSince";
 import type { WithoutAccountDraft, WithoutAccountErrors } from "@/shared/memberWithoutAccount";
+import type { PartRead } from "@/shared/unreadParts";
 
 import type { WriteResult } from "./backend";
 import type { ToDoItem } from "./toDoItem";
@@ -32,7 +33,7 @@ export type JoinRequestsRead = {
   newPeople: NewPersonRequest[];
   /** The empty list's sentence, worded by the group's join policy. */
   emptyText: string;
-};
+} & PartRead;
 
 /**
  * `gone` marks a request already decided elsewhere, which leaves the list;
@@ -52,7 +53,7 @@ export type InviteLink = {
   uses: number;
   /** Null when the creator can't be read, which the page words as "a leader". */
   creator: { first_name: string | null; last_name: string | null; preferred_name: string | null; suffix: string | null } | null;
-};
+} & PartRead;
 
 export type InviteAdded = { ok: true; invite: InviteLink } | { ok: false; message: string };
 /** How a leader's decision on someone new to two42 ended: the setup link mailed, a church admin next, or declined. */

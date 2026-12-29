@@ -11,6 +11,7 @@ import { dayHeading } from "@/shared/format";
 import type { EveryDateStatus } from "@/shared/everyDate";
 import { opensForm } from "@/shared/questions";
 import { replyKey, type ReplyKey } from "@/shared/replies";
+import { keepNamedParts } from "@/shared/unreadParts";
 import { useKeptLoad } from "@/shared/useKeptLoad";
 import { dayKey } from "@/shared/zone";
 import { colors } from "@/theme/tokens";
@@ -21,7 +22,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { readUpcomingAcross, visibleEvents } from "./allGroups";
-import { everyDateName, listReply, nextStatus, replyKeyName, withReply, type RowReply } from "./listReplies";
+import { everyDateName, isEveryDateName, listReply, nextStatus, replyKeyName, withReply, type RowReply } from "./listReplies";
 import { useEventChanges } from "./eventChanges";
 import { ListRow } from "./ListRow";
 import { occurrenceKey } from "./occurrence";
@@ -112,7 +113,12 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
       ([replies, spots, everyDate]) => {
         if (reads.current !== read) return;
         if (writes.current === began) {
-          updateData((loaded) => ({ ...loaded, replies, spots, everyDate }));
+          // What the household said for every date stays when it couldn't be read, unless it was just changed here.
+          const changed = [...unread.current].some(isEveryDateName);
+          updateData((loaded) => {
+            const next = keepNamedParts(loaded, { ...loaded, replies, spots, everyDate });
+            return everyDate.answers || changed ? next : { ...next, everyDate: loaded.everyDate };
+          });
           settleUnread();
         } else if (rowsSaving.current === 0) readReplies();
         else dropped.current = true;

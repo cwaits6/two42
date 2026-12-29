@@ -188,7 +188,7 @@ export type MessagesBackend = {
   startChat(viewer: Viewer, personIds: string[], name: string): Promise<Started>;
   /**
    * The id of the group's chat when the viewer can read it: Messages is on for the church, the
-   * group's chat is on and they are in the group. Null otherwise, and when it couldn't be read.
+   * group's chat is on and they are in the group. Null otherwise; throws when it couldn't be read.
    */
   groupChat(viewer: Viewer, groupId: string): Promise<string | null>;
   /** As `groupChat`, for a serving team the viewer is on. */
@@ -199,8 +199,8 @@ export type MessagesBackend = {
   openConversation(viewer: Viewer, conversationId: string): Promise<OpenConversation>;
   /** Leaves a chat and deletes its messages from this phone. */
   leaveChat(viewer: Viewer, conversationId: string): Promise<WriteResult>;
-  /** Whether the viewer muted the conversation; null when it couldn't be read. */
-  conversationMuted(viewer: Viewer, conversationId: string): Promise<boolean | null>;
+  /** Whether the viewer muted the conversation. */
+  conversationMuted(viewer: Viewer, conversationId: string): Promise<boolean>;
   /** Mutes or unmutes the conversation for the viewer: a muted one sends them no notifications. */
   muteConversation(viewer: Viewer, conversationId: string, muted: boolean): Promise<WriteResult>;
   /**

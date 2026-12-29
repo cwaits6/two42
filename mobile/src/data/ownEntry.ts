@@ -2,8 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 import { socialProfileLinks } from "@/shared/socialProfiles";
+import type { PartRead } from "@/shared/unreadParts";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import type { HouseholdRow } from "./directoryReads";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import type { DirectoryPerson, GroupChip, OwnProfile, Viewer } from "./types";
@@ -13,7 +14,7 @@ const ROUTE = "/profile/preview";
 /** The member's entry as the directory shows it to others, or that their details are hidden from it. */
 export type OwnDirectoryEntry<Household = HouseholdRow> =
   | { unlisted: true }
-  | { unlisted: false; person: DirectoryPerson; household: Household | null };
+  | ({ unlisted: false; person: DirectoryPerson & PartRead; household: Household | null } & PartRead);
 
 type Team = GroupChip & { display_order: number };
 
@@ -51,6 +52,7 @@ export async function readOwnDirectoryEntry(
     .map(({ id, name, color, icon }) => ({ id, name, color, icon }));
 
   let household: HouseholdRow | null = null;
+  let householdError: unknown = null;
   if (own.family_id) {
     const { data, error } = await client
       .from("families_directory_full")
@@ -59,6 +61,7 @@ export async function readOwnDirectoryEntry(
       .eq("id", own.family_id)
       .maybeSingle();
     if (error) logWarn("Own household entry read failed", error, { route: ROUTE, step: "families_directory_full" });
+    householdError = error;
     const row = error ? null : (data as unknown as HouseholdRow | null);
     household = row && {
       ...row,
@@ -70,6 +73,7 @@ export async function readOwnDirectoryEntry(
   return {
     unlisted: false,
     household,
+    ...unreadParts([householdError, "household"]),
     person: {
       id: own.id,
       first_name: own.first_name,
@@ -103,6 +107,7 @@ export async function readOwnDirectoryEntry(
       website_kind: own.website_kind,
       // Rebuilt from the usernames by the same rule as profiles_directory.
       social_profiles: socialProfileLinks(own.social_profiles),
+      ...unreadParts([teams.error, "groups"]),
     },
   };
 }
