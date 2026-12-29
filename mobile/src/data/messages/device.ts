@@ -1,5 +1,6 @@
 import { logWarn } from "@/log";
 
+import { backupKeyIdName } from "./backup";
 import type { DeviceRecord, MessageFiles } from "./files";
 import { identityOf } from "./identity";
 import { MESSAGES_ROUTE, type MessagesServer } from "./server";
@@ -106,6 +107,9 @@ export async function openOrCreateDevice(
         await asOwner();
         if (!(await server.removeDevice(record.deviceId))) return null;
       }
+      // Before the files go: the id alone lets this phone store a backup, and one made without
+      // the conversations would take the place of the backup the person is about to restore.
+      await mls.deleteState(backupKeyIdName(profileId));
       await files.wipe();
       await mls.deleteState(keyName);
       await files.prepare();

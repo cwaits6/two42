@@ -1,7 +1,7 @@
 import type { Viewer } from "@/data/types";
 import { logError, logWarn } from "@/log";
 
-import { backupKeyIdName, backupKeyName, BACKUP_RECORD_FILE, KEY_LENGTH, parseHeldKeyId, savedKey } from "./backup";
+import { backupKeyIdName, backupKeyName, BACKUP_RECORD_FILE, heldKeyIdBytes, KEY_LENGTH, parseHeldKeyId, savedKey } from "./backup";
 import { BACKUP_AFTER_MS } from "./index";
 import type { Passkeys } from "./passkey";
 import { fakePasskeys } from "./testPasskeys";
@@ -544,6 +544,37 @@ describe("a backup a passkey opens", () => {
     expect(view.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "Hi Ann", "Dinner"]);
     await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkey: true });
   });
+
+  it.each(["stored", "still waiting on this phone"])(
+    "after a delete and reinstall, uploads nothing over the stored backup, and one request brings the conversation back (last key %s)",
+    async (last) => {
+      const f = fakePasskeys();
+      const { c, ann, a, id, benSide } = await talking(f.passkeys());
+      await a.turnOnBackup(ann.viewer, "passkey");
+      const idName = backupKeyIdName(ANN);
+      if (last !== "stored") ann.keychain.set(idName, heldKeyIdBytes({ ...parseHeldKeyId(ann.keychain.get(idName)!)!, confirmed: false }));
+      const stored = c.backups.get(ANN);
+      // iOS deletes the files with the app and keeps the keychain.
+      ann.folder.files.clear();
+      ann.stores.clear();
+      const again = ann.restart();
+      await again.setUpMessages(ann.viewer);
+      await expect(again.backupPrompt(ann.viewer)).resolves.toBe("restore");
+      again.watchMessages(ann.viewer, () => undefined);
+      benSide.send("While the restore page shows", []);
+      await settled();
+      ann.advance(BACKUP_AFTER_MS);
+      ann.setActive(false);
+      await settled();
+      expect(c.backups.get(ANN)).toBe(stored);
+      await expect(again.restoreWithPasskey(ann.viewer)).resolves.toEqual({ ok: true });
+      expect(f.native.usePasskey).toHaveBeenCalledTimes(1);
+      const view = await again.openConversation(ann.viewer, id);
+      await settled();
+      expect(view.get().messages.map((m) => m.text)).toEqual(expect.arrayContaining(["Hello Ben", "Hi Ann", "Dinner"]));
+      await expect(again.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkey: true });
+    },
+  );
 
   it("also opens with the key the phone shows, and the new phone then knows of the passkey", async () => {
     const { ann, a, next, n } = await onWithPasskey();

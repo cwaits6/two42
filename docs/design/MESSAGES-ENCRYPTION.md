@@ -1144,6 +1144,8 @@ which key the blob is sealed with. The phone stores a new
 blob 30 seconds after its conversations change, and when the app leaves the
 front with one waiting. A phone stores nothing until it has made a key or
 restored, so a new phone never writes over the backup it could restore.
+A reinstalled app is a new phone too: when it registers as a new device it
+deletes the `key_id` the keychain kept, without which it stores nothing.
 When no answer comes to the first store of a new key's backup, the phone keeps
 the key as unconfirmed and stores the backup again every 30 seconds, when the
 app comes back to the front, after a restart and before a sign-out, until the

@@ -2,8 +2,11 @@
 # opens the pages a new phone shows: Restore your messages, the key entry and
 # Start fresh. He starts fresh and turns backup on again, the one time the
 # demo's server gives no answer, so Backup isn't on yet shows, then opens the
-# list. tabs.yaml ends with it, so these pages are checked at the largest text
-# size too. SHOT starts the screenshots' names.
+# list. Last, he signs in on a clean install again, taps Restore my messages and
+# reads a message from before. The demo's passkey shows no system sheet, so a
+# real passkey is checked on a real iPhone. tabs.yaml ends with it, so these
+# pages are checked at the largest text size too. SHOT starts the screenshots'
+# names.
 # At the largest text size the buttons are below the fold, so each is scrolled
 # to first. A page takes no taps for its first moment, so a tap is tried again
 # when nothing changed.
@@ -104,3 +107,49 @@ appId: app.two42.mobile
     notVisible:
       id: "backup-waiting"
     timeout: 30000
+# The clean install forgets the demo's changes, so his backup is stored again.
+- runFlow:
+    file: sign-in.yaml
+    env:
+      EMAIL: oliver.stubbins@example.test
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "backup-restore"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "backup-restore-passkey"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-restore-passkey"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    notVisible:
+      id: "backup-restore"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: ${SHOT}-restore-6-list
+- tapOn:
+    id: "messages-row-ce000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: ".*Are you coming on Thursday.*"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-restore-7-older-message
