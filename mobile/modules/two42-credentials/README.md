@@ -4,7 +4,7 @@ Saves the person's Messages key to their phone's password app, so a new phone
 can fill it back with AutoFill. A local module, linked into the app from
 `mobile/modules/` with no entry in `package.json`.
 
-- `savePassword(domain, account, password)` asks the person, then saves. On iOS
+- `savePassword(domain, account, password, title)` asks the person, then saves. On iOS
   26.2 and later it calls `ASCredentialDataManager.save(password:for:title:anchor:)`,
   which saves to the password app the person has chosen, if that app takes saves
   from other apps. Before iOS 26.2 the only call is `SecAddSharedWebCredential`,
@@ -25,6 +25,8 @@ can fill it back with AutoFill. A local module, linked into the app from
 - The account name is "Messages key" with the person's name after it, never
   their sign-in email, so the entry can't take the place of their saved two42
   password.
+- `title` names the entry on iOS 26.2 and later. Without one, password apps show
+  the domain. Apple gives no way to fill in an entry's note.
 - Nothing here keeps or logs the password, or returns an error's text.
 
 iPhone only. `credentials` is null elsewhere, and the app shows that the key

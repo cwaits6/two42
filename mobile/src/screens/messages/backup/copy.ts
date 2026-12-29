@@ -63,6 +63,9 @@ export function waitMessage(time: string): string {
 /** The account name on the password app's entry: never the sign-in email, so it can't replace the saved sign-in. */
 export const KEY_ACCOUNT = "Messages key";
 
+/** The title on that entry, which would otherwise be the web address. */
+export const KEY_TITLE = "two42 Messages Backup Key";
+
 /**
  * What a password app's entry needs. The website is what makes AutoFill offer the key on Restore
  * your messages; `account` is the name the save sheet uses, so both ways make the same entry.

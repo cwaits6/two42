@@ -11,11 +11,11 @@ public class Two42CredentialsModule: Module {
     Name("Two42Credentials")
 
     // The results are described in ../../README.md.
-    AsyncFunction("savePassword") { (domain: String, account: String, password: String) async -> [String: String] in
+    AsyncFunction("savePassword") { (domain: String, account: String, password: String, title: String) async -> [String: String] in
       if #available(iOS 26.2, *) {
         // A failure here never falls back to the older call: that one reaches
         // only Apple's own store, and could ask the person a second time.
-        return await self.saveToChosenApp(domain: domain, account: account, password: password)
+        return await self.saveToChosenApp(domain: domain, account: account, password: password, title: title)
       }
       return await Self.saveToAppleStore(domain: domain, account: account, password: password)
     }
@@ -23,7 +23,9 @@ public class Two42CredentialsModule: Module {
 
   @available(iOS 26.2, *)
   @MainActor
-  private func saveToChosenApp(domain: String, account: String, password: String) async -> [String: String] {
+  private func saveToChosenApp(
+    domain: String, account: String, password: String, title: String
+  ) async -> [String: String] {
     guard let window = appContext?.utilities?.currentViewController()?.view.window else {
       return ["result": "failed", "code": "NoWindow"]
     }
@@ -31,6 +33,7 @@ public class Two42CredentialsModule: Module {
       try await ASCredentialDataManager().save(
         password: ASPasswordCredential(user: account, password: password),
         for: ASAutoFillURLScope(host: domain),
+        title: title,
         anchor: window
       )
       // The system returns the same way whether the person saved or refused.

@@ -112,7 +112,7 @@ describe("the offer", () => {
 
   it("saves the key under the web app's host, never the sign-in email", async () => {
     const onDone = await trySave("saved");
-    expect(savePassword).toHaveBeenCalledWith("app.two42.io", "Messages key (Henry Mockingham)", DASHED);
+    expect(savePassword).toHaveBeenCalledWith("app.two42.io", "Messages key (Henry Mockingham)", DASHED, "two42 Messages Backup Key");
     expect(screen.getByText("Your key is saved")).toBeTruthy();
     expect(mainButtons()).toEqual(["Done"]);
     await press(screen.getByText("Done"));

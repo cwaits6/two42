@@ -49,7 +49,7 @@ describe("the entry in the password app", () => {
   it("keeps the host, account name and form earlier versions saved", async () => {
     savePassword.mockResolvedValue({ result: "asked" });
     await saveToPasswordApp(viewer, KEY);
-    expect(savePassword).toHaveBeenCalledWith("app.two42.io", "Messages key (Henry Mockingham)", DASHED);
+    expect(savePassword).toHaveBeenCalledWith("app.two42.io", "Messages key (Henry Mockingham)", DASHED, "two42 Messages Backup Key");
     expect(keyAccount({ ...viewer, firstName: "", lastName: "" })).toBe("Messages key (me)");
   });
 });

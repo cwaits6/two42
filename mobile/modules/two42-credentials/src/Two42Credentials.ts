@@ -12,7 +12,8 @@ export type SavePasswordResult = {
 };
 
 type NativeCredentials = {
-  savePassword(domain: string, account: string, password: string): Promise<SavePasswordResult>;
+  /** `title` names the entry; before iOS 26.2 the system has no place for one. */
+  savePassword(domain: string, account: string, password: string, title: string): Promise<SavePasswordResult>;
 };
 
 /**

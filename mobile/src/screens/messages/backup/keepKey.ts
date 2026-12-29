@@ -9,7 +9,7 @@ import { formalName, hasName } from "@/shared/names";
 
 import { credentials, type SavePasswordResult } from "../../../../modules/two42-credentials";
 
-import { KEY_ACCOUNT } from "./copy";
+import { KEY_ACCOUNT, KEY_TITLE } from "./copy";
 
 /** The web app's host: the password app files the key under it, and AutoFill offers it back there. */
 export function keyHost(url: string = API_URL): string | null {
@@ -42,7 +42,7 @@ export async function saveToPasswordApp(viewer: Viewer, key: string): Promise<Sa
   if (!credentials) return notOffered("no_module");
   if (!host) return notOffered("no_host");
   try {
-    const { result, code } = await credentials.savePassword(host, keyAccount(viewer), savedKey(key));
+    const { result, code } = await credentials.savePassword(host, keyAccount(viewer), savedKey(key), KEY_TITLE);
     return result === "failed" ? notOffered(code) : result;
   } catch {
     // The error isn't read: it could carry the arguments, and the key is one.

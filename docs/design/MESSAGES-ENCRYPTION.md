@@ -1067,7 +1067,8 @@ received it did.
 **The key.** The Messages key is 24 characters of Crockford's base32, 120
 random bits from the module's random number generator. It is shown to the
 person once, to save in their password app under the web app's host and the
-account name "Messages key (First Last)", to send where they choose through the
+account name "Messages key (First Last)" (titled "two42 Messages Backup Key"
+on iOS 26.2 and later), to send where they choose through the
 share sheet, or to write down. On iOS 26.2 and later the save is
 `ASCredentialDataManager.save(password:for:title:anchor:)`, which goes to the
 password app the person has chosen and never reports whether it was saved, so
