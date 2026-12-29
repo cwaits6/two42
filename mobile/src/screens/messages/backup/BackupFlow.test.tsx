@@ -228,6 +228,14 @@ describe("copying the key", () => {
     expect(mainButtons()).toEqual(["Done"]);
   });
 
+  it("Done leaves the page once the key has been copied", async () => {
+    const onDone = await trySave("failed");
+    await press(screen.getByText("Copy key"));
+    expect(onDone).not.toHaveBeenCalled();
+    await press(screen.getByText("Done"));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it("says so each time the key couldn't be copied", async () => {
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
     const failure = "Couldn't copy the key. Write it down instead.";
@@ -353,6 +361,14 @@ describe("moving between pages", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("Cancel leaves without making a key", async () => {
+    const onCancel = jest.fn();
+    await render(<BackupFlow viewer={viewer} prompt="offer" title="Save your Messages key" onCancel={onCancel} onDone={jest.fn()} />);
+    await press(screen.getByText("Cancel"));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(turnOn).not.toHaveBeenCalled();
+  });
+
   it("ignores the second tap of a double tap on the page that just appeared", async () => {
     const share = jest.spyOn(Share, "share").mockResolvedValue({ action: Share.dismissedAction, activityType: undefined });
     await render(<BackupFlow viewer={viewer} prompt="offer" title="Save your Messages key" onCancel={jest.fn()} onDone={jest.fn()} />);
@@ -380,6 +396,22 @@ describe("restoring", () => {
     expect(field.props.textContentType).toBe("password");
     expect(field.props.autoComplete).toBe("current-password");
     expect(field.props.secureTextEntry).toBe(true);
+  });
+
+  it("Show key shows the typed key, and Hide key hides it again", async () => {
+    await render(<BackupFlow viewer={viewer} prompt="restore" onDone={jest.fn()} />);
+    await press(screen.getByText("Show key"));
+    expect(screen.getByTestId("backup-key-field").props.secureTextEntry).toBe(false);
+    await press(screen.getByText("Hide key"));
+    expect(screen.getByTestId("backup-key-field").props.secureTextEntry).toBe(true);
+  });
+
+  it("Back on Start fresh returns to restoring, with nothing changed", async () => {
+    await render(<BackupFlow viewer={viewer} prompt="restore" onDone={jest.fn()} />);
+    await press(screen.getByText("Start fresh"));
+    await press(screen.getByText("Back"));
+    expect(screen.getByTestId("backup-key-field")).toBeTruthy();
+    expect(backend.startFresh).not.toHaveBeenCalled();
   });
 
   it("restores with the right key", async () => {
