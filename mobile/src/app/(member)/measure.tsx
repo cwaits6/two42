@@ -117,6 +117,8 @@ async function run(phone: Phone, leave: () => void, open: (href: string) => void
     await wait(REST_FOR_MEMORY_MS);
     open(`/g/${group.groupId}/group`);
     await wait(REST_FOR_MEMORY_MS);
+    // Every page would wait for it until the time ran out.
+    if (measure.loading() > 0) throw new Error("A page is still loading before the first one is timed");
     save("start", [], 0);
     await wait(REST_FOR_MEMORY_MS);
     results = await measurePages(phone, pages);
@@ -170,7 +172,8 @@ export default function MeasureScreen() {
         frame,
         wait,
       },
-      () => router.back(),
+      // Opened while the app was starting, the link has no group under it.
+      () => (router.canGoBack() ? router.back() : router.replace(`/g/${group.groupId}` as Href)),
       (href) => router.navigate(href as Href),
       viewer,
       group,
