@@ -32,7 +32,7 @@
 # is printed first on every run.
 # After a flow passes, checks/android/FLOW.sh, when there is one, is run with
 # the emulator's serial and the time the flow started, as checks/FLOW.sh is on
-# the iPhone.
+# the iPhone, and with the run's KEY=VALUE pairs in its environment.
 # A flow that runs steps/save-shared-file.yaml needs a file app, so
 # android-file-app.sh installs one when such a flow is chosen, and the
 # emulator's Downloads are emptied before each try of one.
@@ -469,7 +469,7 @@ run_once() {
     status=1
   fi
   check="$HERE/checks/android/$(basename "$flow" .yaml).sh"
-  if [ "$status" -eq 0 ] && [ -f "$check" ] && ! ADB="$adb" bash "$check" "$serial" "$started"; then
+  if [ "$status" -eq 0 ] && [ -f "$check" ] && ! env ADB="$adb" "$@" bash "$check" "$serial" "$started"; then
     echo "$label: the flow passed but checks/android/$(basename "$check") failed" | tee -a "$OUT/devices.txt"
     status=1
   fi

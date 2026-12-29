@@ -207,6 +207,12 @@ CHECK_STATUS=1 MAESTRO="0 0" run
 check "a flow's check that fails fails the run" "1 2" "$status $(said 'the flow passed but checks/android/tabs.sh failed')"
 rm "$tmp/maestro/checks/android/tabs.sh"
 
+# shellcheck disable=SC2016 # the check's own variables
+printf '%s\n' 'echo "${ROLE:-none}" >>"$STAND_IN/roles"' >"$tmp/maestro/checks/android/event-messages.sh"
+GROUPS_TOO=event-messages MAESTRO="0 0 0" run
+check "a flow's check is told its run's role" "0 leader" "$status $(paste -sd ' ' "$tmp/roles")"
+rm "$tmp/maestro/checks/android/event-messages.sh"
+
 rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
 : >"$tmp/tries"
 HANG=1 SLOW_KILL=1 MAESTRO="0" "$tmp/maestro/run-android.sh" --groups tabs "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 &
