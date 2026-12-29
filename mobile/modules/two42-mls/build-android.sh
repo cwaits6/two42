@@ -84,6 +84,44 @@ if [ "$(cat "$built_with" 2>/dev/null)" != "$compilers" ]; then
   echo "$compilers" >"$built_with"
 fi
 
+# OpenMLS embeds its SQL migrations through refinery-core, which lists their
+# folder in the order the disk returns, and on Linux that differs from disk to
+# disk. The copy that runs inside the compiler (built with no --target) is
+# compiled from edited source that sorts the list. Can go once OpenMLS uses a
+# refinery that sorts it.
+export RUSTC_WRAPPER="$PWD/rust/target/android-rustc"
+cat >"$RUSTC_WRAPPER" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case " $* " in
+  *" --target "* | *" --target="*) exec "$@" ;;
+  *" --crate-name refinery_core "*) ;;
+  *) exec "$@" ;;
+esac
+sorted="$(dirname "$0")/refinery-core-sorted"
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    */src/lib.rs)
+      rm -rf "$sorted"
+      cp -R "${arg%/src/lib.rs}" "$sorted"
+      sed 's/WalkDir::new(location)/&.sort_by_file_name()/' "${arg%/lib.rs}/util.rs" >"$sorted/src/util.rs.new"
+      mv -f "$sorted/src/util.rs.new" "$sorted/src/util.rs"
+      if ! grep -qF 'WalkDir::new(location).sort_by_file_name()' "$sorted/src/util.rs"; then
+        echo "refinery-core changed how it lists migrations: update build-android.sh" >&2
+        exit 1
+      fi
+      arg="$sorted/src/lib.rs"
+      ;;
+  esac
+  args+=("$arg")
+done
+exec "${args[@]}"
+SH
+chmod +x "$RUSTC_WRAPPER"
+# cargo would keep a copy that another build compiled without the wrapper.
+rm -rf rust/target/release/.fingerprint/refinery-core-*
+
 (cd rust && cargo build --release --locked --lib --target aarch64-linux-android)
 (cd rust && cargo build --release --locked --lib --target x86_64-linux-android)
 

@@ -179,6 +179,7 @@ everything else that reaches the files is fixed:
 | The Android NDK | `ndk_version` in `build-android.sh`, which stops when that version is not installed |
 | Xcode | `xcode_build` in `build-ios.sh`, which stops in CI on any other build and warns elsewhere |
 | The folders of the machine | the path flags in both scripts; for OpenSSL, the compiler wrapper `build-android.sh` writes |
+| The order of OpenMLS's SQL migrations | the `rustc` wrapper `build-android.sh` writes; a Mac already lists them by name |
 | OpenSSL's build date | `SOURCE_DATE_EPOCH` in `build-android.sh` |
 | The order of the libraries in `Info.plist` | `build-ios.sh` sorts them |
 

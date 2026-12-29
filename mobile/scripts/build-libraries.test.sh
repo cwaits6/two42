@@ -103,6 +103,26 @@ cat "$tmp/moved" >"$mod/build-android.sh"
 check "the Android build passes with another compiler flag" android
 check "another compiler flag clears the C" absent "$arm"
 
+# The wrapper cargo compiles through, run with echo as the compiler.
+wrapper="$mod/rust/target/android-rustc"
+crate="$tmp/registry/refinery-core-0.9.2"
+mkdir -p "$crate/src"
+touch "$crate/src/lib.rs"
+echo 'let files = WalkDir::new(location)' >"$crate/src/util.rs"
+wrapped() { "$wrapper" echo "$@" "$crate/src/lib.rs" >"$tmp/out" 2>&1; }
+wrapped_fails() { ! wrapped "$@"; }
+sorted="$mod/rust/target/refinery-core-sorted/src"
+check "refinery-core compiles for the build machine" wrapped --crate-name refinery_core
+check "from the sorted copy" has "$tmp/out" "--crate-name refinery_core $sorted/lib.rs"
+check "which sorts the migrations" has "$sorted/util.rs" "let files = WalkDir::new(location).sort_by_file_name()"
+check "the downloaded crate is left alone" has "$crate/src/util.rs" "let files = WalkDir::new(location)"
+check "refinery-core compiles for a phone" wrapped --crate-name refinery_core --target x86_64-linux-android
+check "from its own source" has "$tmp/out" "--crate-name refinery_core --target x86_64-linux-android $crate/src/lib.rs"
+check "another crate compiles" wrapped --crate-name walkdir
+check "from its own source too" has "$tmp/out" "--crate-name walkdir $crate/src/lib.rs"
+echo 'let files = walk(location)' >"$crate/src/util.rs"
+check "a refinery-core the edit no longer fits stops the build" wrapped_fails --crate-name refinery_core
+
 XCODE_BUILD=$(sed -n 's/^xcode_build=//p' "$mod/build-ios.sh")
 export XCODE_BUILD
 plist="$mod/ios/Frameworks/Two42MlsCore.xcframework/Info.plist"
