@@ -66,6 +66,7 @@ async function member(email: string) {
     server: createMessagesServer(client),
     mls,
     folder,
+    passkeys: null,
     foreground: { active: () => true, listen: () => () => undefined },
     newId: randomUUID,
   });

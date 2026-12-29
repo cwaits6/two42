@@ -98,8 +98,8 @@ export type MessagesDeps = {
   folder: Folder | null;
   /** Null where photos can't be sent or opened; messages with photos then show without them. */
   photos?: PhotoDeps | null;
-  /** Null where no passkey can be made or used; a key then does it alone. */
-  passkeys?: Passkeys | null;
+  /** Null where no passkey can be made or used; a key then does it alone. Never left out: the app would then offer nobody a passkey. */
+  passkeys: Passkeys | null;
   foreground: Foreground;
   newId: () => string;
   now?: () => Date;
@@ -323,7 +323,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       s.backup.cancel = null;
       void storeBackup(s);
     });
+    // A backup whose answer never came before the last restart: nothing else would store it in a quiet account.
+    s.backup.failed = unconfirmed(s, await heldKeyId(s, mls));
     session = s;
+    if (s.backup.failed) scheduleBackup(s);
     live();
     return session;
   }
@@ -485,6 +488,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
   /** Whether the server has yet to say it holds the backup this phone's key opens. */
   const unconfirmed = (s: Session, held: HeldKeyId | null) => !!held && !held.confirmed && s.backup.answered !== held.keyId;
+
+  const heldKeyId = async (s: Session, m: Mls) => parseHeldKeyId(await m.loadState(backupKeyIdName(s.profileId)).catch(() => null));
 
   /** Makes a new key and stores a backup sealed with it, in place of any other. `theirs` opens it too, when given. */
   async function seal(s: Session, m: Mls, theirs: PasskeySecret | null): Promise<BackupMade> {
@@ -1226,7 +1231,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const record = await backupRecordOf(s).catch(() => null);
       if (!record) return null;
       if (!record.on) return { state: "off", passkey: false };
-      const held = parseHeldKeyId(await mls.loadState(backupKeyIdName(s.profileId)).catch(() => null));
+      const held = await heldKeyId(s, mls);
       return { state: unconfirmed(s, held) ? "waiting" : "on", passkey: held?.passkey !== undefined };
     },
 
@@ -1246,8 +1251,11 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       // Read from the server: this phone may not know that a passkey opens the backup.
       const stored = await server.storedBackup(s.orgId, s.profileId).catch(() => null);
       if (stored === null) return failed(NO_NEW_KEY);
-      if (stored === "none" || !stored.passkey) return seal(s, mls, null);
-      const theirs = deps.passkeys ? await deps.passkeys.use(stored.passkey.id) : null;
+      const held = await heldKeyId(s, mls);
+      // A backup still waiting to be stored takes the place of the server's, so its passkey comes first.
+      const passkey = (unconfirmed(s, held) ? held?.passkey : undefined) ?? (stored === "none" ? null : stored.passkey);
+      if (!passkey) return seal(s, mls, null);
+      const theirs = deps.passkeys ? await deps.passkeys.use(passkey.id) : null;
       if (!theirs) return { ok: false, why: "needs_key" };
       if (!theirs.ok) return theirs.why === "offline" ? failed(NO_NEW_KEY) : { ok: false, why: theirs.why };
       return seal(s, mls, theirs);
@@ -1255,9 +1263,18 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
     async backupKey(viewer) {
       const s = await setUp(viewer);
-      if (!s || !mls) return null;
-      const key = await mls.loadState(backupKeyName(s.profileId)).catch(() => null);
-      return key && readKey(new TextDecoder().decode(key));
+      if (!s || !mls) return { ok: false, why: "unreadable" };
+      const stored = await server.storedBackup(s.orgId, s.profileId).catch(() => null);
+      const held = await heldKeyId(s, mls);
+      const keyId = held?.keyId ?? (await backupRecordOf(s).catch(() => null))?.keyId;
+      // Another phone made a new key or turned backup off, so this key opens nothing. The upload finds the same and turns backup off here.
+      if (stored !== null && keyId && !unconfirmed(s, held) && (stored === "none" || stored.keyId !== keyId)) {
+        await storeBackup(s);
+        return { ok: false, why: "changed" };
+      }
+      const bytes = await mls.loadState(backupKeyName(s.profileId)).catch(() => null);
+      const key = bytes && readKey(new TextDecoder().decode(bytes));
+      return key ? { ok: true, key } : { ok: false, why: "unreadable" };
     },
 
     async turnOffBackup(viewer) {

@@ -1144,6 +1144,10 @@ which key the blob is sealed with. The phone stores a new
 blob 30 seconds after its conversations change, and when the app leaves the
 front with one waiting. A phone stores nothing until it has made a key or
 restored, so a new phone never writes over the backup it could restore.
+When no answer comes to the first store of a new key's backup, the phone keeps
+the key as unconfirmed and stores the backup again every 30 seconds, when the
+app comes back to the front, after a restart and before a sign-out, until the
+server confirms it.
 
 **The try limit.** The server cannot tell a right key from a wrong one, so it
 counts reads of the ciphertext instead: `messages_backup_fetch()` hands it out
@@ -1163,7 +1167,9 @@ the sealed copy of the old key. A phone keeps the backup current
 only with an update that matches its own `key_id`; when that update finds no
 row, another phone has made a new key or turned backup off, and this phone turns
 its own backup off and deletes its copy of the key rather than store the old
-key's backup again. Until the new backup is stored, the phone that makes the key
+key's backup again. Settings makes the same check before it shows the key, so
+nobody is told to keep one that opens nothing; with no connection it shows the
+key the phone holds. Until the new backup is stored, the phone that makes the key
 keeps its old key and its backup as they were. **Turning backup off** deletes the row, the
 sealed key with it, and the keychain copy. The passkey stays, since it is also
 for signing in. Deleting the person deletes the row with the profile.

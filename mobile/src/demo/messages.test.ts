@@ -12,7 +12,9 @@ import {
   DEMO_MESSAGES_KEY,
   DEMO_PAGE,
   DEMO_REPLY_TEXT,
+  DEMO_RESTORES,
   DEMO_THREAD,
+  DEMO_WAITING_MS,
   demoMessages,
   demoSharedChatId,
 } from "./messages";
@@ -592,7 +594,21 @@ describe("the demo backup", () => {
     await backend.forgetMessages(ME);
     await expect(backend.backupPrompt(viewer)).resolves.toBe("restore");
     await expect(backend.restoreWithPasskey(viewer)).resolves.toEqual({ ok: true });
-    await expect(backend.restoreBackup(viewer, (await backend.backupKey(viewer))!)).resolves.toEqual({ ok: true });
+    const held = await backend.backupKey(viewer);
+    await expect(backend.restoreBackup(viewer, held.ok ? held.key : "")).resolves.toEqual({ ok: true });
+  });
+
+  it("gives the restore flow's member a stored backup, and no answer when he turns backup on after Start fresh", async () => {
+    const { backend, advance } = setup();
+    const oliver = { ...viewer, userId: DEMO_RESTORES };
+    await expect(backend.backupPrompt(oliver)).resolves.toBe("restore");
+    await backend.startFresh(oliver);
+    await expect(backend.backupPrompt(oliver)).resolves.toBe("offer");
+    await expect(backend.turnOnBackup(oliver, "passkey")).resolves.toMatchObject({ ok: true, stored: false });
+    await expect(backend.backupStatus(oliver)).resolves.toEqual({ state: "waiting", passkey: true });
+    advance(DEMO_WAITING_MS);
+    await expect(backend.backupStatus(oliver)).resolves.toEqual({ state: "on", passkey: true });
+    await expect(backend.backupPrompt(viewer)).resolves.toBe("offer");
   });
 
   it.each([

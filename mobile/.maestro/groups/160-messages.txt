@@ -4,4 +4,5 @@ full|messages-member|messages.yaml|member
 pr|messages-leader|messages.yaml|leader
 full|messages-church-admin|messages.yaml|admin
 helper|messages-backup.yaml
+helper|messages-restore.yaml
 dark

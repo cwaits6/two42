@@ -191,6 +191,11 @@ export const demoBackup: { stored: "passkey" | "key" | null; passkey: "works" | 
   passkey: "works",
 };
 
+/** Oliver Stubbins, whose backup is stored before his first sign-in, so a simulator flow opens Messages at the restore page. */
+export const DEMO_RESTORES = "a0000000-0000-0000-0000-000000000125";
+/** How long the demo's unconfirmed backup waits, as the real one's next try does. */
+export const DEMO_WAITING_MS = 30_000;
+
 /** Messages for the demo build: fixtures held in memory, with no keys, files or server. */
 export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
   const now = world.now ?? Date.now;
@@ -414,18 +419,22 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     }
   }
 
-  const backups = new Map<string, { record: BackupRecord; tries: number[]; stored: "passkey" | "key" | null }>();
+  const backups = new Map<string, { record: BackupRecord; tries: number[]; stored: "passkey" | "key" | null; waitingUntil: number }>();
   function backupOf(me: string) {
     let found = backups.get(me);
-    if (!found) backups.set(me, (found = { record: { ...NO_BACKUP_RECORD }, tries: [], stored: demoBackup.stored }));
+    if (!found) backups.set(me, (found = { record: { ...NO_BACKUP_RECORD }, tries: [], stored: demoBackup.stored ?? (me === DEMO_RESTORES ? "passkey" : null), waitingUntil: 0 }));
     return found;
   }
 
   function sealed(me: string, how: "passkey" | "key"): BackupMade {
     const b = backupOf(me);
+    const fresh = b.stored !== null && b.record.decided && !b.record.on;
     b.record = { ...b.record, on: true, decided: true, offeredAt: b.record.offeredAt ?? new Date(now()).toISOString() };
+    // Turning on after Start fresh, while the old backup is still stored, is the one time the demo's server gives no answer.
+    const answered = !fresh;
+    b.waitingUntil = answered ? 0 : now() + DEMO_WAITING_MS;
     b.stored = how;
-    return { ok: true, key: DEMO_MESSAGES_KEY, stored: true };
+    return { ok: true, key: DEMO_MESSAGES_KEY, stored: answered };
   }
 
   /** One of the five tries an hour, shared by the key and the passkey. */
@@ -827,7 +836,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     },
     async backupStatus(viewer) {
       const b = backupOf(viewer.userId);
-      return { state: b.record.on ? "on" : "off", passkey: b.record.on && b.stored === "passkey" };
+      return { state: !b.record.on ? "off" : now() < b.waitingUntil ? "waiting" : "on", passkey: b.record.on && b.stored === "passkey" };
     },
     async turnOnBackup(viewer, how) {
       if (how === "passkey" && demoBackup.passkey !== "works") {
@@ -845,7 +854,7 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       return sealed(viewer.userId, how);
     },
     async backupKey(viewer) {
-      return backupOf(viewer.userId).record.on ? DEMO_MESSAGES_KEY : null;
+      return backupOf(viewer.userId).record.on ? { ok: true, key: DEMO_MESSAGES_KEY } : { ok: false, why: "unreadable" };
     },
     async turnOffBackup(viewer) {
       const b = backupOf(viewer.userId);

@@ -74,7 +74,7 @@ describe("Messages backup", () => {
 
   it("shows a key to keep, to someone who turned backup on with a passkey", async () => {
     status.mockResolvedValue({ state: "on", passkey: true });
-    jest.mocked(backend.backupKey).mockResolvedValueOnce(null).mockResolvedValueOnce(KEY);
+    jest.mocked(backend.backupKey).mockResolvedValueOnce({ ok: false, why: "unreadable" }).mockResolvedValueOnce({ ok: true, key: KEY });
     await render(<MessagesBackup />);
     await fireEvent.press(await screen.findByText("Get a key to keep"));
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't read your key on this phone. Try again.");
@@ -84,6 +84,20 @@ describe("Messages backup", () => {
     expect(backend.makeNewKey).not.toHaveBeenCalled();
     await tap("Done");
     expect(await screen.findByText("Backup is on.")).toBeTruthy();
+  });
+
+  it("shows no key, and backup off, once another phone changed the backup", async () => {
+    status.mockResolvedValue({ state: "on", passkey: true });
+    jest.mocked(backend.backupKey).mockResolvedValue({ ok: false, why: "changed" });
+    await render(<MessagesBackup />);
+    const getKey = await screen.findByText("Get a key to keep");
+    status.mockResolvedValue({ state: "off", passkey: false });
+    await fireEvent.press(getKey);
+    expect(await screen.findByText("Backup is off.")).toBeTruthy();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your backup was changed or turned off on another phone, so this phone's key no longer opens it. Check Messages backup on that phone.",
+    );
+    expect(screen.queryByTestId("messages-key")).toBeNull();
   });
 
   it("makes a new key, saying the old one stops working, and turns backup off", async () => {

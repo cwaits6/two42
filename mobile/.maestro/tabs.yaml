@@ -389,3 +389,8 @@ appId: app.two42.mobile
     file: messages-backup.yaml
     env:
       SHOT: ${SHOT}
+# Last, because it signs in as someone else from a clean install.
+- runFlow:
+    file: messages-restore.yaml
+    env:
+      SHOT: ${SHOT}

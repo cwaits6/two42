@@ -26,7 +26,7 @@ jest.mock("@/services", () => ({
 const KEY = "ABCDEFGHJKMNPQRSTVWXYZ23";
 const DASHED = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ23";
 const OFFER = "Keep your messages if you get a new phone.";
-const KEY_NOTICE = "This phone or your password app can't turn on backup with a passkey, so use this key instead.";
+const KEY_NOTICE = "Backup can't be turned on with a passkey right now, so use this key instead.";
 const NOT_CONFIRMED = "two42 couldn't confirm that your backup was stored. It tries again while the app is open.";
 const WARNING =
   "Anyone who has this key and can sign in to your account can read your messages. Keep it only where you alone can open it.";

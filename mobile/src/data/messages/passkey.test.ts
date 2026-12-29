@@ -95,6 +95,19 @@ describe("the secret for a new backup", () => {
   });
 
   it.each([
+    ["refuses to save the new passkey", { name: "AuthApiError", status: 422, code: "too_many_passkeys" }, NEEDS_KEY, "too_many_passkeys"],
+    ["never answers whether it saved it", { name: "AuthRetryableFetchError", status: 0 }, { ok: false, why: "offline" }, null],
+  ])("when the server %s, no secret is given", async (_when, error, outcome, code) => {
+    const f = fakePasskeys();
+    f.behaves.save = error;
+    // Exactly this: a secret in it would let the backup turn on for a passkey the server doesn't know.
+    await expect(f.passkeys().forBackup()).resolves.toEqual(outcome);
+    expect(f.native.createPasskey).toHaveBeenCalledTimes(1);
+    expect(f.native.usePasskey).not.toHaveBeenCalled();
+    expect(codes()).toEqual(code ? [["save_passkey", code]] : []);
+  });
+
+  it.each([
     ["no_module", { native: null }],
     ["no_host", { host: null }],
     ["other_host", { host: "church.example" }],

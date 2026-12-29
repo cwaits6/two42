@@ -238,6 +238,9 @@ export type Restored =
   | { ok: false; why: "wait"; until: string }
   | { ok: false; why: "failed"; message: string };
 
+/** `changed` when another phone made a new key or turned backup off, so this phone's opens nothing; backup is then off here. */
+export type HeldKey = { ok: true; key: string } | { ok: false; why: "changed" | "unreadable" };
+
 export type BackupBackend = {
   /** What Messages shows before the list, once this phone is set up: restore, the offer, its one reminder, or nothing. */
   backupPrompt(viewer: Viewer): Promise<BackupPrompt>;
@@ -251,8 +254,8 @@ export type BackupBackend = {
   turnOnBackup(viewer: Viewer, how: "passkey" | "key"): Promise<BackupMade>;
   /** As turning on, in place of the key this backup has. A passkey that opened the old backup is asked for, and opens the new one. */
   makeNewKey(viewer: Viewer): Promise<BackupMade>;
-  /** The key this phone holds, to show the person; null when it holds none. */
-  backupKey(viewer: Viewer): Promise<string | null>;
+  /** The key this phone holds, to show the person, while it still opens the stored backup as far as the phone can tell. */
+  backupKey(viewer: Viewer): Promise<HeldKey>;
   /** Deletes the stored backup and the key this phone keeps. */
   turnOffBackup(viewer: Viewer): Promise<WriteResult>;
   /** Not now: the offer, or its one reminder, is done with. */

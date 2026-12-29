@@ -54,10 +54,12 @@ export default function MessagesBackup() {
   async function getKey() {
     setBusy(true);
     setFailure(null);
-    const key = await backend.backupKey(viewer);
+    const held = await backend.backupKey(viewer);
     setBusy(false);
-    if (key) setChoosing({ key });
-    else setFailure(COPY.noKeyHere);
+    if (held.ok) return setChoosing({ key: held.key });
+    setFailure(held.why === "changed" ? COPY.keyChanged : COPY.noKeyHere);
+    // Backup is off here now, and the page says so.
+    if (held.why === "changed") reload();
   }
 
   function turnOff() {

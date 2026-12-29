@@ -15,7 +15,7 @@ export const BACKUP_COPY = {
   keyTitle: "Your Messages key",
   keyBody:
     "Keep this key somewhere safe, such as a note in a password app. Without a passkey or this key, older messages can't be recovered.",
-  keyNotice: "This phone or your password app can't turn on backup with a passkey, so use this key instead.",
+  keyNotice: "Backup can't be turned on with a passkey right now, so use this key instead.",
   copy: "Copy key",
   copied: "Copied",
   copyAgain: "Copy again",
@@ -46,6 +46,7 @@ export const BACKUP_COPY = {
   backupOff: "Backup is off.",
   getKey: "Get a key to keep",
   noKeyHere: "Couldn't read your key on this phone. Try again.",
+  keyChanged: "Your backup was changed or turned off on another phone, so this phone's key no longer opens it. Check Messages backup on that phone.",
   turnOff: "Turn off backup",
   turnOffConfirm: "Your backup is deleted from two42. A new phone can't restore your messages until you turn backup on again.",
   newKey: "Make a new key",

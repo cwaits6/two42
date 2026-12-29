@@ -24,6 +24,8 @@ export function fakePasskeys() {
     next: [] as ({ result: "declined" | "busy" } | { result: "failed"; code: string } | Error)[],
     /** While set, what the server answers. */
     server: null as { name: string; status: number; code?: string } | null,
+    /** While set, what the server answers only when a new passkey is saved. */
+    save: null as { name: string; status: number; code?: string } | null,
     rpId: HOST,
   };
   let made = 0;
@@ -80,7 +82,8 @@ export function fakePasskeys() {
     }),
     verifyRegistration: jest.fn(async (params: { credential: { id: string } }) => {
       sent.push(params);
-      if (behaves.server) return { data: null, error: behaves.server };
+      const refusal = behaves.server ?? behaves.save;
+      if (refusal) return { data: null, error: refusal };
       registered.push(params.credential.id);
       return { data: { id: "p1", created_at: "" }, error: null };
     }),
