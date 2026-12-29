@@ -1,5 +1,7 @@
 /* global it, expect */
-const { addVenmoQuery } = require("./withVenmoQuery");
+const withVenmoQuery = require("./withVenmoQuery");
+
+const { addVenmoQuery } = withVenmoQuery;
 
 const venmo = {
   action: [{ $: { "android:name": "android.intent.action.VIEW" } }],
@@ -21,4 +23,14 @@ it("keeps what the manifest already asks about", () => {
 it("asks once, however often the project is generated", () => {
   const twice = addVenmoQuery(addVenmoQuery({ manifest: {} }));
   expect(twice.manifest.queries).toEqual([{ intent: [venmo] }]);
+});
+
+it("writes the question into the manifest the build generates", async () => {
+  const config = withVenmoQuery({ name: "x", slug: "x" });
+  const built = await config.mods.android.manifest({
+    ...config,
+    modResults: { manifest: {} },
+    modRequest: { platform: "android", modName: "manifest" },
+  });
+  expect(built.modResults.manifest.queries).toEqual([{ intent: [venmo] }]);
 });
