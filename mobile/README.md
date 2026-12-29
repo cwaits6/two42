@@ -895,8 +895,11 @@ uses, so `mobile/.env.local` needs no change. Sign in as
 `henry.mockingham@example.test` / `password123`.
 
 Not on Android yet: push notifications (the build carries no Firebase
-project), and **Add to calendar**, which answers "Couldn't open your
-calendar" because the calendar module's form is iPhone-only.
+project).
+
+A new emulator has no calendar until one is added, so there **Add to
+calendar** answers "Couldn't open your calendar". When no app on it opens a
+calendar link, **Subscribe** stays open with **Copy link** and **Share link**.
 
 ### Links on Android
 
@@ -1014,7 +1017,7 @@ has its own sentence in `app.config.ts`:
 
 | Permission | Asked when | Used for |
 |---|---|---|
-| Calendar (add only) | **Add to calendar** on an event | Opening the system's new-event form |
+| Calendar (add only) | **Add to calendar** on an event or a supper | Opening the system's new-event form |
 | Contacts | Never: the system's new-contact form, opened by **Save to my phone contacts** on a Directory entry, needs no access | The sentence is required because the app includes the Contacts module |
 | Photos | **Change photo** on the profile form | Choosing a profile photo |
 

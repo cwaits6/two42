@@ -2,8 +2,9 @@ import { readFileSync } from "fs";
 import { pathToFileURL } from "url";
 
 import type { CalendarLinkToken } from "@/data/backend";
+import { webcalUrl } from "@/screens/supperClub/calendarLink";
 
-import { createLinkTokens, eventWebcal, feedWebcal } from "./subscribeLinks";
+import { createLinkTokens, eventUrl, feedUrl } from "./subscribeLinks";
 
 const REPO = new URL("../../../../", pathToFileURL(`${__dirname}/`));
 const web = (path: string) => readFileSync(new URL(path, REPO), "utf8");
@@ -12,20 +13,22 @@ const TOKEN = "3f0c2a52-8a4e-4f0b-9c55-0d6a1a2b3c4d";
 const GROUP = "c0000000-0000-0000-0000-00000000000a";
 const EVENT = "e0000000-0000-0000-0000-000000000001";
 
-/** The web's feedLinks(), as components/events/SubscribeDialog.tsx writes it. */
+/** The web address in the web's feedLinks(), as components/events/SubscribeDialog.tsx writes it. */
 function webFeed(origin: string, token: string, groupId?: string): string {
   const url = new URL("/api/calendar/feed.ics", origin);
   url.searchParams.set("token", token);
   if (groupId) url.searchParams.set("group", groupId);
-  return url.toString().replace(/^https?:/, "webcal:");
+  return url.toString();
 }
 
 describe("calendar subscription links", () => {
   it.each(["https://two42.io", "https://two42.io/", "http://localhost:3100"])("match the web's for %s", (origin) => {
-    expect(feedWebcal(origin, TOKEN)).toBe(webFeed(origin, TOKEN));
-    expect(feedWebcal(origin, TOKEN, GROUP)).toBe(webFeed(origin, TOKEN, GROUP));
-    const host = new URL(origin).host;
-    expect(eventWebcal(origin, TOKEN, EVENT)).toBe(`webcal://${host}/api/events/${EVENT}/ics?token=${TOKEN}`);
+    expect(feedUrl(origin, TOKEN)).toBe(webFeed(origin, TOKEN));
+    expect(feedUrl(origin, TOKEN, GROUP)).toBe(webFeed(origin, TOKEN, GROUP));
+    const { host, protocol } = new URL(origin);
+    expect(webcalUrl(feedUrl(origin, TOKEN, GROUP))).toBe(`webcal://${host}/api/calendar/feed.ics?token=${TOKEN}&group=${GROUP}`);
+    expect(eventUrl(origin, TOKEN, EVENT)).toBe(`${protocol}//${host}/api/events/${EVENT}/ics?token=${TOKEN}`);
+    expect(webcalUrl(eventUrl(origin, TOKEN, EVENT))).toBe(`webcal://${host}/api/events/${EVENT}/ics?token=${TOKEN}`);
   });
 
   it("are built the way the web still builds them", () => {

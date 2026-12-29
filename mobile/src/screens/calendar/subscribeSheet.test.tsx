@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Alert, Linking } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import { Alert, Linking, Platform, Share } from "react-native";
 
 import SubscribeCalendar from "@/app/(member)/subscribe-calendar";
 import type { GroupMembership, Viewer } from "@/data/types";
@@ -16,6 +17,7 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
+jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock("@/config", () => ({ API_URL: "https://two42.example" }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups }), useViewer: () => mockViewer }));
 jest.mock("@/services", () => ({
@@ -138,5 +140,83 @@ describe("the Subscribe sheet", () => {
     const lines = calls.map(([what, error, where]) => formatLine("warn", what, error, where, "TESTREF1")).join();
     expect(lines).toContain("Calendar subscription link could not be opened");
     expect(lines).not.toContain(TOKEN);
+  });
+});
+
+describe("the Subscribe sheet on Android", () => {
+  const TITLE = "No calendar app opened the link";
+  const feed = (group: string) => `https://two42.example/api/calendar/feed.ics?token=${TOKEN}&group=${group}`;
+  const webcal = (link: string) => link.replace("https:", "webcal:");
+  let alert: jest.SpyInstance;
+  let share: jest.SpyInstance;
+  let os: { restore(): void };
+
+  beforeEach(() => {
+    os = jest.replaceProperty(Platform, "OS", "android");
+    alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+    open.mockImplementation(async (url: string) => {
+      throw new Error(`Could not open URL '${url}': No Activity found to handle Intent`);
+    });
+  });
+  afterEach(() => os.restore());
+
+  it("closes when a calendar app opens the link", async () => {
+    open.mockImplementation(async () => {});
+    await renderSheet([a]);
+    await press("subscribe-g1");
+    expect(open.mock.calls).toEqual([[webcal(feed("g1"))]]);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(TITLE)).toBeNull();
+  });
+
+  it("stays open with the message when no app opens the link, and copies and shares its web address", async () => {
+    await renderSheet([a, b]);
+    await press("subscribe-g1");
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    expect(open.mock.calls).toEqual([[webcal(feed("g1"))]]);
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText("Copy link"));
+    expect(jest.mocked(Clipboard.setStringAsync).mock.calls[0][0]).toBe(feed("g1"));
+    expect(await screen.findByLabelText("Link copied")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Share link"));
+    expect(share.mock.calls).toEqual([[{ message: feed("g1") }]]);
+    expect(token).toHaveBeenCalledTimes(1);
+
+    const { formatLine } = jest.requireActual<typeof import("@/log")>("@/log");
+    const lines = jest.mocked(logWarn).mock.calls.map(([what, error, where]) => formatLine("warn", what, error, where, "TESTREF1"));
+    expect(lines).toHaveLength(1);
+    expect(lines.join()).not.toContain(TOKEN);
+  });
+
+  it("takes the message away while another choice is prepared, then gives the new choice's link", async () => {
+    await renderSheet([a, b]);
+    await press("subscribe-g1");
+    await fireEvent.press(screen.getByLabelText("Copy link"));
+    expect(await screen.findByLabelText("Link copied")).toBeTruthy();
+
+    let check: (current: boolean) => void = () => {};
+    jest.mocked(backend.calendarLinkTokenCurrent).mockReturnValueOnce(new Promise((resolve) => (check = resolve)));
+    await press("subscribe-g2");
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(screen.getByText("Preparing your link…")).toBeTruthy();
+    await act(async () => check(true));
+
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    expect(screen.queryByLabelText("Link copied")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Copy link"));
+    expect(jest.mocked(Clipboard.setStringAsync).mock.calls.at(-1)?.[0]).toBe(feed("g2"));
+    await fireEvent.press(screen.getByLabelText("Share link"));
+    expect(share).toHaveBeenLastCalledWith({ message: feed("g2") });
+  });
+
+  it("gives the event's link from an event's page", async () => {
+    await renderSheet([a], { eventId: "e1", eventTitle: "Weekly study" });
+    await press("subscribe-event");
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Share link"));
+    expect(share).toHaveBeenCalledWith({ message: `https://two42.example/api/events/e1/ics?token=${TOKEN}` });
   });
 });

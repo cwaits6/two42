@@ -1,5 +1,5 @@
 import * as Clipboard from "expo-clipboard";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 
 import { PAYMENT_METHODS, parseGiveAmount, venmoAppHref } from "@/shared/givingMethods";
 
@@ -23,6 +23,15 @@ describe("openVenmo", () => {
     expect(await openVenmo("@linda-park", "Benevolence Fund", "25.50")).toBe("opened");
     expect(canOpen).toHaveBeenCalledWith("venmo://");
     expect(openURL).toHaveBeenCalledWith("venmo://paycharge?txn=pay&recipients=linda-park&amount=25.50&note=Benevolence%20Fund");
+  });
+
+  it("asks Android about the payment link itself, which is what Venmo's filter is matched against", async () => {
+    const os = jest.replaceProperty(Platform, "OS", "android");
+    const link = "venmo://paycharge?txn=pay&recipients=linda-park&note=Meals";
+    expect(await openVenmo("@linda-park", "Meals", null)).toBe("opened");
+    expect(canOpen.mock.calls).toEqual([[link]]);
+    expect(openURL.mock.calls).toEqual([[link]]);
+    os.restore();
   });
 
   it("leaves the amount out when none was typed", async () => {
