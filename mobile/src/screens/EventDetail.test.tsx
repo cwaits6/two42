@@ -849,6 +849,19 @@ describe("an event with questions, food needs and a note", () => {
     expect(screen.getByTestId("answer-note").props.value).toBe("Being typed");
   });
 
+  it("keeps what is being typed, and its Save, when the event stops asking for anything", async () => {
+    await open(read({ foodNeeds: true }));
+    await press("Going");
+    await fireEvent.changeText(screen.getByTestId("answer-note"), "Being typed");
+    readEvent.mockResolvedValue(read());
+    await act(async () => publishEventChange("marked"));
+    expect(screen.queryByLabelText("Food needs or allergies")).toBeNull();
+    expect(screen.getByTestId("answer-note").props.value).toBe("Being typed");
+    await press("Save");
+    expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["me"], "yes", expect.anything());
+    expect(sent().details._note).toBe("Being typed");
+  });
+
   it("keeps the answers and hosts shown when only they couldn't be read again", async () => {
     await open(read({ mine: "yes" }));
     expect(screen.getByTestId("answer-folded")).toBeTruthy();

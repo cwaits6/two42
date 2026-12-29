@@ -22,18 +22,22 @@ const comeBack = () => act(async () => [...mockFocusEffects].forEach((effect) =>
 type Read = () => Promise<unknown>;
 type Options = Parameters<typeof useKeptLoad<unknown>>[4];
 
-/** Opens a page, and notes every state it puts on screen. */
+/** Opens a page, and notes every state it puts on screen, and whether each had the spinner. */
 async function open(read: Read, { id = "e1", ...options }: { id?: string } & NonNullable<Options> = {}) {
   const drawn: unknown[] = [];
+  const spun: boolean[] = [];
   const hook = await renderHook(
     (props: { id: string }) => {
       const load = useKeptLoad("event", read, [props.id], "/test", options);
-      useLayoutEffect(() => void drawn.push(load.state.status === "ready" ? load.state.data : load.state.status));
+      useLayoutEffect(() => {
+        drawn.push(load.state.status === "ready" ? load.state.data : load.state.status);
+        spun.push(load.refreshing);
+      });
       return load;
     },
     { initialProps: { id } },
   );
-  return { ...hook, drawn, now: () => hook.result.current };
+  return { ...hook, drawn, spun, now: () => hook.result.current };
 }
 const ready = (data: unknown) => ({ status: "ready", data });
 const refusal = () => new ReadError("R1", { status: 403 });
@@ -119,15 +123,13 @@ describe("coming back to a page", () => {
     const read = jest.fn(async () => stored);
     const page = await open(read);
     expect(read).toHaveBeenCalledTimes(1);
-    const spun: boolean[] = [];
     for (const next of [2, 3, 4]) {
       stored = next;
       await comeBack();
-      spun.push(page.now().refreshing);
       expect(page.now().state).toEqual(ready(next));
     }
     expect(read).toHaveBeenCalledTimes(4);
-    expect(spun).toEqual([false, false, false]);
+    expect(page.spun).not.toContain(true);
     expect(page.drawn).toEqual(expect.not.arrayContaining(["failed"]));
     expect(page.drawn.lastIndexOf("loading")).toBe(page.drawn.findIndex((s) => s === 1) - 1);
   });
@@ -138,6 +140,7 @@ describe("coming back to a page", () => {
     await act(async () => asked[0].answer("a"));
     await act(async () => page.now().refresh());
     expect(page.now().refreshing).toBe(true);
+    expect(page.spun).toContain(true);
     await comeBack();
     expect(page.now().refreshing).toBe(true);
     await act(async () => asked[2].answer("b"));
