@@ -205,7 +205,8 @@ A macOS job starts only for one of these:
   lists the changed paths and decides (`APP_PATHS` in the workflow, checked
   by `scripts/paths-changed.test.sh`). A change to web files alone, or to
   `docs-site/`, starts no macOS job, and the smoke test is skipped, which
-  counts as passing. If the changed paths cannot be listed, or one of them
+  counts as passing. So is a pull request whose phone changes can only reach
+  Android (`scripts/iphone-paths.sh`). If the changed paths cannot be listed, or one of them
   has a character outside ASCII, the macOS job runs.
 - **The `ios-screenshots` label** added to a pull request.
 - **The full run**: nightly, by hand, and before a TestFlight build.
@@ -325,7 +326,9 @@ nightly run too:
   in `src/shared/`, the rest of `src/data/` and `src/demo/`, the rest of
   `.maestro/`, `package.json`, `package-lock.json` and `app.config.ts`. So does
   any other path under `mobile/` that the table doesn't name, including one
-  with a character outside ASCII, and so does `.github/workflows/mobile.yml`.
+  with a character outside ASCII.
+- `.github/workflows/mobile.yml` adds nothing, so a change to it runs the tab
+  flow, which is enough to show the jobs still work.
 - Any other file outside `mobile/` adds nothing, since the app's build doesn't
   read it: web pages, components, `lib/`, database files, tests and docs. The
   exceptions are `LICENSE` and `LICENSE-EXCEPTION.md`, which the app shows on
@@ -350,6 +353,12 @@ platform file the table doesn't name. The maintainer's Mac runs every group on
 `main` each night (`npm run ios:check -- all`), which covers the screens this
 leaves out. That run is a leader's, on one iPhone, in light mode; the other
 roles, sizes and dark mode stay with GitHub's nightly run.
+
+A change that can only reach Android runs no iPhone flow, here or on a pull
+request: `scripts/iphone-paths.sh` drops the paths nothing on the iPhone
+reads, and with none left `npm run ios:check` passes without a simulator.
+Beside a shared file, an Android file adds no iPhone flow. Naming a group
+always runs it.
 
 The `ios-screenshots` label on a pull request that changes only web files
 therefore runs the tabs flow only, plus licenses when one of the two license

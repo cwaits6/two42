@@ -207,7 +207,7 @@ all|mobile/src/ui/*
 all|mobile/package-lock.json
 all|mobile/package.json
 all|mobile/app.config.ts
-all|.github/workflows/mobile.yml
+none|.github/workflows/mobile.yml
 areas teams|mobile/src/screens/serving/*
 areas|mobile/src/screens/supperClub/*
 areas teams|mobile/src/app/(member)/g/*/group/serving/*

@@ -8,6 +8,8 @@
 # no group named, the paths this branch changes against origin/main, committed
 # or not, choose them, by the same table as a pull request, except that a
 # shared file under src/ does not add every group (run-devices.sh --touched).
+# A branch that changes nothing the iPhone app is made from (iphone-paths.sh)
+# passes at once and runs nothing.
 # One phone check runs at a time on a Mac, this one or npm run android:check:
 # IOS_CHECK_WAIT is how many seconds to wait in line for another to finish, 0
 # when unset.
@@ -36,6 +38,39 @@ if [ $# -gt 0 ]; then
   groups="$*"
   # Refuses an unknown group before anything is built.
   .maestro/run-devices.sh --groups "$groups" --dry-run >/dev/null
+fi
+
+# Writes changed-paths and added-paths in the folder $1: what this branch
+# changes against origin/main, committed or not, that can reach the iPhone app.
+# Paths are from the repository root, as a pull request lists them: quotePath
+# is git's default, which this Mac's own settings may turn off.
+list_changes() {
+  local root base
+  root=$(git rev-parse --show-toplevel)
+  base=$(git -C "$root" merge-base origin/main HEAD)
+  {
+    git -c core.quotePath=true -C "$root" diff --name-only --no-renames "$base"
+    git -c core.quotePath=true -C "$root" ls-files --others --exclude-standard
+  } | sort -u >"$1/all-paths"
+  {
+    git -c core.quotePath=true -C "$root" diff --name-only --no-renames --diff-filter=A "$base"
+    git -c core.quotePath=true -C "$root" ls-files --others --exclude-standard
+  } | sort -u >"$1/added-paths"
+  # The workflow file starts GitHub's job; this check never reads it.
+  scripts/iphone-paths.sh "$1/all-paths" | { grep -vxF .github/workflows/mobile.yml || true; } >"$1/changed-paths"
+}
+
+# Before the wait in line and the build, neither of which this change needs.
+if [ -z "$groups" ] && [ -z "${IOS_CHECK_LOCKED:-}" ]; then
+  lists=$(mktemp -d)
+  list_changes "$lists"
+  if [ ! -s "$lists/changed-paths" ]; then
+    rm -rf "$lists"
+    echo "Nothing this branch changes can reach the iPhone app, so no simulator runs."
+    echo "result: passed"
+    exit 0
+  fi
+  rm -rf "$lists"
 fi
 
 cache_root="${XDG_CACHE_HOME:-$HOME/.cache}"
@@ -133,19 +168,8 @@ xcrun simctl list devices -j |
 if [ -n "$groups" ]; then
   selection=(--groups "$groups")
 else
-  # Paths from the repository root, as a pull request lists them: quotePath is
-  # git's default, which this Mac's own settings may turn off.
-  root=$(git rev-parse --show-toplevel)
-  base=$(git -C "$root" merge-base origin/main HEAD)
-  {
-    git -c core.quotePath=true -C "$root" diff --name-only --no-renames "$base"
-    git -c core.quotePath=true -C "$root" ls-files --others --exclude-standard
-  } | sort -u >"$out/changed-paths"
-  {
-    git -c core.quotePath=true -C "$root" diff --name-only --no-renames --diff-filter=A "$base"
-    git -c core.quotePath=true -C "$root" ls-files --others --exclude-standard
-  } | sort -u >"$out/added-paths"
-  echo "changed paths against origin/main:"
+  list_changes "$out"
+  echo "changed paths against origin/main that can reach the iPhone app:"
   sed 's/^/  /' "$out/changed-paths"
   selection=(--changed "$out/changed-paths" --added "$out/added-paths")
   selection+=(--touched)

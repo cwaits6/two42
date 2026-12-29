@@ -265,7 +265,6 @@ for path in \
   mobile/package-lock.json \
   mobile/package.json \
   mobile/app.config.ts \
-  .github/workflows/mobile.yml \
   mobile/src/screens/GroupChip.tsx \
   mobile/src/shared/names.ts \
   mobile/src/shared/zone.ts \
@@ -289,8 +288,7 @@ expect "web files beside an app file the table does not name run every flow" "$p
   "${web_files[@]}" "mobile/src/shared/names.ts"
 expect "web files beside a file every feature edits run every flow" "$pr_everything" \
   "${web_files[@]}" "mobile/src/data/backend.ts"
-expect "web files beside this check's workflow run every flow" "$pr_everything" \
-  "${web_files[@]}" ".github/workflows/mobile.yml"
+expect "this check's workflow runs the tab flow only" "$tabs" "${web_files[@]}" ".github/workflows/mobile.yml"
 expect "an app path git quotes runs every flow beside a prayer screen" "$pr_everything" \
   '"mobile/assets/caf\303\251.png"' "mobile/src/screens/PrayerCard.tsx"
 
