@@ -16,6 +16,7 @@ export function Screen({
   onRefresh,
   wide = false,
   scrollRef,
+  scrollToOverflowEnabled,
 }: {
   children: ReactNode;
   refreshing?: boolean;
@@ -23,11 +24,14 @@ export function Screen({
   /** Use the whole width, for list-and-detail layouts that split it themselves. */
   wide?: boolean;
   scrollRef?: Ref<ScrollViewInstance>;
+  /** Lets `scrollTo` reach the iPhone's real top, a negative offset under its floating header. */
+  scrollToOverflowEnabled?: boolean;
 }) {
   return (
     <KeyboardSpace>
       <ScrollView
         ref={scrollRef}
+        scrollToOverflowEnabled={scrollToOverflowEnabled}
         style={styles.page}
         contentInsetAdjustmentBehavior="automatic"
         // Without the keyboard's inset, a field or control below it can't be scrolled into view.

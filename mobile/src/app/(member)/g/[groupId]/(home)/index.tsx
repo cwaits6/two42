@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { Alert, AppState, StyleSheet } from "react-native";
+import { HeaderHeightContext } from "expo-router/react-navigation";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Alert, AppState, Platform, StyleSheet, type ScrollViewInstance } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
 import { offersAllGroups } from "@/groups/activeGroup";
@@ -141,6 +142,17 @@ function GroupHome() {
       [],
     ),
   );
+  // A form closes to wherever Home was scrolled, and its line is at the top.
+  const announcedLine = noticeFor(announced, group.groupId);
+  const lessonLine = lessons.landsOn === base ? lessonNoticeFor(lessons, group.groupId) : null;
+  const scroller = useRef<ScrollViewInstance>(null);
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
+  useEffect(() => {
+    if (!announcedLine && !lessonLine) return;
+    scroller.current?.scrollTo({ y: Platform.OS === "ios" ? -headerHeight : 0, animated: false });
+    // A header height that changes later leaves the member where they are.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [announcedLine, lessonLine]);
   // A block or unblock changes which prayer requests show. Read afresh rather than refreshed, so a
   // failed read shows Home's failed state instead of keeping a blocked person's request.
   useBlockChanges(reload);
@@ -203,10 +215,10 @@ function GroupHome() {
   return (
     <>
       <TabHeader title="Home" />
-      <Screen onRefresh={refreshAll} refreshing={refreshing}>
+      <Screen onRefresh={refreshAll} refreshing={refreshing} scrollRef={scroller} scrollToOverflowEnabled>
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
-        <Notice notice={noticeFor(announced, group.groupId)} />
-        <Notice notice={lessons.landsOn === base ? lessonNoticeFor(lessons, group.groupId) : null} />
+        <Notice notice={announcedLine} />
+        <Notice notice={lessonLine} />
         {state.status === "loading" ? <Loading label="Loading your group" /> : null}
         {state.status === "failed" ? <Failed what="your group" reference={state.reference} onRetry={reload} /> : null}
         {home?.nothingAtAll ? (

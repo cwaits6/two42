@@ -198,12 +198,10 @@ appId: app.two42.mobile
     notVisible: "Posting to Sample group"
     timeout: 30000
 - runFlow: steps/wait-for-tab.yaml
-# Home was left scrolled down, and the line and To do are above.
-- scrollUntilVisible:
-    element: "Draft saved\\."
-    direction: UP
-    timeout: 60000
-    visibilityPercentage: 100
+# Home was left scrolled down, and scrolls back up to the form's line.
+- extendedWaitUntil:
+    visible: "Draft saved\\."
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: "todo-announcement"
