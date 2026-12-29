@@ -100,11 +100,17 @@ async function plan(viewer: Viewer, group: GroupMembership): Promise<{ pages: Me
   };
 }
 
-async function run(phone: Phone, open: (href: string) => void, viewer: Viewer, group: GroupMembership): Promise<void> {
+async function run(phone: Phone, leave: () => void, open: (href: string) => void, viewer: Viewer, group: GroupMembership): Promise<void> {
   measure.watchRequests(globalThis);
   let results: PageResult[] = [];
   try {
     const { pages, many } = await plan(viewer, group);
+    // The script says when nothing else is driving the simulator.
+    while (!new File(Paths.document, "measure-go").exists) await wait(500);
+    // Back to the group the app opened on: from here, a link to a tab would add a second set of tabs, and
+    // the first set's Messages would show its loading state for good.
+    leave();
+    await wait(BACK_MS);
     // The tabs open with their own pages, which would count in with the first page measured. Messages
     // shows its loading state until it is first opened.
     open(`/g/${group.groupId}/messages`);
@@ -164,6 +170,7 @@ export default function MeasureScreen() {
         frame,
         wait,
       },
+      () => router.back(),
       (href) => router.navigate(href as Href),
       viewer,
       group,

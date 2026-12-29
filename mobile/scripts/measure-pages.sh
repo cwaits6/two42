@@ -197,7 +197,8 @@ maestro --device "$udid" test -e LINK=two42://measure -e "ARRIVED=Measuring page
 load() { sysctl -n vm.loadavg | awk '{ print $2 ", " $3 ", " $4 }'; }
 load_start=$(load)
 say "Measuring; the simulator opens pages by itself for about half an hour"
-result="$(xcrun simctl get_app_container "$udid" app.two42.mobile data)/Documents/measure.json"
+documents="$(xcrun simctl get_app_container "$udid" app.two42.mobile data)/Documents"
+result="$documents/measure.json"
 app_pid() { xcrun simctl spawn "$udid" launchctl list | awk '/UIKitApplication:app\.two42\.mobile/ { print $1 }'; }
 # Megabytes the app holds.
 held() {
@@ -206,6 +207,8 @@ held() {
 }
 
 memory_start='' memory_pages='' memory_many=''
+# The app waits for this file, so nothing Maestro does falls in the timing.
+touch "$documents/measure-go"
 started=$(date +%s)
 deadline=$((started + 5400))
 while :; do
