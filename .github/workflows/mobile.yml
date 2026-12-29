@@ -251,6 +251,10 @@ jobs:
           echo "emulator jobs: $count"
           if [ "$count" = 3 ]; then parts="[1, 2, 3]"; else parts="[0]"; fi
           echo "parts=$parts" >>"$GITHUB_OUTPUT"
+          # The simulator job's own stand-in for an empty list, which would count every flow.
+          if [ -f "$RUNNER_TEMP/iphone-paths" ] && [ ! -s "$RUNNER_TEMP/iphone-paths" ]; then
+            echo .github/workflows/mobile.yml >"$RUNNER_TEMP/iphone-paths"
+          fi
           count=$(mobile/.maestro/run-devices.sh --changed "$RUNNER_TEMP/iphone-paths" \
             --added "$RUNNER_TEMP/added-paths" --parts 3) || count=1
           echo "simulator jobs: $count"

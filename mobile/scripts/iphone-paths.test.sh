@@ -19,7 +19,8 @@ check() {
 }
 left() {
   printf '%s\n' "$@" >"$tmp/changed"
-  "$HERE/iphone-paths.sh" "$tmp/changed"
+  # A failure shows in the output, which every check compares.
+  "$HERE/iphone-paths.sh" "$tmp/changed" || echo "exit status $?"
 }
 
 for path in \
@@ -64,7 +65,7 @@ done
 check "a shared file stays when Android files change beside it" "mobile/src/ui/Row.tsx" \
   "$(left mobile/src/ui/AddFab.android.tsx mobile/src/ui/Row.tsx app/g/page.tsx)"
 : >"$tmp/empty"
-check "an empty list leaves nothing" "" "$("$HERE/iphone-paths.sh" "$tmp/empty")"
+check "an empty list leaves nothing" "" "$("$HERE/iphone-paths.sh" "$tmp/empty" || echo "exit status $?")"
 status=0
 "$HERE/iphone-paths.sh" "$tmp/no-such-list" >/dev/null 2>&1 || status=$?
 check "a missing list fails, so the check runs" 1 "$status"
