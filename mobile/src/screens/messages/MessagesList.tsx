@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 
 import type { ConversationRow } from "@/data/messages/types";
@@ -18,7 +18,7 @@ import { Text } from "@/ui/Text";
 import { BackupFlow } from "./backup/BackupFlow";
 import { useBackupPrompt } from "./backup/useBackupPrompt";
 import { rowLabel, rowSubtitle, rowTime, unreadBadge } from "./listRows";
-import { messagesChanged } from "./messagesState";
+import { messagesChanged, useMessagesOpened } from "./messagesState";
 import { nameInitials } from "./people";
 import { useMessagesSetup } from "./useMessagesSetup";
 
@@ -28,9 +28,7 @@ const ROUTE = "/g/[groupId]/messages";
 export function MessagesList() {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const [opened, setOpened] = useState(false);
-  useFocusEffect(useCallback(() => setOpened(true), []));
-  const setup = useMessagesSetup(viewer, opened);
+  const setup = useMessagesSetup(viewer, useMessagesOpened(viewer));
   const backup = useBackupPrompt(viewer, setup.state.status === "ready");
   // The list waits for a restore, so conversations aren't read before their history is back.
   const ready = setup.state.status === "ready" && backup.prompt === "none";

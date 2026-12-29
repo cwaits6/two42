@@ -12,6 +12,7 @@ import { createDemoBackend } from "@/demo/backend";
 import { createActiveGroupStore } from "@/groups/activeGroup";
 import { createPushDevices, type PushDb, type PushDevices } from "@/push/devices";
 import { forgetThisDevice, resumeRegistration, unregisterThisDevice } from "@/push/notifications";
+import { forgetMessagesAnswer } from "@/screens/messages/messagesAnswer";
 import { forgetReportTarget } from "@/screens/reportTarget";
 import { setWebSignIn } from "@/shared/openWeb";
 import { forgetSharedFiles } from "@/ui/sharedFiles";
@@ -58,5 +59,6 @@ export const activeGroup = createActiveGroupStore({
 forgetOnSignOut(session, activeGroup);
 forgetOnSignOut(session, { clear: async () => forgetReportTarget() });
 forgetOnSignOut(session, { clear: async () => forgetSharedFiles() });
+forgetOnSignOut(session, { clear: forgetMessagesAnswer });
 
 forgetMessagesOnSignOut(session, (profileId) => backend.forgetMessages(profileId));

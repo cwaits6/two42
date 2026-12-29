@@ -6,7 +6,7 @@ import { GroupContext } from "@/member/GroupContext";
 import { GroupDrawer } from "@/member/GroupDrawer";
 import { groupSwitch } from "@/member/groupSwitch";
 import { useMember } from "@/member/MemberContext";
-import { markMessagesChanged, useMessagesEnabled } from "@/screens/messages/messagesState";
+import { markMessagesChanged, useMessagesEnabled, useMessagesTab } from "@/screens/messages/messagesState";
 import { activeGroup, backend } from "@/services";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -27,6 +27,7 @@ export default function GroupTabs() {
   const onCalendar = segments.includes("calendar");
   const inConversation = segments.includes("messages") && segments.includes("[conversationId]");
   const messagesOn = useMessagesEnabled(viewer);
+  const messagesTab = useMessagesTab(viewer);
   const tabBar = useTabBarProps();
 
   useEffect(() => {
@@ -86,7 +87,7 @@ export default function GroupTabs() {
             <NativeTabs.Trigger.Icon {...tabIcon("calendar")} />
             <NativeTabs.Trigger.Label>Calendar</NativeTabs.Trigger.Label>
           </NativeTabs.Trigger>
-          <NativeTabs.Trigger name="messages" hidden={!messagesOn} testID="tab-messages">
+          <NativeTabs.Trigger name="messages" hidden={!messagesTab} testID="tab-messages">
             <NativeTabs.Trigger.Icon {...tabIcon("message", "messageFilled")} />
             <NativeTabs.Trigger.Label>Messages</NativeTabs.Trigger.Label>
           </NativeTabs.Trigger>

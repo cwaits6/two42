@@ -5,6 +5,8 @@ import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
 import { useLoad, type Loaded } from "@/shared/useLoad";
 
+import { retryMessagesSetting } from "./messagesState";
+
 /** Opens a conversation for as long as the screen shows it, and closes it after. */
 export function useConversation(
   viewer: Viewer,
@@ -30,6 +32,9 @@ export function useConversation(
     [],
   );
   const conversation = state.status === "ready" ? state.data : null;
+  const shown = conversation !== null;
+  // A notification can open this without the list, so a setting that couldn't be read is asked for again here too.
+  useEffect(() => retryMessagesSetting(viewer), [viewer, shown]);
   useEffect(() => {
     if (!conversation) return;
     return () => conversation.close();

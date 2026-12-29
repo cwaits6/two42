@@ -1,10 +1,13 @@
-import { useEffect } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 
 import type { ChatPerson } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
 import { createStore, useStore } from "@/shared/store";
+
+import { askMessages, messagesAnswer, rememberedOff, resetMessagesAnswer } from "./messagesAnswer";
 
 /** Bumped when any conversation changed, so the list reads again. */
 export const messagesChanged = createStore(0);
@@ -13,25 +16,8 @@ export function markMessagesChanged(): void {
   messagesChanged.set(messagesChanged.get() + 1);
 }
 
-const enabledFor = createStore<{ viewerId: string; on: boolean } | null>(null);
-let enabledAsked: string | null = null;
-// Counts reads, so an answer overtaken by a newer read, or meant for someone signed in before, is dropped.
-let enabledRead = 0;
-
-function askEnabled(viewer: Viewer): void {
-  if (enabledAsked === viewer.userId) return;
-  enabledAsked = viewer.userId;
-  const read = ++enabledRead;
-  const current = () => read === enabledRead && enabledAsked === viewer.userId;
-  void backend.messagesEnabled(viewer).then(
-    (on) => {
-      if (current()) enabledFor.set({ viewerId: viewer.userId, on });
-    },
-    () => {
-      // Asked again the next time a screen mounts.
-      if (current()) enabledAsked = null;
-    },
-  );
+function askEnabled(viewer: Viewer, again = false): void {
+  askMessages(viewer, (who) => backend.messagesEnabled(who), again);
 }
 
 // One listener for every screen using the setting, so a return to the front reads it once.
@@ -46,8 +32,7 @@ function watchForeground(viewer: Viewer): () => void {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
       // The answer shown stays until the new one arrives.
-      if (enabledAsked === viewer.userId) enabledAsked = null;
-      askEnabled(viewer);
+      askEnabled(viewer, true);
     });
     watching = { viewer, users: 0, stop: () => subscription.remove() };
   }
@@ -62,20 +47,84 @@ function watchForeground(viewer: Viewer): () => void {
   };
 }
 
-/**
- * Whether the church has Messages on. False until it is known, so a church
- * without Messages never sees the tab appear and go. Read again each time the
- * app comes back to the front, so a church admin's change shows without a restart.
- */
-export function useMessagesEnabled(viewer: Viewer | null): boolean {
-  const known = useStore(enabledFor);
-  const viewerId = viewer?.userId ?? null;
+/** Asks for the setting, and again each time the app comes back to the front, so a church admin's change shows without a restart. */
+function useAsked(viewer: Viewer | null): void {
   useEffect(() => {
     if (!viewer) return;
     askEnabled(viewer);
     return watchForeground(viewer);
   }, [viewer]);
-  return known !== null && known.viewerId === viewerId && known.on;
+}
+
+const answerFor = (viewerId: string | null) => {
+  const known = messagesAnswer.get();
+  return known !== null && known.viewerId === viewerId ? known : null;
+};
+
+/**
+ * Whether the church has Messages on, as answered since the app opened. False
+ * until then, so nothing that needs Messages starts, or is offered, on a guess.
+ */
+export function useMessagesEnabled(viewer: Viewer | null): boolean {
+  const viewerId = viewer?.userId ?? null;
+  useAsked(viewer);
+  return useStore({ subscribe: messagesAnswer.subscribe, get: () => answerFor(viewerId)?.on === true });
+}
+
+function useRememberedOff(viewerId: string | null): boolean {
+  return useMemo(() => viewerId !== null && rememberedOff(viewerId), [viewerId]);
+}
+
+/**
+ * Whether the tab bar has Messages: unless this launch's answer, or before it
+ * the one the phone kept, is that the church has it off.
+ */
+export function useMessagesTab(viewer: Viewer | null): boolean {
+  const viewerId = viewer?.userId ?? null;
+  const off = useRememberedOff(viewerId);
+  useAsked(viewer);
+  return useStore({ subscribe: messagesAnswer.subscribe, get: () => answerFor(viewerId)?.on ?? !off });
+}
+
+/** Asks for the setting again if the last read of it failed. */
+export function retryMessagesSetting(viewer: Viewer): void {
+  askEnabled(viewer);
+}
+
+/**
+ * Whether a Messages screen has been in front yet. Each time it comes to the front, a setting
+ * that couldn't be read is asked for again: the live connection starts only from an answer.
+ */
+export function useMessagesOpened(viewer: Viewer): boolean {
+  const [opened, setOpened] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      // Asked first, so a screen's work waits for this read and doesn't start on the failed one.
+      retryMessagesSetting(viewer);
+      setOpened(true);
+    }, [viewer]),
+  );
+  return opened;
+}
+
+/**
+ * Whether a Messages screen that is `opened` may start its work. The tab shows before the setting
+ * is known, so the work waits for an "on", or for a failed read with nothing saying "off". Once
+ * true it stays true for the same `key`, through the reads made as the app comes back to the front.
+ */
+export function useMessagesReady(viewer: Viewer, opened: boolean, key: string): boolean {
+  const off = useRememberedOff(viewer.userId);
+  useAsked(viewer);
+  const ready = useStore({
+    subscribe: messagesAnswer.subscribe,
+    get: () => {
+      const known = answerFor(viewer.userId);
+      return known !== null && known.phase !== "reading" && (known.on ?? !off);
+    },
+  });
+  const [started, setStarted] = useState<string | null>(null);
+  if (opened && ready && started !== key) setStarted(key);
+  return started === key;
 }
 
 const messageableFor = createStore<{ viewerId: string; ids: ReadonlySet<string> } | null>(null);
@@ -116,12 +165,11 @@ export function forgetMessageable(): void {
   messageableCleared.set(messageableCleared.get() + 1);
 }
 
-/** For tests: forgets what was read. */
+/** For tests: forgets what was read, and leaves what the phone keeps. */
 export function resetMessagesState(): void {
-  enabledAsked = null;
   messageableAsked = null;
   watching?.stop();
   watching = null;
-  enabledFor.set(null);
+  resetMessagesAnswer();
   messageableFor.set(null);
 }

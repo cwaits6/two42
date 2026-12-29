@@ -163,7 +163,7 @@ export type OpenConversation = Pick<Store<ConversationView>, "get" | "subscribe"
 export type Started = { ok: true; conversationId: string } | { ok: false; message: string };
 
 export type MessagesBackend = {
-  /** Whether the church has Messages on; false when it couldn't be read. */
+  /** Whether the church has Messages on. Throws ReadError when it can't be read. */
   messagesEnabled(viewer: Viewer): Promise<boolean>;
   /**
    * Makes this phone ready for Messages: its keys, its registration and its
