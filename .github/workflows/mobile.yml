@@ -166,6 +166,14 @@ jobs:
       - name: Library commit rules
         run: scripts/library-stale.test.sh
 
+      # What makes a committed MLS library fail its check.
+      - name: Library comparison
+        run: scripts/compare-checksums.test.sh
+
+      # What the MLS build scripts clear, keep and sort.
+      - name: Library build scripts
+        run: scripts/build-libraries.test.sh
+
       # Proves the JavaScript bundle builds for iOS without a Mac.
       - name: Export the iOS bundle
         env:

@@ -4,9 +4,10 @@ name: Mobile MLS binaries
 # library that is built here, not inside each app build, and committed beside
 # the module. This workflow tests the crate, checks its dependencies for
 # advisories, builds the library for the three iOS and two Android targets,
-# and uploads what it built; the committed copies are taken from that upload.
-# A change to one platform's build script alone builds only that platform, so
-# an Android-only change starts no macOS job. Every pull request starts the
+# uploads what it built, and fails when that is not what is committed; the
+# committed copies are taken from that upload. A change to one platform's
+# build script or built files alone builds only that platform, so an
+# Android-only change starts no macOS job. Every pull request starts the
 # workflow, because its Linux jobs are required checks and one that never
 # started would hold the pull request forever; the changes job then skips
 # every other job when the library's files are untouched, and a skipped job
@@ -21,6 +22,8 @@ on:
       - "mobile/modules/two42-mls/build-*.sh"
       - "mobile/modules/two42-mls/*-checksums.sh"
       - "mobile/modules/two42-mls/checksums.txt"
+      - "mobile/modules/two42-mls/ios/Frameworks/**"
+      - "mobile/modules/two42-mls/android/src/main/jniLibs/**"
       - ".github/workflows/mobile-mls-binaries.yml"
       - "mobile/scripts/licenses/rust.js"
       - "mobile/scripts/licenses/notices.js"
@@ -37,10 +40,6 @@ env:
   CARGO_AUDIT_VERSION: 0.23.0
   CARGO_DENY_VERSION: 0.22.3
   CARGO_FUZZ_VERSION: 0.13.2
-  # Off until two runners have been seen to build the same bytes as the
-  # committed library; then set it to 1, so a library that does not come from
-  # the committed source fails the job.
-  MLS_CHECKSUMS_STRICT: "0"
   # The release bot's commit address, as in renovate.json5's gitIgnoredAuthors.
   BOT_EMAIL: "269082166+cwaits6-release-bot[bot]@users.noreply.github.com"
 
@@ -177,9 +176,9 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
           # Everything that starts this workflow but the other platform's
-          # build script. mobile/scripts/paths-changed.test.sh reads these.
-          IOS_PATHS: "mobile/modules/two42-mls/rust/* mobile/modules/two42-mls/build-ios.sh mobile/modules/two42-mls/*-checksums.sh mobile/modules/two42-mls/checksums.txt .github/workflows/mobile-mls-binaries.yml"
-          ANDROID_PATHS: "mobile/modules/two42-mls/rust/* mobile/modules/two42-mls/build-android.sh mobile/modules/two42-mls/*-checksums.sh mobile/modules/two42-mls/checksums.txt .github/workflows/mobile-mls-binaries.yml"
+          # build script and built files. mobile/scripts/paths-changed.test.sh reads these.
+          IOS_PATHS: "mobile/modules/two42-mls/rust/* mobile/modules/two42-mls/build-ios.sh mobile/modules/two42-mls/ios/Frameworks/* mobile/modules/two42-mls/*-checksums.sh mobile/modules/two42-mls/checksums.txt .github/workflows/mobile-mls-binaries.yml"
+          ANDROID_PATHS: "mobile/modules/two42-mls/rust/* mobile/modules/two42-mls/build-android.sh mobile/modules/two42-mls/android/src/main/jniLibs/* mobile/modules/two42-mls/*-checksums.sh mobile/modules/two42-mls/checksums.txt .github/workflows/mobile-mls-binaries.yml"
           # The notice generator alone runs the crate tests, whose last step
           # checks rust/licenses.json, without building either library.
           NOTICES_PATHS: "mobile/scripts/licenses/rust.js mobile/scripts/licenses/notices.js"
@@ -224,7 +223,7 @@ jobs:
             {
               echo "### Built encryption library"
               if [ "$(sed -n 1p "$RUNNER_TEMP/library-stale")" = true ]; then
-                echo "Out of date: the bot commits the library once the iPhone and Android builds of this head succeed."
+                echo "Out of date: the bot commits the library once the iPhone and Android libraries of this head are built. Until then the library checks fail."
               else
                 echo "No library commit is needed."
               fi
@@ -332,8 +331,13 @@ jobs:
     name: MLS library for iOS
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.ios == 'true') }}
-    runs-on: macos-26
+    # The image with the Xcode build-ios.sh names, which is not its default.
+    runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    outputs:
+      built: ${{ steps.upload.outcome == 'success' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -341,9 +345,6 @@ jobs:
           # the bot commits this build onto the head.
           ref: ${{ (github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha) || '' }}
           persist-credentials: false
-
-      - name: Keep the committed checksums
-        run: cp checksums.txt "$RUNNER_TEMP/committed-checksums.txt"
 
       - name: Build
         run: |
@@ -351,10 +352,10 @@ jobs:
           ./build-ios.sh
           echo "iOS build, compiler install included: $(( ($(date +%s) - started) / 60 )) min $(( ($(date +%s) - started) % 60 )) s" >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Compare with the committed library
-        run: ./compare-checksums.sh ios/ "$RUNNER_TEMP/committed-checksums.txt"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Before the comparison, so a run that fails there still hands over the
+      # files to commit.
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: two42-mls-ios
           path: |
@@ -362,12 +363,17 @@ jobs:
             mobile/modules/two42-mls/checksums.txt
           if-no-files-found: error
 
+      - name: Compare with the committed library
+        run: ./compare-checksums.sh ios
+
   android:
     name: MLS library for Android
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.android == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      built: ${{ steps.upload.outcome == 'success' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -376,19 +382,23 @@ jobs:
           ref: ${{ (github.event.pull_request.user.login == 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha) || '' }}
           persist-credentials: false
 
-      - name: Keep the committed checksums
-        run: cp checksums.txt "$RUNNER_TEMP/committed-checksums.txt"
+      # build-android.sh names the one NDK it builds with.
+      - name: Install the Android NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "ndk;$(./build-android.sh --print-ndk)" >/dev/null
 
       - name: Build
         run: |
           started=$(date +%s)
-          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./build-android.sh
+          ./build-android.sh
           echo "Android build, compiler install included: $(( ($(date +%s) - started) / 60 )) min $(( ($(date +%s) - started) % 60 )) s" >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Compare with the committed library
-        run: ./compare-checksums.sh android/ "$RUNNER_TEMP/committed-checksums.txt"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Before the comparison, so a run that fails there still hands over the
+      # files to commit.
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: two42-mls-android
           path: |
@@ -396,12 +406,17 @@ jobs:
             mobile/modules/two42-mls/checksums.txt
           if-no-files-found: error
 
+      - name: Compare with the committed library
+        run: ./compare-checksums.sh android
+
   # Commits the libraries the two jobs above built from this head, with one
   # checksums.txt for both, when the changes job says the committed ones are
-  # out of date. Reads the App key, so it installs and runs nothing from the
-  # pull request: it checks out the base branch's scripts/ci and runs that
-  # copy. A build that failed or did not run means no commit and no failure;
-  # the pull request then waits for the maintainer.
+  # out of date. Those jobs fail on such a head, after the upload, so what
+  # counts here is that each one uploaded its library, not its result. Reads
+  # the App key, so it installs and runs nothing from the pull request: it
+  # checks out the base branch's scripts/ci and runs that copy. A build that
+  # failed or did not run means no commit and no failure of this job; the pull
+  # request then waits for the maintainer.
   commit-library:
     name: Commit the built library (Renovate only)
     needs: [changes, ios, android]
@@ -417,19 +432,19 @@ jobs:
       run:
         working-directory: .
     steps:
-      - name: Both builds succeeded
+      - name: Both libraries were built
         id: builds
         env:
-          IOS: ${{ needs.ios.result }}
-          ANDROID: ${{ needs.android.result }}
+          IOS: ${{ needs.ios.outputs.built }}
+          ANDROID: ${{ needs.android.outputs.built }}
         run: |
-          if [ "$IOS" = success ] && [ "$ANDROID" = success ]; then
+          if [ "$IOS" = true ] && [ "$ANDROID" = true ]; then
             echo "built=true" >>"$GITHUB_OUTPUT"
           else
             echo "built=false" >>"$GITHUB_OUTPUT"
             {
               echo "### Bot commit: library"
-              echo "No library commit: the iPhone build's result is $IOS, the Android build's is $ANDROID."
+              echo "No library commit: iPhone library built: ${IOS:-false}. Android library built: ${ANDROID:-false}."
             } >>"$GITHUB_STEP_SUMMARY"
           fi
 

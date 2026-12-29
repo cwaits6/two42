@@ -14,6 +14,7 @@ sources:
   - "scripts/ci/expo-versions-pr.mjs"
   - "mobile/scripts/library-stale.sh"
   - "mobile/scripts/library-stale.test.sh"
+  - "mobile/modules/two42-mls/compare-checksums.sh"
   - "scripts/ci/phone-library-version.mjs"
   - "scripts/ci/commit-generated-files.mjs"
 ---
@@ -47,6 +48,8 @@ Every workflow with a required check starts on every pull request, whatever it c
 
 "MLS crate tests" runs the encryption crate's format, lint and tests (its scenarios, the RFC 9420 interop vectors and a replay of the fuzz corpus), `cargo audit` and `cargo deny` (advisories and licenses), a minute of fuzzing on each boundary target, and a check that `rust/licenses.json`, the app's notices for the crate's dependencies, is current.
 
+"MLS library for Android" builds the encryption library for Android from the pull request's source and fails when the committed files are not the same, byte for byte: a file that is changed, missing or extra, or a `checksums.txt` that does not match. "MLS library for iOS" does the same for the iPhone library, on macOS, and is not required. A run that fails this way still uploads what it built, so those files can be committed. How the build is kept the same every time is in [the module's README](https://github.com/cwaits6/two42/blob/main/mobile/modules/two42-mls/README.md).
+
 "Unit tests" also fails when `renovate.json5` holds a version back and no watcher in `scripts/ci/hold-watch/holds.mjs` names that hold with the same range. See [Held-back versions and their watchers](#held-back-versions-and-their-watchers).
 
 "Edge function unit tests" also fails while the edge functions' `libphonenumber-js` version, in `supabase/functions/_shared/phone.ts` and `deno.lock`, differs from the version the web app's `package-lock.json` resolves. The rule is `scripts/ci/phone-library-version.mjs`.
@@ -69,13 +72,13 @@ Renovate changes a version but cannot run the project's tools, so the files the 
 
 On such a pull request, the jobs that make these files check out its head commit, not its merge with `main`, so what the bot commits comes from the head it lands on. "Edge function unit tests", "MLS library for iOS" and "MLS library for Android" therefore run against the head there.
 
-The edge functions always follow the web app's version; the bot never changes `package.json` or `package-lock.json`. Until the bot's commit lands, "MLS crate tests" fails on an old license list and "Edge function unit tests" fails on a version difference, so Renovate does not merge that head.
+The edge functions always follow the web app's version; the bot never changes `package.json` or `package-lock.json`. Until the bot's commit lands, "MLS crate tests" fails on an old license list, "Edge function unit tests" fails on a version difference, and "MLS library for iOS" and "MLS library for Android" fail on a library that was not built from the head, so Renovate does not merge that head.
 
-Two builds of the same source differ today, so hashes do not decide whether the library is out of date. The rule is `mobile/scripts/library-stale.sh`, and `mobile/scripts/library-stale.test.sh` checks it. Every new head is built and committed again, whoever pushed it: a Renovate rebase, a person's push, or the bot's own commit of the license list or the phone number files. The bot's library commit is the one head that starts no further commit. When the rule cannot read the pull request's paths, or the head commit's author or paths, no library is committed.
+Whether to commit a library is decided before anything is built, from the paths that changed and not from hashes. The rule is `mobile/scripts/library-stale.sh`, and `mobile/scripts/library-stale.test.sh` checks it. Every new head is built and committed again, whoever pushed it: a Renovate rebase, a person's push, or the bot's own commit of the license list or the phone number files. The bot's library commit is the one head that starts no further commit. When the rule cannot read the pull request's paths, or the head commit's author or paths, no library is committed.
 
 The bot commits nothing, and the run's summary says why, in these cases:
 
-- The iPhone build or the Android build of the head failed or did not run. No check fails because the committed library is old; the pull request waits for the maintainer, who rebuilds as [the module's README](https://github.com/cwaits6/two42/blob/main/mobile/modules/two42-mls/README.md) describes.
+- The iPhone build or the Android build of the head failed before it made the library, or did not run. The pull request waits for the maintainer, who rebuilds as [the module's README](https://github.com/cwaits6/two42/blob/main/mobile/modules/two42-mls/README.md) describes.
 - The head moved after the work started. GitHub does the work again on the new head.
 - The job was handed a file that is not one of those in the table. The run fails.
 
@@ -96,7 +99,7 @@ No required check is in this list. A pull request does not wait on these, but fi
 | --- | --- |
 | iPhone simulator jobs on macOS (`mobile.yml`) | `mobile/` or the workflow, unless every phone file it changes is Android-only |
 | Android emulator jobs on Linux (`mobile.yml`) | `mobile/` or the workflow |
-| Encryption library for iOS on macOS (`mobile-mls-binaries.yml`) | the Rust crate, `build-ios.sh`, the checksum scripts, `checksums.txt` or the workflow |
+| Encryption library for iOS on macOS (`mobile-mls-binaries.yml`) | the Rust crate, `build-ios.sh`, the built files under `ios/Frameworks/`, the checksum scripts, `checksums.txt` or the workflow |
 | ZAP baseline scan (`zap-pr.yml`) | anything the web app is built from; not `mobile/`, `docs-site/`, `docs/` or Markdown files |
 
 ## When the macOS jobs run
@@ -106,7 +109,7 @@ GitHub's macOS runners are few, and a job can wait a long time for one. A macOS 
 - A pull request, or a push to `main`, that changes a file under `mobile/` or `.github/workflows/mobile.yml`. A Linux job, "Mobile app changes", lists the changed paths and decides. On a pull request the macOS jobs run the smoke test; on `main` one job builds the app and saves the caches pull requests restore.
 - The `ios-screenshots` label added to a pull request.
 - The full simulator run: nightly, by hand, and before each TestFlight build. GitHub starts this repository's scheduled runs hours late, so the watch job, which runs every four hours, starts the night's full run on `main` once 06:00 UTC has passed and none has started; a late nightly schedule then skips its macOS jobs. The rule is `mobile/scripts/sim-run-nightly.sh`.
-- A change to the encryption library's Rust crate or its iOS build, as in the table above.
+- A change to the encryption library's Rust crate, its iOS build or its built iOS files, as in the table above.
 
 A pull request whose phone changes can only reach Android starts no simulator job and runs the Android emulator jobs alone. Android-only means a `.android.ts` or `.android.tsx` file, a module's `android/` folder, or a script only the Android run uses; unit tests and Markdown files start no iPhone check either, though they still start the Android jobs. Every other file under `mobile/` counts as shared. The rule is `mobile/scripts/iphone-paths.sh`, and `npm run ios:check` with no group named follows it too: with nothing to check, it passes at once.
 

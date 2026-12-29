@@ -126,7 +126,10 @@ Putting it back would encrypt two different commits with one key.
 
 ## Rebuilding the libraries
 
-The app build never compiles Rust. After a change under `rust/`:
+The app build never compiles Rust. The committed libraries are the ones the
+`Mobile MLS binaries` workflow builds, and it checks that they still are (see
+"How the libraries are built and checked"). After a change under `rust/`, or
+to a build script:
 
 1. Run the crate's checks in `rust/`: `cargo fmt --check`,
    `cargo clippy --all-targets -- -D warnings`, `cargo test` (with the interop
@@ -138,25 +141,62 @@ The app build never compiles Rust. After a change under `rust/`:
    the repository root, which
    rewrites `rust/licenses.json`, the app's notices for the crates; CI fails
    while it is stale.
-2. Push. The `Mobile MLS binaries` workflow builds all five targets and
-   uploads them as the `two42-mls-ios` and `two42-mls-android` artifacts.
+2. Push. The workflow builds the libraries the change can affect and uploads
+   them as the `two42-mls-ios` and `two42-mls-android` artifacts. When they
+   differ from the committed ones, "MLS library for iOS" or "MLS library for
+   Android" then fails; the artifacts are there all the same.
 3. Download each artifact into an empty folder of its own, since both carry
    a `checksums.txt` and `gh` refuses to write over a file:
    `gh run download <run> -n two42-mls-ios --dir <ios folder>` and
    `gh run download <run> -n two42-mls-android --dir <android folder>`.
    Replace `ios/Frameworks/` and `android/src/main/jniLibs/` with the copies
-   in those folders, run `./write-checksums.sh` and commit the result.
+   in those folders, run `./write-checksums.sh` and commit the result. A job
+   that did not run has no artifact, and its platform's files stay as they
+   are. The next run builds the same bytes and passes.
 
 On a pull request that Renovate opened, GitHub does two of these and the
 release bot commits the result to the pull request's branch: the license list
 from step 1, when it is stale, and step 3, when the pull request changes
-`rust/` and both the iOS and the Android build of its head succeeded. The
+`rust/` and both the iOS and the Android library of its head were built. The
 library commit holds both platforms' files and a `checksums.txt` written from
-them. If a build failed or did not run, there is no library commit and no
-failing check for it: do steps 2 and 3 by hand. A person merges every one of
+them. A head whose rebuilt library is not committed yet fails the library
+checks, and the bot's commit starts them again. If a build itself failed or
+did not run, there is no library commit and the pull request stays red: do
+steps 2 and 3 by hand. A person merges every one of
 these pull requests. On a pull request a person opened, all three steps are
 by hand. The rule for when the library is committed is
 `mobile/scripts/library-stale.sh`.
+
+### How the libraries are built and checked
+
+Two builds of the same source give the same bytes, in any folder, because
+everything else that reaches the files is fixed:
+
+| What | Where it is fixed |
+| --- | --- |
+| The Rust compiler | `rust/rust-toolchain.toml` |
+| The crate's dependencies | `rust/Cargo.lock` |
+| The Android NDK | `ndk_version` in `build-android.sh`, which stops when that version is not installed |
+| Xcode | `xcode_build` in `build-ios.sh`, which stops in CI on any other build and warns elsewhere |
+| The folders of the machine | the path flags in both scripts; for OpenSSL, the compiler wrapper `build-android.sh` writes |
+| The order of OpenMLS's SQL migrations | the `rustc` wrapper `build-android.sh` writes; a Mac already lists them by name |
+| OpenSSL's build date | `SOURCE_DATE_EPOCH` in `build-android.sh` |
+| The order of the libraries in `Info.plist` | `build-ios.sh` sorts them |
+
+After each build the workflow runs `./compare-checksums.sh ios` or
+`./compare-checksums.sh android`. It fails when any file under
+`ios/Frameworks/` or `android/src/main/jniLibs/` is changed, missing or extra
+next to the committed ones, or when `checksums.txt` is, and prints the hashes
+of each file that differs. The jobs run for a pull request that changes the
+crate, a build or checksum script, `checksums.txt`, the workflow, or a built
+file itself. "MLS library for Android" is a required check; "MLS library for
+iOS" is not, but fix one that ran and failed before merging.
+
+To move the NDK or Xcode, change its version: `ndk_version` in
+`build-android.sh`; or `xcode_name` and `xcode_build` in `build-ios.sh`
+together with `runs-on` and `DEVELOPER_DIR` of the workflow's iOS job. Then
+push and commit the rebuilt files, as in steps 2 and 3, in the same pull
+request.
 
 ### Interop vectors, fuzzing and dependency checks
 
@@ -181,9 +221,11 @@ The "MLS crate tests" job runs these besides the scenarios; each fails the job.
   targets. A license outside its list fails; add one only once it is known to
   fit two42's AGPL-3.0 and its app store permission.
 
-`./build-ios.sh` (needs Xcode) and `./build-android.sh` (needs the Android NDK)
-do the same build on a Mac, for trying a change before pushing. `rustup` is
-the only other tool; `rust/rust-toolchain.toml` names the compiler and targets.
+`./build-ios.sh` and `./build-android.sh` do the same build on a Mac, for trying
+a change before pushing. They need `rustup`, and the Xcode or Android NDK each
+script names. A Mac's Android library is not expected to match the committed
+one: the NDK for Mac and the NDK for Linux hold different builds of the
+compiler, and each writes its own name into the file. Commit the workflow's.
 The crate compiles SQLCipher, which is C: for iOS with Xcode's compiler
 against the system's CommonCrypto, and for Android with the NDK's compiler
 against OpenSSL, which is built from source in the same step and needs `perl`
