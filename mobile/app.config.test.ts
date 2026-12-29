@@ -54,7 +54,7 @@ describe("associatedDomains", () => {
 
 describe("androidLinkFilters", () => {
   const { androidLinkFilters } = jest.requireActual("./app.config") as typeof import("./app.config");
-  const { linkTarget } = jest.requireActual<typeof import("./src/shared/links")>("./src/shared/links");
+  const { ANDROID_LINK_PATHS, linkTarget } = jest.requireActual<typeof import("./src/shared/links")>("./src/shared/links");
   const WEB = "https://app.two42.io";
   const G = "c0000000-0000-4000-8000-00000000000a";
   const E = "e0000000-0000-4000-8000-000000000001";
@@ -75,6 +75,11 @@ describe("androidLinkFilters", () => {
     expect(filters).toHaveLength(1);
     expect(filters?.[0]).toMatchObject({ action: "VIEW", autoVerify: true, category: ["BROWSABLE", "DEFAULT"] });
     for (const data of filters?.[0].data ?? []) expect(data).toMatchObject({ scheme: "https", host: "app.two42.io" });
+  });
+
+  it("claims the paths the app guards against handing back to itself", () => {
+    const data = androidLinkFilters({ EXPO_PUBLIC_API_URL: WEB })?.[0].data ?? [];
+    expect(data.map(({ scheme: _scheme, host: _host, ...path }) => path)).toEqual(ANDROID_LINK_PATHS);
   });
 
   it.each([

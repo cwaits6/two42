@@ -5,7 +5,7 @@ import { API_URL, webUrl } from "@/config";
 import { logWarn } from "@/log";
 import { palette } from "@/theme/palette";
 
-import { linkTarget } from "./links";
+import { androidClaims } from "./links";
 
 export const HELP_URL = "https://docs.two42.io";
 
@@ -52,7 +52,7 @@ async function openInApp(url: string): Promise<void> {
  * what opens it. A link screen that opens its web page would loop for ever.
  */
 async function assertLeavesApp(url: string): Promise<void> {
-  if (Platform.OS !== "android" || linkTarget(url, API_URL, []).kind !== "app") return;
+  if (Platform.OS !== "android" || !androidClaims(url, API_URL)) return;
   const { preferredBrowserPackage } = await WebBrowser.getCustomTabsSupportingBrowsersAsync();
   if (!preferredBrowserPackage) throw new Error("No browser can show a link this app opens");
 }

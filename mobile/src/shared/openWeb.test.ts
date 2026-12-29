@@ -111,6 +111,17 @@ describe("a page Android would hand back to this app", () => {
     expect(alert).toHaveBeenCalledWith("Couldn't open the page", "Check your connection and try again.");
   });
 
+  it.each([
+    "/g/zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz/calendar/zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz",
+    "/join/abc/more",
+  ])("guards %s, which the filter takes though the app has no screen for it", async (path) => {
+    onAndroid();
+    found(undefined);
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await openWeb(path);
+    expect(opened()).toEqual([]);
+  });
+
   it("looks for no browser for a page this app doesn't claim", async () => {
     onAndroid();
     await openWeb("/admin");
