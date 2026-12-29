@@ -83,7 +83,7 @@
     {
       "kind": "rust",
       "name": "block-buffer",
-      "version": "0.12.2",
+      "version": "0.12.3",
       "license": "MIT OR Apache-2.0",
       "copyright": "Copyright (c) 2018-2025 The RustCrypto Project Developers",
       "text": 10
@@ -641,7 +641,7 @@
     {
       "kind": "rust",
       "name": "keccak",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "license": "Apache-2.0 OR MIT",
       "copyright": "Copyright (c) 2018-2026 The RustCrypto Project Developers",
       "text": 62
@@ -657,7 +657,7 @@
     {
       "kind": "rust",
       "name": "libc",
-      "version": "0.2.191",
+      "version": "0.2.192",
       "license": "MIT OR Apache-2.0",
       "copyright": "Copyright (c) The Rust Project Developers",
       "text": 64
@@ -745,7 +745,7 @@
     {
       "kind": "rust",
       "name": "ml-kem",
-      "version": "0.3.7",
+      "version": "0.3.8",
       "license": "Apache-2.0 OR MIT",
       "copyright": "Copyright (c) 2024-2026 RustCrypto Developers",
       "text": 67
@@ -753,7 +753,7 @@
     {
       "kind": "rust",
       "name": "module-lattice",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "license": "Apache-2.0 OR MIT",
       "copyright": "Copyright (c) 2024-2026 RustCrypto Developers",
       "text": 67
@@ -833,16 +833,16 @@
     {
       "kind": "c",
       "name": "OpenSSL",
-      "version": "3.6.3",
+      "version": "4.1.0",
       "license": "Apache-2.0",
-      "copyright": "Copyright 1998-2025 The OpenSSL Project Authors. All Rights Reserved.",
+      "copyright": "Copyright 1998-2026 The OpenSSL Project Authors. All Rights Reserved.",
       "text": 71,
       "platform": "android"
     },
     {
       "kind": "rust",
       "name": "openssl-sys",
-      "version": "0.9.118",
+      "version": "0.9.119",
       "platform": "android",
       "license": "MIT",
       "copyright": "Copyright (c) 2014 Alex Crichton",
@@ -955,7 +955,7 @@
     {
       "kind": "rust",
       "name": "rand_chacha",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "license": "MIT OR Apache-2.0",
       "copyright": "Copyright 2018 Developers of the Rand project",
       "text": 80
@@ -1179,7 +1179,7 @@
     {
       "kind": "rust",
       "name": "smallvec",
-      "version": "1.16.6",
+      "version": "1.16.7",
       "license": "MIT OR Apache-2.0",
       "copyright": "Copyright (c) 2018 The Servo Project Developers",
       "text": 97
