@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as MediaLibrary from "expo-media-library";
 import { Alert, Share, type AlertButton } from "react-native";
 
@@ -195,6 +195,8 @@ describe("the Messages list", () => {
     await render(inGroup(<MessagesList />));
     expect(await screen.findByText("Keep your messages if you get a new phone")).toBeTruthy();
     expect(conversations).not.toHaveBeenCalled();
+    // The page takes no taps as it appears.
+    await waitFor(() => expect(screen.getByTestId("backup-choices").props.pointerEvents).toBe("auto"));
     await fireEvent.press(screen.getByText("Not now"));
     expect(await screen.findByText("Ann Lee")).toBeTruthy();
     expect(backend.dismissBackupOffer).toHaveBeenCalledWith(viewer);

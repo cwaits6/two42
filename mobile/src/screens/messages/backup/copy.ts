@@ -23,7 +23,7 @@ export const BACKUP_COPY = {
   notSavedBody: "Copy the key and add it to your password app yourself, or keep it another way.",
   askTitle: "Did your password app save your key?",
   askBody:
-    "Your phone doesn't tell two42 what you chose. If you're not sure, look in your password app for \"Messages key\". If nothing opened, choose No.",
+    "Your phone doesn't tell two42 what you chose. If you're not sure, look in your password app for \"Messages key\" and check that it has the key below. An older key won't open this backup. If nothing opened, choose No.",
   askYes: "Yes, it's saved",
   askNo: "No, it isn't",
   savedTitle: "Your key is saved",
@@ -63,11 +63,24 @@ export function waitMessage(time: string): string {
 /** The account name on the password app's entry: never the sign-in email, so it can't replace the saved sign-in. */
 export const KEY_ACCOUNT = "Messages key";
 
-/** Adding the key by hand. The website is what makes AutoFill offer the key on Restore your messages. */
-export function addByHandSteps(host: string | null): string[] {
+/**
+ * What a password app's entry needs. The website is what makes AutoFill offer the key on Restore
+ * your messages; `account` is the name the save sheet uses, so both ways make the same entry.
+ */
+function entryDetails(host: string | null, account: string): string {
+  return `${host ? `${host} as the website and ` : ""}${account} as the username.`;
+}
+
+/** Adding the key by hand. */
+export function addByHandSteps(host: string | null, account: string): string[] {
   return [
     `Tap ${BACKUP_COPY.copy}.`,
-    "Open your password app and add a new password.",
-    `Paste the key as the password. Enter ${host ? `${host} as the website and ` : ""}${KEY_ACCOUNT} as the username.`,
+    "Open your password app and add a new password. If it already has a Messages key of yours, change that one instead.",
+    `Paste the key as the password. Enter ${entryDetails(host, account)}`,
   ];
+}
+
+/** Beside Copy key on the page for writing the key down, which has no steps. */
+export function passwordAppNote(host: string | null, account: string): string {
+  return `To add the key to a password app yourself, copy it and enter ${entryDetails(host, account)}`;
 }

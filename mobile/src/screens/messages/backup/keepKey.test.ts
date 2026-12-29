@@ -2,6 +2,7 @@ import type { Viewer } from "@/data/types";
 
 import { credentials } from "../../../../modules/two42-credentials";
 
+import { addByHandSteps, passwordAppNote } from "./copy";
 import { keyAccount, keyHost, saveToPasswordApp } from "./keepKey";
 
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
@@ -73,6 +74,21 @@ describe("how a save ends", () => {
     ]);
   });
 
+  it.each([
+    ["no_module", { credentials: null }, "https://app.two42.io"],
+    ["no_host", undefined, "http://localhost:3100"],
+  ])("%s: a save that can't be tried is a failure", async (code, noModule, url) => {
+    const save = jest.fn(async () => ({ result: "asked" }));
+    jest.resetModules();
+    jest.doMock("../../../../modules/two42-credentials", () => noModule ?? { credentials: { savePassword: save } });
+    jest.doMock("@/config", () => ({ API_URL: url }));
+    // Loaded again, because both are read when the file loads.
+    const again = jest.requireActual<typeof import("./keepKey")>("./keepKey");
+    expect(await again.saveToPasswordApp(viewer, KEY)).toBe("failed");
+    expect(save).not.toHaveBeenCalled();
+    expect(lines()).toEqual([expect.objectContaining({ step: "save_password", code })]);
+  });
+
   it("a throw that quotes the key is a failure, and the key is in no line", async () => {
     savePassword.mockRejectedValue(Object.assign(new Error(`could not save ${DASHED}`), { code: KEY }));
     expect(await saveToPasswordApp(viewer, KEY)).toBe("failed");
@@ -80,5 +96,17 @@ describe("how a save ends", () => {
     const written = JSON.stringify(sink.mock.calls);
     expect(written).not.toContain(KEY);
     expect(written).not.toContain(DASHED);
+  });
+});
+
+describe("adding the key by hand", () => {
+  it("leaves out the website when there is none to file the key under", () => {
+    const account = keyAccount(viewer);
+    expect(addByHandSteps(null, account)[2]).toBe(
+      "Paste the key as the password. Enter Messages key (Henry Mockingham) as the username.",
+    );
+    expect(passwordAppNote(null, account)).toBe(
+      "To add the key to a password app yourself, copy it and enter Messages key (Henry Mockingham) as the username.",
+    );
   });
 });

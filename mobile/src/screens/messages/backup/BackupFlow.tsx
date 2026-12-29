@@ -10,8 +10,8 @@ import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
-import { addByHandSteps, BACKUP_COPY as COPY, waitMessage } from "./copy";
-import { copyKey, keyHost, saveToPasswordApp, shareKey } from "./keepKey";
+import { addByHandSteps, BACKUP_COPY as COPY, passwordAppNote, waitMessage } from "./copy";
+import { copyKey, keyAccount, keyHost, saveToPasswordApp, shareKey } from "./keepKey";
 import { KeyGroups } from "./KeyGroups";
 
 type Step = "offer" | "ask" | "saved" | "notSaved" | "otherWays" | "writeDown" | "restore" | "startFresh";
@@ -19,6 +19,8 @@ type Step = "offer" | "ask" | "saved" | "notSaved" | "otherWays" | "writeDown" |
 const COPIED_MS = 2000;
 // VoiceOver settles on the new page, or comes back from a system sheet, before it can be moved.
 const FOCUS_DELAY_MS = 600;
+// Longer than the gap in a double tap, so its second tap can't choose from the page that just appeared.
+export const ARRIVING_MS = 400;
 
 /**
  * What Messages shows before the list: restoring on a new phone, the offer to
@@ -133,9 +135,11 @@ export function BackupFlow({
     );
   }
 
-  if (step === "ask") {
+  if (step === "ask" && key) {
     return (
       <Page key={step} testID="backup-ask" title={COPY.askTitle} body={COPY.askBody} focus={moved}>
+        {/* An entry for an older key has the same name: only the key itself tells them apart. */}
+        <KeyGroups messagesKey={key} />
         <View style={styles.actions}>
           <Button label={COPY.askYes} onPress={onDone} testID="backup-ask-yes" />
           <Button kind="secondary" label={COPY.askNo} onPress={() => setStep("notSaved")} testID="backup-ask-no" />
@@ -161,7 +165,7 @@ export function BackupFlow({
         body={noSheet ? COPY.noSheetBody : COPY.notSavedBody}
         focus={moved}
       >
-        <AddByHand messagesKey={key} onDone={onDone} onOtherWays={() => setStep("otherWays")} />
+        <AddByHand account={keyAccount(viewer)} messagesKey={key} onDone={onDone} onOtherWays={() => setStep("otherWays")} />
       </Page>
     );
   }
@@ -207,7 +211,7 @@ export function BackupFlow({
   if (step === "writeDown" && key) {
     return (
       <Page key={step} testID="backup-write-down" title={COPY.writeDownTitle} body={COPY.writeDownBody} focus={moved}>
-        <WriteDown messagesKey={key} onDone={onDone} />
+        <WriteDown account={keyAccount(viewer)} messagesKey={key} onDone={onDone} />
       </Page>
     );
   }
@@ -277,6 +281,11 @@ function Page({
   children: ReactNode;
 }) {
   const heading = useRef<HostInstance>(null);
+  const [arriving, setArriving] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setArriving(false), ARRIVING_MS);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     if (!focus) return;
     const timer = setTimeout(() => {
@@ -294,7 +303,9 @@ function Page({
           {body}
         </Text>
       </View>
-      {children}
+      <View style={styles.choices} pointerEvents={arriving ? "none" : "auto"} collapsable={false} testID="backup-choices">
+        {children}
+      </View>
     </Screen>
   );
 }
@@ -341,13 +352,23 @@ function useCopyKey(messagesKey: string) {
 }
 
 /** The key and the steps for adding it to a password app without a save sheet. */
-function AddByHand({ messagesKey, onDone, onOtherWays }: { messagesKey: string; onDone: () => void; onOtherWays: () => void }) {
+function AddByHand({
+  account,
+  messagesKey,
+  onDone,
+  onOtherWays,
+}: {
+  account: string;
+  messagesKey: string;
+  onDone: () => void;
+  onOtherWays: () => void;
+}) {
   const { copy, copied, failure, label, resting } = useCopyKey(messagesKey);
   return (
     <>
       <KeyGroups messagesKey={messagesKey} />
       <View style={styles.block}>
-        {addByHandSteps(keyHost()).map((step, at) => (
+        {addByHandSteps(keyHost(), account).map((step, at) => (
           <View key={step} style={styles.step} accessible>
             <Text variant="bodyStrong">{`${at + 1}.`}</Text>
             <Text variant="body" style={styles.stepText}>
@@ -368,7 +389,7 @@ function AddByHand({ messagesKey, onDone, onOtherWays }: { messagesKey: string; 
 }
 
 /** Copy and Done only: no share sheet, which could send the key to someone else. */
-function WriteDown({ messagesKey, onDone }: { messagesKey: string; onDone: () => void }) {
+function WriteDown({ account, messagesKey, onDone }: { account: string; messagesKey: string; onDone: () => void }) {
   const { copy, failure, label, resting } = useCopyKey(messagesKey);
   return (
     <>
@@ -376,7 +397,12 @@ function WriteDown({ messagesKey, onDone }: { messagesKey: string; onDone: () =>
       <Failure message={failure} />
       <View style={styles.actions}>
         <Button label={COPY.done} onPress={onDone} testID="backup-done" />
-        <Button kind="secondary" label={label} disabled={resting} onPress={copy} testID="backup-copy" />
+        <View style={styles.withNote}>
+          <Button kind="secondary" label={label} disabled={resting} onPress={copy} testID="backup-copy" />
+          <Text variant="caption" color={colors.subtle}>
+            {passwordAppNote(keyHost(), account)}
+          </Text>
+        </View>
       </View>
     </>
   );
@@ -455,6 +481,7 @@ function Restore({
 
 const styles = StyleSheet.create({
   block: { gap: space.sm },
+  choices: { gap: space.lg },
   actions: { gap: space.md },
   withNote: { gap: space.sm },
   step: { flexDirection: "row", gap: space.sm },
