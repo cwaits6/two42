@@ -870,9 +870,10 @@ installed. The web app serves it from `ANDROID_CERT_FINGERPRINTS`, the SHA-256
 fingerprints of the keys that sign the app: the Play App Signing key, in Play
 Console under App integrity, and the upload key, which
 `npx eas-cli@latest credentials -p android` prints. Only `app.two42.mobile` is
-listed. The development variant is signed with Android's public debug key, so
-its links never verify, and neither do those of an APK built on a Mac. Turn
-them on by hand to try one:
+listed. Until the Play App Signing key is in the variable, links open the
+browser for an app installed from Google Play. The development variant is
+signed with Android's public debug key, so its links never verify, and neither
+do those of an APK built on a Mac. Turn them on by hand to try one:
 
 ```bash
 adb="$ANDROID_HOME/platform-tools/adb"
@@ -884,8 +885,8 @@ adb="$ANDROID_HOME/platform-tools/adb"
 Name the host of the build's own `EXPO_PUBLIC_API_URL`. A build that talks to
 a plain `http` address, such as a local server, claims no links.
 
-Android gives an app reopened from Recents, or after its process was ended,
-the link that first opened it. `plugins/withLinksOpenedOnce.js` makes
+Android gives a closed app reopened from Recents, or after its process was
+ended, the link that first opened it. `plugins/withLinksOpenedOnce.js` makes
 `MainActivity` drop it, so an emailed answer is never saved over a newer one.
 
 ### The Android frame

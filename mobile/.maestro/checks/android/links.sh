@@ -29,10 +29,12 @@ fail() {
   failed=1
 }
 
-# What opens PATH on the web app's host, as package/activity.
+# What opens PATH on the web app's host, as package/activity. Android applies
+# the link settings to a query only when it names both categories.
 opens() {
   device cmd package resolve-activity --brief -a android.intent.action.VIEW \
-    -c android.intent.category.BROWSABLE -d "https://$host$1" | tail -n 1
+    -c android.intent.category.BROWSABLE -c android.intent.category.DEFAULT \
+    -d "https://$host$1" | tail -n 1
 }
 for path in "/join/$invite" "/join/family/$invite" /setup-account "/g/$group/calendar/$event" \
   "/g/$group/announcements" "/g/$group/serving/$event" /serving/go; do
@@ -50,8 +52,10 @@ done
 # Waits for WANTED, a pattern, on the app's screen. With "down", scrolls down
 # between looks.
 screen=/sdcard/two42-links-check.xml
+shown=
 shows() {
-  local wanted=$1 scroll=${2:-} shown=
+  local wanted=$1 scroll=${2:-}
+  shown=
   for _ in $(seq 1 20); do
     # A dump fails while the screen is still moving.
     shown=$(device "rm -f $screen; uiautomator dump $screen >/dev/null 2>&1; cat $screen 2>/dev/null" || true)
@@ -61,13 +65,18 @@ shows() {
   done
   return 1
 }
+# Fails with the words and ids that were on the screen instead.
+fail_shown() {
+  fail "$1; the screen had:"
+  grep -oE '(text|resource-id|package)="[^"]+"' <<<"$shown" | sort -u | head -n 60 >&2 || true
+}
 # Opens PATH as an email would and waits for WANTED.
 arrives() {
   device am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "'https://$host$1'"
   if shows "$2" "${3:-}"; then
     echo "links check: $1 arrived"
   else
-    fail "$1 did not open its screen in the app"
+    fail_shown "$1 did not open its screen in the app"
   fi
 }
 in_front() {
@@ -89,14 +98,6 @@ ended() {
   device am kill "$package"
   [ -z "$(device pidof "$package" || true)" ]
 }
-# The app's card is in the middle of Recents, as the last app used.
-from_recents() {
-  device input keyevent KEYCODE_APP_SWITCH
-  sleep 3
-  device input tap 540 1100
-  sleep 2
-  in_front
-}
 
 # Maestro's driver can outlive its flow, and only one reader of the screen may run.
 device am force-stop dev.mobile.maestro.test
@@ -116,24 +117,18 @@ arrives "/join/$invite" "$joining"
 device input keyevent KEYCODE_HOME
 if until_ok away && until_ok ended; then
   device am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$package/.MainActivity"
-  shows "$first_screen" || fail "the app ended in the background followed its old link when reopened"
+  shows "$first_screen" || fail_shown "the app ended in the background followed its old link when reopened"
 else
   fail "the app did not end in the background"
 fi
 
+# Recents restarts a closed app with the intent that first opened it, marked as
+# history. The mark is sent here: Back only moves the app to the background, so
+# its card in Recents would show the running app and prove nothing.
 device am force-stop "$package"
-arrives "/join/$invite" "$joining"
-# Back closes an app that a link opened, and leaves its card in Recents.
-back_out() {
-  device input keyevent KEYCODE_BACK
-  sleep 1
-  away
-}
-if until_ok back_out && until_ok from_recents; then
-  shows "$first_screen" || fail "the app reopened from Recents followed its old link"
-else
-  fail "the app did not close with Back and reopen from Recents"
-fi
+device am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
+  --activity-launched-from-history -d "'https://$host/join/$invite'"
+shows "$first_screen" || fail_shown "the closed app reopened from Recents followed its old link"
 # The same link tapped again on purpose still opens.
 arrives "/join/$invite" "$joining"
 
