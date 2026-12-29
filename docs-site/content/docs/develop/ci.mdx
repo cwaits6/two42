@@ -166,6 +166,8 @@ A pull request's runs use the default text size. A flow group's file, in `mobile
 
 Every flow group runs on Android. A step or a group Android has to leave out goes in `mobile/.maestro/android-holds.txt` with its reason, and the job prints that list at the start of its log. How the job chooses and runs flows is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "The Android emulator job".
 
+Some flows share a file, such as an event's attendee list. The emulator has no app that saves one, so a run with such a flow also downloads Material Files, a pinned open-source file app, checks its SHA-256 and installs it on the run's own emulator. After each of these flows, the run opens the saved file in that app and checks what it shows. `npm run android:check` does the same on a Mac. The app is only for the test and is no part of the phone app.
+
 ### The local phone checks
 
 On a Mac, `npm run ios:check` and `npm run android:check`, run in `mobile/`, make a pull request's smoke test before a push: the first on an iPhone simulator, the second on a Pixel 8 emulator. Each takes group names, `all`, or no name for the groups the branch's changes call for.
