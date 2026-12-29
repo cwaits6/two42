@@ -21,7 +21,7 @@ const MAX_TIMER = 2 ** 31 - 1;
 export function NextSupperCard({ refreshing = false }: { refreshing?: boolean }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, reread } = useKeptLoad("nextSupper", () => backend.nextSupper(viewer, group.groupId), [group.groupId], "/g/[groupId]");
+  const { state, reload, reread } = useKeptLoad("nextSupper", () => backend.nextSupper(viewer, group.groupId), [group.groupId], "/g/[groupId]", { keepNone: true });
   useEffect(() => {
     if (refreshing) reread();
   }, [refreshing, reread]);

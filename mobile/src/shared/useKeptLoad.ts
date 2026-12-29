@@ -20,15 +20,18 @@ import { useReads } from "./useReads";
  * keeps the shown part when only a part of the new read failed. A read that brings the same data again
  * hands back the same object, so nothing is drawn twice; `eachRead` hands over a new one every time,
  * for a page that has to know a read landed.
+ *
+ * An answer of null isn't kept, so a page never says from memory that its thing is gone. `keepNone`
+ * keeps it, for a part of a page that shows nothing when there is none.
  */
 export function useKeptLoad<T>(
   name: string,
   read: () => Promise<T>,
   deps: readonly unknown[],
   route: string,
-  { merge, eachRead }: { merge?: (shown: T, next: T) => T; eachRead?: boolean } = {},
+  { merge, eachRead, keepNone }: { merge?: (shown: T, next: T) => T; eachRead?: boolean; keepNone?: boolean } = {},
 ) {
-  const load = useReads(read, deps, route, { name, merge, eachRead });
+  const load = useReads(read, deps, route, { name, merge, eachRead, keepNone });
   const { reread } = load;
   const opened = useRef(false);
   useFocusEffect(

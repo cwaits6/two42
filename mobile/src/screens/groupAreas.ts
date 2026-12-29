@@ -27,7 +27,7 @@ export function useGroupAreas(refreshing = false): { serving: boolean; supperClu
   // One read each, so a slow or failed one costs only its own row.
   const serving = useKeptLoad("servingOffered", () => backend.servingOffered(viewer, group), deps, ROUTE);
   const supperClub = useKeptLoad("supperClubEnabled", () => backend.supperClubEnabled(viewer, group.groupId), deps, ROUTE);
-  const groupChat = useKeptLoad("groupChat", () => backend.groupChat(viewer, group.groupId), deps, ROUTE);
+  const groupChat = useKeptLoad("groupChat", () => backend.groupChat(viewer, group.groupId), deps, ROUTE, { keepNone: true });
   const refreshServing = serving.reread;
   const refreshSupperClub = supperClub.reread;
   const refreshGroupChat = groupChat.reread;

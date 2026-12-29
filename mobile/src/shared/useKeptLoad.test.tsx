@@ -99,6 +99,18 @@ describe("opening a page again", () => {
     await (await open(async () => null)).unmount();
     expect((await open(byHand().read)).drawn[0]).toBe("loading");
   });
+
+  it("keeps an answer of nothing for a part that asks for it, and takes up what has come since", async () => {
+    await (await open(async () => null, { keepNone: true })).unmount();
+    const { read, asked } = byHand();
+    const page = await open(read, { keepNone: true });
+    expect(page.drawn).toEqual([null]);
+    await act(async () => asked[0].answer("chat"));
+    expect(page.drawn).toEqual([null, "chat"]);
+    await act(async () => page.now().updateData(() => null));
+    await page.unmount();
+    expect((await open(byHand().read, { keepNone: true })).drawn[0]).toBeNull();
+  });
 });
 
 describe("coming back to a page", () => {

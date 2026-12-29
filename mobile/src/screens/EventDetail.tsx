@@ -126,7 +126,7 @@ function EventDate({
     { merge: (shown, next) => keepUnreadParts(shown, next, viewer.timeZone) },
   );
   // The id of the event's chat; a failed read shows no row, as an answer of none does.
-  const chat = useKeptLoad("eventChat", () => backend.eventChat(viewer, eventId), [eventId], "/g/[groupId]/calendar/[id]");
+  const chat = useKeptLoad("eventChat", () => backend.eventChat(viewer, eventId), [eventId], "/g/[groupId]/calendar/[id]", { keepNone: true });
   const refreshChat = chat.reread;
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
   const [savingEvery, setSavingEvery] = useState<EveryDateStatus | null>(null);

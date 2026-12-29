@@ -165,10 +165,12 @@ export function TeamSchedule({
     ROUTE,
   );
   // The id of the team's chat; a failed read shows no row, as an answer of none does.
-  const chat = useKeptLoad("teamChat", () => backend.teamChat(viewer, teamId), [teamId], ROUTE);
+  const chat = useKeptLoad("teamChat", () => backend.teamChat(viewer, teamId), [teamId], ROUTE, { keepNone: true });
   const refreshChat = chat.reread;
   // Read for everyone who can open the team: the server answers no note to those who may not see it.
-  const note = useKeptLoad("servingTeamNote", () => backend.servingTeamNote(viewer, group, teamId), [group.groupId, teamId], ROUTE);
+  const note = useKeptLoad("servingTeamNote", () => backend.servingTeamNote(viewer, group, teamId), [group.groupId, teamId], ROUTE, {
+    keepNone: true,
+  });
   const refreshNote = note.reread;
   useWhenChanged(pulls, () => {
     prayer.reread();

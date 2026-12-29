@@ -38,6 +38,7 @@ export function RecordsNoticeCard({
     },
     [viewer.userId, household?.id, household?.canEdit],
     "/profile",
+    { keepNone: true },
   );
   useWhenChanged(refreshes, reread);
   const [busy, setBusy] = useState(false);

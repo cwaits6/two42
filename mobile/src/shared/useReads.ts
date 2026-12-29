@@ -13,7 +13,7 @@ export type Loaded<T> =
   | { status: "ready"; data: T };
 
 /** How a read is kept between openings: under what name, and what of the shown data outlives a part that failed. */
-export type Keep<T> = { name: string; merge?: (shown: T, next: T) => T; eachRead?: boolean };
+export type Keep<T> = { name: string; merge?: (shown: T, next: T) => T; eachRead?: boolean; keepNone?: boolean };
 
 type Shown<T> = {
   key: string;
@@ -28,10 +28,13 @@ type Shown<T> = {
 
 const LOADING = { status: "loading" } as const;
 
-/** An answer of nothing isn't kept: what was missing may be there at the next opening, which says so only once it has read. */
-function hold(memoryKey: string | null, data: unknown, readIn: number): void {
+/**
+ * An answer of nothing isn't kept, unless the read says so: what was missing may be there at the next
+ * opening, which says so only once it has read.
+ */
+function hold(memoryKey: string | null, data: unknown, readIn: number, keepNone = false): void {
   if (memoryKey === null) return;
-  if (data === null) pageMemory.remove(memoryKey);
+  if (data === null && !keepNone) pageMemory.remove(memoryKey);
   else pageMemory.set(memoryKey, data, readIn);
 }
 
@@ -106,7 +109,7 @@ export function useReads<T>(read: () => Promise<T>, deps: readonly unknown[], ro
         const merged = kept?.merge && before && before.on.readIn === startedIn ? kept.merge(before.data, answer) : answer;
         // The same data keeps its identity, so nothing on the page is drawn again.
         const data = kept && !kept.eachRead && before && sameData(before.data, merged) ? before.data : merged;
-        if (startedIn === pageMemory.generation()) hold(heldAs, data, startedIn);
+        if (startedIn === pageMemory.generation()) hold(heldAs, data, startedIn, kept?.keepNone);
         if (!before || before.data !== data || !before.on.confirmed || before.on.stale !== null) {
           put({ key: current.key, state: { status: "ready", data }, confirmed: true, stale: null, readIn: startedIn });
         }
@@ -186,7 +189,7 @@ export function useReads<T>(read: () => Promise<T>, deps: readonly unknown[], ro
     // A write that finishes after the deps changed must not replace the new deps' result: no read
     // would run again to bring it back.
     setData: (data: T) => {
-      if (readIn.current === pageMemory.generation()) hold(memoryKey, data, readIn.current);
+      if (readIn.current === pageMemory.generation()) hold(memoryKey, data, readIn.current, keep?.keepNone);
       const on = latest.current;
       if (on && on.key !== key) return;
       put({ key, state: { status: "ready", data }, confirmed: on?.confirmed ?? false, stale: on?.stale ?? null, readIn: readIn.current });
@@ -201,7 +204,7 @@ export function useReads<T>(read: () => Promise<T>, deps: readonly unknown[], ro
       const changed = before ? { data: change(before.data) } : null;
       // A write can finish after its page has gone and another opening has read again, so memory changes its own copy.
       if (copy && readIn.current === pageMemory.generation()) {
-        hold(memoryKey, before && changed && copy.data === before.data ? changed.data : change(copy.data), readIn.current);
+        hold(memoryKey, before && changed && copy.data === before.data ? changed.data : change(copy.data), readIn.current, keep?.keepNone);
       }
       if (on && changed) put({ ...on, state: { status: "ready", data: changed.data } });
       if (reading.current) setRun((r) => (r.key === key ? { ...r, attempt: r.attempt + 1 } : r));
