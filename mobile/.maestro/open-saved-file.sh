@@ -36,11 +36,12 @@ done
 # read the screen.
 device am force-stop dev.mobile.maestro.test
 device am force-stop dev.mobile.maestro
+# The file app cannot read a path through the /sdcard link: it asks for root.
 device am start -n "$package/.viewer.text.TextEditorActivity" -a android.intent.action.VIEW \
-  -t text/plain -d "file:///sdcard/Download/$file" >/dev/null
+  -t text/plain -d "file:///storage/emulated/0/Download/$file" >/dev/null
 opened=false
 for _ in $(seq 1 15); do
-  device uiautomator dump /sdcard/saved-file.xml >/dev/null 2>&1 || true
+  dumped=$(device uiautomator dump /sdcard/saved-file.xml 2>&1 || true)
   screen=$(device cat /sdcard/saved-file.xml 2>/dev/null | sed 's/&quot;/"/g' || true)
   if grep -qF -- "$package:id/textEdit" <<<"$screen" && whole <<<"$screen"; then
     opened=true
@@ -48,6 +49,14 @@ for _ in $(seq 1 15); do
   fi
   sleep 1
 done
+if ! $opened; then
+  # The flows' people are made up, so what is on the screen can be printed.
+  {
+    echo "saved file check: the last read of the screen said: $dumped"
+    device dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+    grep -oE '(text|resource-id)="[^"]+"' <<<"$screen" | head -n 40 || true
+  } >&2
+fi
 device rm -f /sdcard/saved-file.xml
 device am force-stop "$package"
 $opened || fail "$file is in Downloads but the file app does not show what it holds"
