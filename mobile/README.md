@@ -761,8 +761,8 @@ made-up people. The app opens each page in the list in
 median of the other five, and how many requests each made. It then opens 200
 more pages. The script reads the memory the app holds at the start, after the
 listed pages and after those 200. Run it on two checkouts to compare them, one
-after the other: the table gives the Mac's load average, and two runs compare
-only when their loads are close.
+after the other: the timing waits up to ten minutes for the Mac to settle, the
+table gives its load average, and two runs compare only when their loads are close.
 
 It runs its own database in a temporary folder, never the shared local stack,
 and stops it at the end. It builds the web app and the phone app, so it

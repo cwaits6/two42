@@ -195,6 +195,11 @@ maestro --device "$udid" test -e LINK=two42://measure -e "ARRIVED=Measuring page
 
 # Other work on this Mac slows every page, so the table says how busy it was.
 load() { sysctl -n vm.loadavg | awk '{ print $2 ", " $3 ", " $4 }'; }
+# Starting the simulator is itself such work, so wait up to ten minutes for it to pass.
+for _ in $(seq 1 60); do
+  sysctl -n vm.loadavg | awk -v cores="$(sysctl -n hw.ncpu)" '{ exit !($2 < cores) }' && break
+  sleep 10
+done
 load_start=$(load)
 say "Measuring; the simulator opens pages by itself for about half an hour"
 documents="$(xcrun simctl get_app_container "$udid" app.two42.mobile data)/Documents"
