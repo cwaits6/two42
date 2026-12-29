@@ -178,9 +178,10 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
       setFailure(result.message);
       return;
     }
-    lessonSession.wrote(group.groupId, { kind: "success", text: "Lesson deleted." });
+    const landsOn = afterDelete();
+    lessonSession.wrote(group.groupId, { kind: "success", text: "Lesson deleted." }, landsOn);
     // The lesson's own page may be beneath the form, and it is gone.
-    back(afterDelete());
+    back(landsOn);
   }
 
   const dateOn = draft.lecture_date !== "";

@@ -76,9 +76,10 @@ function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSer
       setFailure(result.message);
       return;
     }
-    lessonSession.wrote(group.groupId, { kind: "success", text: "Series deleted." });
+    const landsOn = fromSeriesPage ? afterDelete() : undefined;
+    lessonSession.wrote(group.groupId, { kind: "success", text: "Series deleted." }, landsOn);
     // The series' own page may be beneath the form, and it is gone.
-    back(fromSeriesPage ? afterDelete() : undefined);
+    back(landsOn);
   }
 
   return (

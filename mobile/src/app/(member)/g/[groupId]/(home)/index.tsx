@@ -18,7 +18,7 @@ import { NoticeCard } from "@/screens/home/NoticeCard";
 import { StartingNow } from "@/screens/home/StartingNow";
 import { ToDo } from "@/screens/home/ToDo";
 import { replyId, WeekRows } from "@/screens/home/WeekRows";
-import { lessonSession, useRefreshOnLessonWrite } from "@/screens/lessons/lessonSession";
+import { lessonNoticeFor, lessonSession, useRefreshOnLessonWrite } from "@/screens/lessons/lessonSession";
 import { useBlockChanges } from "@/screens/messages/blocks";
 import { NextSupperCard } from "@/screens/homeCards/NextSupperCard";
 import { ServingCards } from "@/screens/homeCards/ServingCards";
@@ -130,7 +130,7 @@ function GroupHome() {
   useEventChanges(() => refresh());
   // An announcement or lesson added, changed or deleted on this phone changes what is new in the group.
   const announced = useRefreshOnAnnouncementWrite(refresh);
-  useRefreshOnLessonWrite(refresh);
+  const lessons = useRefreshOnLessonWrite(refresh);
   // A line about a write says nothing about the next visit, to Home or to the page that would show it.
   useFocusEffect(
     useCallback(
@@ -206,6 +206,7 @@ function GroupHome() {
       <Screen onRefresh={refreshAll} refreshing={refreshing}>
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
         <Notice notice={noticeFor(announced, group.groupId)} />
+        <Notice notice={lessons.landsOn === base ? lessonNoticeFor(lessons, group.groupId) : null} />
         {state.status === "loading" ? <Loading label="Loading your group" /> : null}
         {state.status === "failed" ? <Failed what="your group" reference={state.reference} onRetry={reload} /> : null}
         {home?.nothingAtAll ? (

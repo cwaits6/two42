@@ -4,11 +4,13 @@ import { renderRouter, screen } from "expo-router/testing-library";
 import type { ReactNode } from "react";
 import { Alert, Text } from "react-native";
 
-import HomeLayout from "@/app/(member)/g/[groupId]/(home)/_layout";
+import * as HomeLayout from "@/app/(member)/g/[groupId]/(home)/_layout";
+import AddEvent from "@/app/(member)/g/[groupId]/(home)/add-event";
 import EditAnnouncement from "@/app/(member)/g/[groupId]/(home)/announcements/edit/[id]";
 import HomeLessonForm from "@/app/(member)/g/[groupId]/(home)/lessons/lesson-form";
 import HomeSeriesForm from "@/app/(member)/g/[groupId]/(home)/lessons/series-form";
 import type { GroupHomeReads } from "@/data/homeReads";
+import { lessonSession } from "@/screens/lessons/lessonSession";
 import { backend } from "@/services";
 import { NO_SPOTS_READ } from "@/shared/spots";
 
@@ -18,6 +20,9 @@ import { toDoTarget } from "./toDoRows";
 jest.mock("@/ui/stackOptions", () => ({ useStackOptions: () => ({}) }));
 jest.mock("@/ui/Screen", () => ({ Screen: ({ children }: { children: ReactNode }) => children }));
 jest.mock("@/ui/DatePicker", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/screens/calendar/EventForm", () => ({
+  EventFormScreen: ({ groupId, date }: { groupId: string; date: string | null }) => <MockText>{`Add event ${groupId} ${date}`}</MockText>,
+}));
 jest.mock("@/services", () => ({
   backend: {
     managedAnnouncement: jest.fn(),
@@ -46,9 +51,9 @@ const page = (name: string) =>
   };
 
 const routes = {
-  "g/[groupId]/(home)/_layout": { default: HomeLayout, unstable_settings: { anchor: "index" } },
+  "g/[groupId]/(home)/_layout": HomeLayout,
   "g/[groupId]/(home)/index": page("Home"),
-  "g/[groupId]/(home)/add-event": page("Add event"),
+  "g/[groupId]/(home)/add-event": AddEvent,
   "g/[groupId]/(home)/announcements/index": page("Announcements"),
   "g/[groupId]/(home)/announcements/new": page("Add announcement"),
   "g/[groupId]/(home)/announcements/drafts": page("Drafts"),
@@ -106,7 +111,7 @@ const toPublish = { kind: "announcement" as const, key: "announcement", title: "
 describe("Home's shortcuts", () => {
   it("each open above Home, and one Back returns there", async () => {
     const targets: [string, string][] = [
-      [`${HOME}/add-event`, "Add event"],
+      [`${HOME}/add-event`, "Add event g1 null"],
       [`${HOME}/announcements/new`, "Add announcement"],
       [lessonTargets().lesson, "Lesson l1"],
       [lessonTargets().recordings, "Lessons"],
@@ -166,6 +171,19 @@ describe("Home's shortcuts", () => {
     await confirm();
     expect(screen).toHavePathname(HOME);
     expect(router.canGoBack()).toBe(false);
+    expect(lessonSession.get()).toMatchObject({ notice: { text: "Lesson deleted." }, landsOn: HOME });
+  });
+
+  it("return to Home when a series reached from a lesson's tile is deleted", async () => {
+    await open();
+    await go(`${HOME}/lessons/l1`);
+    await go(`${HOME}/lessons/series/s1`);
+    await go(`${HOME}/lessons/series-form?id=s1&from=series`);
+    await fireEvent.press(await screen.findByTestId("series-delete"));
+    await confirm();
+    expect(screen).toHavePathname(HOME);
+    expect(router.canGoBack()).toBe(false);
+    expect(lessonSession.get()).toMatchObject({ notice: { text: "Series deleted." }, landsOn: HOME });
   });
 
   it("return to Lessons when it is beneath the lesson or series deleted, and then to Home", async () => {
