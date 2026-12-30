@@ -9,7 +9,7 @@ import { backend } from "@/services";
 
 import { useConversation } from "./useConversation";
 
-jest.mock("@/services", () => ({ backend: { openConversation: jest.fn() } }));
+jest.mock("@/services", () => ({ backend: { openConversation: jest.fn(), messagesEnabled: async () => true } }));
 
 const openConversation = jest.mocked(backend.openConversation);
 const viewer = { userId: "me", orgId: "o1" } as Viewer;

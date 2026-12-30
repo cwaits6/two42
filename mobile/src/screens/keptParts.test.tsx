@@ -19,7 +19,10 @@ import { TeamReading } from "./serving/TeamReading";
 import { show, signIn, world } from "./testPages";
 
 jest.mock("expo-router", () => jest.requireActual("./testPages").routerMock());
-jest.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 0 }));
+jest.mock("expo-router/react-navigation", () => ({
+  useHeaderHeight: () => 0,
+  HeaderHeightContext: jest.requireActual("react").createContext(0),
+}));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("expo-contacts", () => ({}));
 jest.mock("expo-blur", () => ({ BlurView: () => null }));

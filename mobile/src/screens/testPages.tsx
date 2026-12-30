@@ -68,7 +68,8 @@ export function servicesMock() {
         const value = target[name];
         if (typeof value !== "function") return value;
         return (...args: unknown[]) => {
-          if (world.stalled && name !== "watchMessages") return new Promise(() => {});
+          // The church's Messages setting is held for the launch, so a read of it left hanging would outlast its page.
+          if (world.stalled && name !== "watchMessages" && name !== "messagesEnabled") return new Promise(() => {});
           const stored = () => value.apply(target, args);
           return world.reads[name] ? world.reads[name](stored) : stored();
         };
