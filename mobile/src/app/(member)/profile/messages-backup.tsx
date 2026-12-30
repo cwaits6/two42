@@ -1,10 +1,11 @@
 import { Redirect, Stack } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
 import { BackupFlow } from "@/screens/messages/backup/BackupFlow";
 import { BACKUP_COPY as COPY } from "@/screens/messages/backup/copy";
+import { KeyPage } from "@/screens/messages/backup/KeyPage";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
@@ -14,32 +15,77 @@ import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-/** Settings › Messages backup: turn it on or off, and make a new key. */
+/** Settings › Messages backup: turn it on or off, restore one this phone hasn't, see the key, and make a new one. */
 export default function MessagesBackup() {
   const viewer = useViewer();
-  const { state, reload } = useLoad(() => backend.backupOn(viewer), [viewer.userId], "/profile/messages-backup");
-  const [choosing, setChoosing] = useState(false);
+  const { state, reload, refresh } = useLoad(() => backend.backupStatus(viewer), [viewer.userId], "/profile/messages-backup");
+  const [choosing, setChoosing] = useState<"offer" | "newKey" | "restore" | "restoreKey" | { key: string; stored: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [leftOn, setLeftOn] = useState(false);
+  const status = state.status === "ready" ? state.data : null;
+
+  // A waiting backup is stored later by a retry, which nothing tells this page about.
+  const waiting = status?.state === "waiting";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, [waiting, refresh]);
 
   if (viewer.role === "pending") return <Redirect href="/" />;
+
+  const stored = status?.state === "off" ? status.stored : undefined;
+  const restorable = stored === "unknown" ? undefined : stored;
+  const note =
+    status?.state === "waiting" ? COPY.waitingBody : stored === "unknown" ? COPY.storedUnknown : stored ? COPY.storedHere : null;
+
+  function finish() {
+    setChoosing(null);
+    setLeftOn(false);
+    reload();
+  }
+
+  // Never waited for: it can take as long as an upload, and if it fails Messages only offers the key again.
+  const keySeen = (shown: string) => void backend.keySeen(viewer, shown).catch(() => undefined);
 
   if (choosing) {
     return (
       <>
         <Stack.Screen options={{ title: COPY.settingsTitle }} />
-        <BackupFlow
-          viewer={viewer}
-          prompt="offer"
-          title={COPY.saveKeyTitle}
-          onCancel={() => setChoosing(false)}
-          onDone={() => {
-            setChoosing(false);
-            reload();
-          }}
-        />
+        {typeof choosing === "object" ? (
+          <KeyPage
+            messagesKey={choosing.key}
+            notices={choosing.stored ? [] : [COPY.waitingBody]}
+            onKept={() => keySeen(choosing.key)}
+            onDone={() => {
+              keySeen(choosing.key);
+              finish();
+            }}
+          />
+        ) : (
+          <BackupFlow
+            viewer={viewer}
+            prompt={choosing}
+            passkey={status?.passkey}
+            // Read again: a new key that couldn't be made can have turned backup off here.
+            onCancel={finish}
+            onDone={finish}
+          />
+        )}
       </>
     );
+  }
+
+  async function getKey() {
+    setBusy(true);
+    setFailure(null);
+    const held = await backend.backupKey(viewer);
+    setBusy(false);
+    if (held.ok) return setChoosing({ key: held.key, stored: held.stored });
+    setFailure(held.why === "changed" ? COPY.keyChanged : COPY.noKeyHere);
+    // Backup is off here now, and the page says so.
+    if (held.why === "changed") reload();
   }
 
   function turnOff() {
@@ -53,14 +99,13 @@ export default function MessagesBackup() {
           setFailure(null);
           const result = await backend.turnOffBackup(viewer);
           setBusy(false);
-          if (!result.ok) setFailure(result.message);
-          else reload();
+          if (!result.ok) return setFailure(result.message);
+          setLeftOn(result.another === true);
+          reload();
         },
       },
     ]);
   }
-
-  const on = state.status === "ready" ? state.data : null;
 
   return (
     <>
@@ -68,23 +113,28 @@ export default function MessagesBackup() {
       <Screen>
         {state.status === "loading" ? <Loading label="Loading Messages backup" /> : null}
         {state.status === "failed" ? <Failed what="Messages backup" reference={state.reference} onRetry={reload} /> : null}
-        {state.status === "ready" && on === null ? (
+        {state.status === "ready" && status === null ? (
           <Text variant="body" color={colors.subtle}>
             Messages isn’t available on this phone yet.
           </Text>
         ) : null}
-        {on !== null ? (
+        {status !== null ? (
           <Card style={styles.card} testID="messages-backup-settings">
             <Text variant="heading">{COPY.settingsTitle}</Text>
             <Text variant="bodyStrong" testID="messages-backup-status">
-              {on ? COPY.backupOn : COPY.backupOff}
+              {status.state === "on" ? COPY.onTitle : status.state === "waiting" ? COPY.waitingTitle : status.stored ? COPY.backupOffHere : COPY.backupOff}
             </Text>
             <Text variant="body" color={colors.subtle}>
               {COPY.settingsHelp}
             </Text>
-            {on ? (
-              <Text variant="callout" color={colors.subtle}>
-                {COPY.newKeyWarning}
+            {note ? (
+              <Text variant="callout" color={colors.subtle} testID="messages-backup-note">
+                {note}
+              </Text>
+            ) : null}
+            {leftOn ? (
+              <Text variant="callout" accessibilityRole="alert" testID="messages-backup-left-on">
+                {COPY.turnedOffHere}
               </Text>
             ) : null}
             {failure ? (
@@ -93,13 +143,34 @@ export default function MessagesBackup() {
               </Text>
             ) : null}
             <View style={styles.actions}>
-              {on ? (
+              {status.state !== "off" ? (
                 <>
-                  <Button kind="secondary" label={COPY.newKey} testID="messages-backup-new-key" onPress={() => setChoosing(true)} />
+                  <Button kind="secondary" label={COPY.getKey} disabled={busy} testID="messages-backup-get-key" onPress={getKey} />
+                  <Button
+                    kind="secondary"
+                    label={COPY.newKey}
+                    disabled={busy}
+                    testID="messages-backup-new-key"
+                    onPress={() => setChoosing("newKey")}
+                  />
                   <Button kind="danger" label={COPY.turnOff} busy={busy} testID="messages-backup-off" onPress={turnOff} />
                 </>
               ) : (
-                <Button label={COPY.turnOn} testID="messages-backup-on" onPress={() => setChoosing(true)} />
+                <>
+                  {restorable ? (
+                    <Button
+                      label={COPY.restoreMine}
+                      testID="messages-backup-restore"
+                      onPress={() => setChoosing(restorable === "passkey" ? "restore" : "restoreKey")}
+                    />
+                  ) : null}
+                  <Button
+                    kind={restorable ? "secondary" : "primary"}
+                    label={COPY.turnOn}
+                    testID="messages-backup-on"
+                    onPress={() => setChoosing("offer")}
+                  />
+                </>
               )}
             </View>
           </Card>

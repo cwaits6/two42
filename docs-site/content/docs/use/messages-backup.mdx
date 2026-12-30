@@ -1,74 +1,110 @@
 ---
 title: Back up your messages
-description: Keep your messages when you get a new phone, with a Messages key saved in your password app, and bring them back on the new phone.
+description: Keep your messages when you get a new phone. Turn on backup with a passkey and Face ID, and bring your messages back the same way.
 sources:
   - "mobile/src/screens/messages/backup/**"
   - "mobile/src/app/(member)/profile/messages-backup.tsx"
   - "mobile/src/data/messages/backup.ts"
+  - "mobile/src/data/messages/passkey.ts"
   - "mobile/src/data/messages/index.ts"
   - "mobile/modules/two42-credentials/**"
 ---
 
 Your messages are end-to-end encrypted, so they live only on your phone (see [Messages](/docs/use/messages#what-end-to-end-encrypted-means)). If you get a new phone, or your phone is lost or reset, they are gone, unless you have a backup.
 
-A backup is a copy of your messages that two42 keeps for you, locked with a **Messages key**. Your phone makes the key and locks the copy with it before anything is sent. two42 keeps only the locked copy and never sees the key, so nobody but you can open it, not two42 and not your church.
+A backup is a copy of your messages that two42 keeps for you, locked on your phone before anything is sent. Only your **passkey** or your **Messages key** opens it. two42 holds neither, and neither does your church.
 
 Backups are in the two42 iPhone app.
 
-## Your Messages key
+## What a passkey is
 
-Your Messages key is 24 letters and numbers, shown as six groups of four, like `7Q2M 9KXD 4HTW 3BNR 6CVJ 8PZF`. It is the only way to open your backup.
+A passkey is kept by your password app and used with Face ID, Touch ID or your passcode. There is nothing to write down or remember. Your iPhone has a password app built in, called **Passwords**. If you have turned on iCloud Keychain, your next iPhone has your passkey too. If you use a different password app, your phone can keep the passkey there, and it's on your new phone once you sign in to that app.
 
-**Nobody can recover a lost key.** Not your church, and not two42. If you lose it, your backup can't be opened. You can always make a new key in Settings while you still have your phone.
-
-## What a password app is
-
-A password app keeps your passwords for you and fills them in when you need them, after checking it's you with Face ID, Touch ID or your passcode. Your iPhone has one built in, called **Passwords**. If you have turned on iCloud Keychain, your other Apple devices and your next iPhone have it too.
-
-**Save to password app** saves your key in **Passwords**, under two42's web address and the name **Messages key** with your name after it, so each person who saves a key on the same password app keeps their own. It never replaces the password you sign in with.
-
-If you keep your passwords in a different password app, choose **Write it down instead**, tap **Copy**, and add the key to that app yourself as a new password for two42's web address. On a new phone, that app can then fill it in.
+Your passkey belongs to `app.two42.io`. two42 makes one for you, and uses the same one each time.
 
 ## Turn on backup
 
-The first time you open **Messages**, it shows **Keep your messages if you get a new phone**. Choose how to keep your key:
+The first time you open **Messages**, it shows **Messages backup**: "Keep your messages if you get a new phone."
 
-- **Save to password app** is the easiest. Your iPhone asks you to confirm, then saves the key in your password app. On a new phone, the password app fills it in for you.
-- **Save somewhere else** opens the iPhone's share sheet, so you can save the key to Files, a cloud drive such as Dropbox, Google Drive or Proton Drive, or another app. Under the button it says: "Anyone who has this key and can sign in to your account can read your messages. Keep it only where you alone can open it." Don't send it in a message or an email to anyone.
-- **Write it down instead** shows the key in six groups of four. Write it on paper and keep it somewhere safe. **Copy** copies it so you can paste it into a note of your own. There is no share button on this screen, so the key can't be sent to someone by mistake. Tap **Done** when you have it.
-- **Not now** skips it. Nothing else is asked.
+1. Tap **Turn on backup**.
+2. Your phone asks to save or use a passkey for two42. Confirm with Face ID, Touch ID or your passcode.
+3. The app says **Backup is on.** Tap **Done**.
 
-If the key couldn't be saved to your password app, for example because you tapped **Not Now** when your iPhone asked, the app shows **Your key wasn't saved** with your key. Tap **Save to password app** to try again, **Save somewhere else**, or **Copy**, then **Done**.
+Without your passkey or a key, nobody can open your messages. For a second way in, get a key to keep in **Settings** › **Messages backup**.
 
-If backup can't be turned on, the app says "Couldn’t back up your messages. Try again." Backup stays off, and no key is saved. Choose how to keep your key again on the same screen.
+If two42 already has a backup of your messages that this phone hasn't restored, nothing is turned on or replaced. The app shows **Restore your messages** instead, and says: "two42 already has a backup of your messages. Restore it first, so it isn't lost."
 
-If you choose **Not now**, Messages asks once more a week later. After that, turn backup on in Settings.
+Tap **Not now** to skip it. Messages asks once more a week later. After that, turn backup on in Settings.
 
-Once backup is on, your phone keeps the backup up to date as messages arrive. It holds every conversation on your phone: direct messages, chats, and the chats of your groups, teams and events. Photos are included: the backup keeps what opens each photo, and the photos themselves stay where they already are.
+If you cancel when your phone asks, the app says "Backup is still off. Tap Turn on backup to try again."
+
+If backup is already on when you tap **Turn on backup**, nothing changes and a key you saved still works. The app says **Backup is on.** and "It was already on, so nothing was changed."
+
+If it says **Backup isn't on yet**, two42 couldn't confirm that your backup was stored, for example because the connection dropped. The app tries again while it is open. **Settings** › **Messages backup** says **Backup is on.** once it is stored.
+
+Once backup is on, your phone keeps the backup up to date as messages arrive, without asking for Face ID. It holds every conversation on your phone: direct messages, chats, and the chats of your groups, teams and events. Photos are included: the backup keeps what opens each photo, and the photos themselves stay where they already are.
+
+### Use a key instead
+
+Tap **Use a key instead** to turn on backup with a **Messages key** and no passkey. The key is 24 letters and numbers, shown as six groups of four, like `7Q2M 9KXD 4HTW 3BNR 6CVJ 8PZF`.
+
+The key page also opens by itself when your phone or password app can't turn on backup with a passkey. That happens on iOS 17 or earlier, with password apps that don't support it yet, and while passkeys are switched off on two42. The page says: "Backup can't be turned on with a passkey right now, so use this key instead."
+
+Keep the key somewhere safe, such as a note in a password app:
+
+- **Copy key** copies it, so you can paste it into a note.
+- **Share** opens the iPhone's share sheet, so you can save it to Files or another app. Under it the app says: "Anyone who has this key and can sign in to your account can read your messages. Keep it only where you alone can open it." Don't send it to anyone.
+- Or write it on paper.
+
+Then tap **Done**. If you leave the page without copying or sharing the key or tapping **Done**, for example because the app closes, **Messages** shows **See your new key** the next time you open it. Tap **Show my key**, and save the key if you haven't yet.
+
+**Without your passkey or your key, older messages can't be recovered.** Not by your church, and not by two42. While you still have your phone, you can see your key in Settings.
 
 ## Restore your messages on a new phone
 
 1. Install two42 on the new phone and sign in.
 2. Tap **Messages**. It shows **Restore your messages**.
-3. Tap the **Messages key** box. If your key is in your password app, the key shows above the keyboard. Tap it, and confirm with Face ID, Touch ID or your passcode. If you wrote the key down, type it. Spaces, dashes and capital letters don't matter.
-4. Tap **Restore messages**.
+3. Tap **Restore my messages**, and confirm with Face ID, Touch ID or your passcode.
+
+The steps are the same if you delete two42 and install it again on the same phone.
 
 Your conversations come back with their replies, reactions and photos. Each person shows by the name and photo you can see in two42 now, not the ones from when the backup was made. That includes someone who [hides their details from the directory](/docs/use/directory#hide-my-details-from-the-directory), while they share a group with you.
 
-Messages sent to you from now on arrive as usual. The new phone keeps the backup up to date from then on, with the same key.
+Messages sent to you from now on arrive as usual. The new phone keeps the backup up to date from then on, and the same passkey and key still open it.
 
-If the key is wrong, the app says "That key doesn't match." After five tries in an hour, restoring pauses for an hour, and the app shows the time you can try again.
+If you cancel, the app says "Nothing was restored. Tap Restore my messages to try again."
+
+If your phone can't use the passkey just now, the button changes to **Try again**. Try that first. If it keeps happening, tap **Use a key instead**.
+
+### With your Messages key
+
+If you turned on backup with a key, the app asks for the key. If you turned it on with a passkey, tap **Use a key instead**. The app also asks for the key when the phone or password app can't open the backup with your passkey. If you don't have the key, get it on your old phone in **Settings** › **Messages backup** › **Get a key to keep**.
+
+1. Tap the **Messages key** box and enter your key. Spaces, dashes and capital letters don't matter. If an earlier version of two42 saved your key in your password app, it shows above the keyboard: tap it.
+2. Tap **Restore messages**.
+
+If the key is wrong, the app says "That key doesn't match."
+
+After five tries in an hour, with a passkey or a key, restoring pauses, and the app shows the time you can try again.
 
 ### Start fresh
 
-If you don't have your key, tap **Start fresh**. The app says: "You'll get new messages from now on. Older messages can't be shown here because only your old phone could read them." Tap **Start fresh** to go on. Nobody else is told. Messages then offers to back up again, with a new key.
+If you have neither your passkey nor your key, tap **Start fresh**. You get new messages from now on, without your older ones. Tap **Start fresh** again to go on. Nobody else is told. Messages then offers to back up again.
+
+Your older backup stays on two42, so you can still restore it later in **Settings** › **Messages backup** if you find your passkey or key. If you turn on backup on this phone, the new backup takes its place. The app asks first: **Replace your older backup?** Tap **Replace the older backup** only if you're sure. The older backup is deleted and can't be recovered. If you cancel when your phone asks for your passkey, the app says "Nothing was replaced. Tap Replace the older backup to try again."
 
 ## Settings
 
-Open the profile menu, tap **Settings**, and under **Messages** tap **Messages backup**. The **Messages** section says: "Saved on two42, encrypted. Only your Messages key can open it."
+Open the profile menu, tap **Settings**, and under **Messages** tap **Messages backup**. The **Messages** section says: "Saved on two42, encrypted. Only your passkey or your Messages key can open it."
 
+- **Restore my messages** shows when two42 has a backup of your messages that this phone hasn't restored, even after **Start fresh**. The page then says **Backup is off on this phone.**
 - **Turn on backup** gives the same choices as when you first opened Messages.
-- **Make a new key** makes a new key and a new backup locked with it. Your old key stops working, so save the new one where you keep your keys. If the app says "Couldn’t back up your messages. Try again.", no new key was made: your old key and backup still work.
-- **Turn off backup** deletes your backup from two42. A new phone can't restore your messages until you turn backup on again.
+- **Get a key to keep** shows your Messages key. If you turned on backup with a passkey, this gives you a second way to open the same backup. If you made a new key or turned backup off on another phone, this phone's key no longer opens your backup. The app then shows no key and turns backup off on this phone, and says: "Your backup was changed or turned off on another phone, so this phone's key no longer opens it. Check Messages backup on that phone."
+- **Make a new key** makes a new key and a new backup locked with it. Your old key stops working, so save the new one where you keep your keys. If a passkey opens your backup, your phone asks for it, and it opens the new backup too. If you cancel, nothing changes and your old key still works. If you already changed or turned off your backup on another phone, this phone makes no new key and turns its own backup off.
+- **Turn off backup** deletes your backup from two42, and backup stops on your other phones that share it. A new phone can't restore your messages until you turn backup on again. If another phone has stored a newer backup since, that one stays: backup turns off on this phone only, and the app says so. To delete the newer backup, turn off backup on that phone. Your passkey stays in your password app, and two42 keeps the public part of it until your account is deleted, so turning backup on again uses the same one.
 
 Signing out deletes your messages and the key from this phone, but keeps your backup on two42, so you can restore it when you sign in again.
+
+### If you already have a key
+
+If you turned on backup with an earlier version of two42, nothing changes: your key still opens your backup, and you don't need to do anything. To use a passkey instead, tap **Turn off backup**, then **Turn on backup**. Your old key then stops working.

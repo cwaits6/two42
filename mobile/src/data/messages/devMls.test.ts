@@ -13,6 +13,7 @@ function annsPhone() {
       server: ann.server,
       mls: messagesMls(ann.mls, ann.folder, dev),
       folder: ann.folder,
+      passkeys: null,
       foreground: { active: () => true, listen: () => () => undefined },
       newId: () => `00000001-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`,
     });

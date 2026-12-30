@@ -1,36 +1,53 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import type { BackupPrompt } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
 
+type Shown = Exclude<BackupPrompt, "unknown">;
+
 /**
  * What Messages shows before the list, once this phone is set up: `checking`
- * until it is known. Read each time Messages comes into view while nothing is
- * offered, so a failed read is tried again and a reminder that came due
- * shows; a dismissed offer stays dismissed, since the phone's record decides.
+ * until it is known. Read each time Messages comes into view, since Settings
+ * may have turned backup on or restored it meanwhile: a page already showing
+ * stays when the read fails, and while the person is in the middle of it
+ * (`hold`). A dismissed offer stays dismissed, since the phone's record decides.
  */
-export function useBackupPrompt(viewer: Viewer, ready: boolean): { prompt: BackupPrompt | "checking"; done: () => void } {
-  const [result, setResult] = useState<{ user: string; prompt: BackupPrompt } | null>(null);
+export function useBackupPrompt(
+  viewer: Viewer,
+  ready: boolean,
+): { prompt: Shown | "checking"; done: () => void; hold: (held: boolean) => void } {
+  const [result, setResult] = useState<{ user: string; prompt: Shown } | null>(null);
   const shown = result?.user === viewer.userId ? result.prompt : null;
-  const current = useRef(shown);
-  useEffect(() => {
-    current.current = shown;
-  }, [shown]);
+  const held = useRef(false);
+  // Counts what the person did, so a read that began before it can't undo it.
+  const acted = useRef(0);
   useFocusEffect(
     useCallback(() => {
-      if (!ready || (current.current !== null && current.current !== "none")) return;
+      if (!ready || held.current) return;
       let live = true;
-      backend.backupPrompt(viewer).then(
-        (prompt) => live && setResult({ user: viewer.userId, prompt }),
-        () => live && setResult({ user: viewer.userId, prompt: "none" }),
-      );
+      const before = acted.current;
+      const show = (prompt: BackupPrompt) => {
+        if (!live || acted.current !== before) return;
+        setResult((last) => {
+          if (prompt !== "unknown") return { user: viewer.userId, prompt };
+          return last?.user === viewer.userId ? last : { user: viewer.userId, prompt: "none" };
+        });
+      };
+      backend.backupPrompt(viewer).then(show, () => show("unknown"));
       return () => {
         live = false;
       };
     }, [viewer, ready]),
   );
-  const done = useCallback(() => setResult({ user: viewer.userId, prompt: "none" }), [viewer.userId]);
-  return { prompt: shown ?? "checking", done };
+  const hold = useCallback((now: boolean) => {
+    if (now) acted.current += 1;
+    held.current = now;
+  }, []);
+  const done = useCallback(() => {
+    acted.current += 1;
+    setResult({ user: viewer.userId, prompt: "none" });
+  }, [viewer.userId]);
+  return { prompt: shown ?? "checking", done, hold };
 }

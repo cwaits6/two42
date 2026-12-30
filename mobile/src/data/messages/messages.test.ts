@@ -129,6 +129,7 @@ describe("first open", () => {
       server: c.serverFor(ANN).server,
       mls: null,
       folder: null,
+      passkeys: null,
       foreground: { active: () => true, listen: () => () => undefined },
       newId: () => ANN,
     });

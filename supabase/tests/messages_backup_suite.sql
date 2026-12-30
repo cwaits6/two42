@@ -1,7 +1,8 @@
 -- Messages backup: each person reads, writes and deletes only their own
 -- backup row, in their own church; nobody reads the ciphertext straight from
 -- the table; and messages_backup_fetch() hands it out at most five times an
--- hour, then says when the next try can be made.
+-- hour, then says when the next try can be made. The key sealed for a passkey
+-- is the owner's alone too, and goes when a new key replaces the one it holds.
 --
 -- Run locally (rollback-safe, never mutates the shared local stack):
 --
@@ -229,6 +230,87 @@ select is(pg_temp.ask(pg_temp.fx('ann'), 'select count(*)::text from public.mess
 select is(pg_temp.fetch('bob'), 'data:cc', 'bob fetches his own backup');
 select is(pg_temp.ask(pg_temp.fx('bob'), 'select key_id::text from public.messages_backup_fetch()'),
   '11111111-1111-4111-8111-111111111111', 'a fetch names the key the backup is sealed with');
+
+-- ── The key sealed for a passkey ────────────────────────────────────────────
+select is(pg_temp.ask(pg_temp.fx('ann'),
+  'select (passkey_id is null and passkey_sealed_key is null)::text from public.messages_backups'),
+  'true', 'a backup with a key alone names no passkey');
+
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set key_id = %L, ciphertext = %L, passkey_id = %L, passkey_sealed_key = %L where profile_id = %L',
+  '33333333-3333-4333-8333-333333333333', '\xaa03', 'cred_A-1', '\x5ea1', pg_temp.fx('ann'))),
+  'rows:1', 'ann stores a backup and its key sealed for her passkey in one write');
+
+select is(pg_temp.ask(pg_temp.fx('ann'),
+  'select passkey_id || '':'' || encode(passkey_sealed_key, ''hex'') from public.messages_backups'),
+  'cred_A-1:5ea1', 'ann reads the passkey and the sealed key back');
+
+select is(pg_temp.attempt(pg_temp.fx('bob'), format(
+  'insert into public.messages_backups (profile_id, key_id, ciphertext, passkey_id, passkey_sealed_key) values (%L, %L, %L, %L, %L)',
+  pg_temp.fx('ann'), '11111111-1111-4111-8111-111111111111', '\xbb', 'x', '\xbb')),
+  '42501', 'bob can''t add a sealed key for ann');
+
+select is(pg_temp.attempt(pg_temp.fx('ben'), format(
+  'insert into public.messages_backups (profile_id, key_id, ciphertext, passkey_id, passkey_sealed_key) values (%L, %L, %L, %L, %L)',
+  pg_temp.fx('ben'), '11111111-1111-4111-8111-111111111111', '\xbe', 'cred_B', '\xbe')),
+  'rows:1', 'ben''s first backup can carry a passkey too');
+
+select is(pg_temp.ask(pg_temp.fx(who), format(
+  'select count(passkey_sealed_key)::text from public.messages_backups where profile_id = %L', pg_temp.fx('ann'))),
+  '0', who || ' reads no sealed key of ann''s')
+from (values ('ben'), ('bob')) v (who);
+
+select is(pg_temp.attempt(pg_temp.fx(who), format(
+  'update public.messages_backups set passkey_id = %L, passkey_sealed_key = %L where profile_id = %L',
+  'x', '\xbb', pg_temp.fx('ann'))),
+  'rows:0', who || ' changes no sealed key of ann''s')
+from (values ('ben'), ('bob')) v (who);
+
+select is(pg_temp.attempt(null, 'select passkey_sealed_key from public.messages_backups'),
+  '42501', 'anon can''t read a sealed key');
+
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set passkey_id = null where profile_id = %L', pg_temp.fx('ann'))),
+  '23514', 'a sealed key without its passkey is refused');
+
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set passkey_sealed_key = null where profile_id = %L', pg_temp.fx('ann'))),
+  '23514', 'a passkey without its sealed key is refused');
+
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set passkey_id = %L where profile_id = %L', id, pg_temp.fx('ann'))),
+  '23514', 'a passkey id that is ' || what || ' is refused')
+from (values ('', 'empty'), ('not base64url!', 'not base64url'), (repeat('a', 1401), 'too long')) v (id, what);
+
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set passkey_sealed_key = %L where profile_id = %L',
+  '\x' || repeat('00', 1025), pg_temp.fx('ann'))),
+  '23514', 'a sealed key that is too long is refused');
+
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set ciphertext = %L where profile_id = %L and key_id = %L',
+  '\xaa04', pg_temp.fx('ann'), '33333333-3333-4333-8333-333333333333')),
+  'rows:1', 'ann''s phone keeps the backup current');
+select is((select passkey_id || ':' || encode(passkey_sealed_key, 'hex') from public.messages_backups
+           where profile_id = pg_temp.fx('ann')),
+  'cred_A-1:5ea1', 'and the sealed key stays');
+
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set key_id = %L, ciphertext = %L, passkey_id = %L, passkey_sealed_key = %L where profile_id = %L',
+  '44444444-4444-4444-8444-444444444444', '\xaa05', 'cred_A-1', '\x5ea2', pg_temp.fx('ann'))),
+  'rows:1', 'ann makes a new key and seals it for the same passkey');
+select is((select passkey_id || ':' || encode(passkey_sealed_key, 'hex') from public.messages_backups
+           where profile_id = pg_temp.fx('ann')),
+  'cred_A-1:5ea2', 'and the new sealed key is kept');
+
+-- As app version 0.42.0 does it: nothing said of the passkey.
+select is(pg_temp.attempt(pg_temp.fx('ann'), format(
+  'update public.messages_backups set key_id = %L, ciphertext = %L where profile_id = %L',
+  '55555555-5555-4555-8555-555555555555', '\xaa06', pg_temp.fx('ann'))),
+  'rows:1', 'an app that knows nothing of passkeys makes a new key');
+select ok((select passkey_id is null and passkey_sealed_key is null from public.messages_backups
+           where profile_id = pg_temp.fx('ann')),
+  'and the old key''s sealed copy goes with it');
 
 -- ── Deleting ────────────────────────────────────────────────────────────────
 select is(pg_temp.attempt(pg_temp.fx('ann'), format(

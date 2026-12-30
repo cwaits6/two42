@@ -126,6 +126,7 @@ appId: app.two42.mobile
           timeout: 60000
       - tapOn:
           id: "backup-not-now"
+          retryTapIfNoChange: true
       - extendedWaitUntil:
           visible:
             id: "messages-row-.*"

@@ -28,9 +28,10 @@ const APP_LINK_COMPONENTS = [
 
 /**
  * GET /.well-known/apple-app-site-association — tells iOS which of this
- * host's links open the phone app, and that the app may save and fill a
- * password for this host: the person's Messages key. Served on the canonical host only: the
- * public host redirects every other path to it, and iOS refuses an
+ * host's links open the phone app, and that the app may make and use a
+ * passkey for this host and fill a password saved for it: a Messages key from
+ * an earlier version of the app. Served on the canonical host only: the public
+ * host redirects every other path to it, and iOS refuses an
  * association behind a redirect. Without APPLE_TEAM_ID it is a 404, so an
  * install with no phone app of its own associates nothing.
  */

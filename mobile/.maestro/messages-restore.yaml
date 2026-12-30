@@ -1,0 +1,227 @@
+# Signs in as Oliver, whose Messages backup is already stored in the demo, and
+# opens the pages a new phone shows: Restore your messages, the key entry and
+# Start fresh. He starts fresh and skips the offer. Settings › Messages backup
+# still offers to restore; he turns backup on there instead and says yes to
+# replacing the older one, the one time the demo's server gives no answer, so
+# Backup isn't on yet shows. Last, he signs in on a clean install again, taps
+# Restore my messages and reads a message from before. The demo's passkey shows
+# no system sheet, so a real passkey is checked on a real iPhone. tabs.yaml ends
+# with it, so these pages are checked at the largest text size too. SHOT starts
+# the screenshots' names.
+# At the largest text size the buttons are below the fold, so each is scrolled
+# to first. A page takes no taps for its first moment, so a tap is tried again
+# when nothing changed.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+    env:
+      EMAIL: oliver.stubbins@example.test
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "backup-restore"
+    timeout: 60000
+- takeScreenshot: ${SHOT}-restore-1
+- scrollUntilVisible:
+    element:
+      id: "backup-restore-passkey"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- scrollUntilVisible:
+    element:
+      id: "backup-use-key"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-use-key"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-restore-key"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-restore-2-key
+- scrollUntilVisible:
+    element:
+      id: "backup-restore-button"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- scrollUntilVisible:
+    element:
+      id: "backup-start-fresh-open"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-restore-3-key-buttons
+- tapOn:
+    id: "backup-start-fresh-open"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-start-fresh"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-restore-4-start-fresh
+- scrollUntilVisible:
+    element:
+      id: "backup-start-fresh-confirm"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-start-fresh-confirm"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-offer"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "backup-not-now"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-not-now"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    notVisible:
+      id: "backup-offer"
+    timeout: 30000
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-settings"
+- scrollUntilVisible:
+    element:
+      id: "open-messages-backup"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "open-messages-backup"
+- extendedWaitUntil:
+    visible: "Backup is off on this phone\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-restore-5-settings
+- scrollUntilVisible:
+    element:
+      id: "messages-backup-restore"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- scrollUntilVisible:
+    element:
+      id: "messages-backup-on"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "messages-backup-on"
+- extendedWaitUntil:
+    visible:
+      id: "backup-offer"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "backup-turn-on"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-turn-on"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-replace"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-restore-6-replace
+- scrollUntilVisible:
+    element:
+      id: "backup-replace-confirm"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-replace-confirm"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-waiting"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-restore-7-waiting
+- scrollUntilVisible:
+    element:
+      id: "backup-done"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-done"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    notVisible:
+      id: "backup-waiting"
+    timeout: 30000
+# The clean install forgets the demo's changes, so his backup is stored again.
+- runFlow:
+    file: sign-in.yaml
+    env:
+      EMAIL: oliver.stubbins@example.test
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "backup-restore"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "backup-restore-passkey"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-restore-passkey"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    notVisible:
+      id: "backup-restore"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: ${SHOT}-restore-8-list
+- tapOn:
+    id: "messages-row-ce000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: ".*Are you coming on Thursday.*"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-restore-9-older-message

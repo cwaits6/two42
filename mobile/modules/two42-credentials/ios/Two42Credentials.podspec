@@ -1,8 +1,8 @@
 Pod::Spec.new do |s|
   s.name           = 'Two42Credentials'
   s.version        = '0.1.0'
-  s.summary        = 'Saves the two42 Messages key to the password app'
-  s.description    = 'Saves a password for the app''s own web host through the shared web credentials API.'
+  s.summary        = 'Makes and uses the two42 passkey'
+  s.description    = 'Makes and uses a passkey for the app\'s own web host, and returns the secret that locks the Messages key.'
   s.license        = 'MIT'
   s.author         = 'two42'
   s.homepage       = 'https://github.com/cwaits6/two42'

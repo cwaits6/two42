@@ -3037,14 +3037,14 @@ isOneToOne: false
                   ]
                 },"messages_backups": {
                   Row: {
-                    "ciphertext": string,"key_id": string,"org_id": string,"profile_id": string,"updated_at": string
+                    "ciphertext": string,"key_id": string,"org_id": string,"passkey_id": string | null,"passkey_sealed_key": string | null,"profile_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "ciphertext": string,"key_id": string,"org_id"?: string,"profile_id": string,"updated_at"?: string
+                    "ciphertext": string,"key_id": string,"org_id"?: string,"passkey_id"?: string | null,"passkey_sealed_key"?: string | null,"profile_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "ciphertext"?: string,"key_id"?: string,"org_id"?: string,"profile_id"?: string,"updated_at"?: string
+                    "ciphertext"?: string,"key_id"?: string,"org_id"?: string,"passkey_id"?: string | null,"passkey_sealed_key"?: string | null,"profile_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

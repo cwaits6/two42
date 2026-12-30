@@ -637,6 +637,7 @@ describe("first open", () => {
       server,
       mls: shared.mls,
       folder: shared.folder,
+      passkeys: null,
       foreground: { active: () => true, listen: () => () => undefined },
       newId: () => `00000009-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`,
     });

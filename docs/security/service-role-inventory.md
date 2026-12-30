@@ -3367,10 +3367,16 @@ restrictive isolation policy, and a composite foreign key to `profiles` with
 
 `messages_backups` is owner-only: a person selects, inserts, updates and
 deletes the row whose `profile_id` is `auth.uid()`. `authenticated` may select
-`profile_id`, `org_id`, `key_id` and `updated_at` but not `ciphertext`, may insert
-`profile_id`, `key_id` and `ciphertext` and update `key_id` and `ciphertext` only
+`profile_id`, `org_id`, `key_id`, `updated_at`, `passkey_id` and
+`passkey_sealed_key` but not `ciphertext`, may insert `profile_id`, `key_id`,
+`ciphertext`, `passkey_id` and `passkey_sealed_key`, and update all of those but
+`profile_id`
 (`key_id` is a random id the phone makes with each key, never derived from it); `updated_at` is set
-by a trigger. `messages_backup_tries` has no permissive policy and no grant to
+by a trigger. `20270101180000_messages_backup_passkey.sql` adds the two passkey
+columns, both set or both null: the credential id of the person's passkey, and
+their Messages key sealed on the phone with that passkey's secret, which the
+server never sees. The trigger `messages_backups_drop_stale_passkey()`, with
+invoker rights, clears both when `key_id` changes and they don't. `messages_backup_tries` has no permissive policy and no grant to
 `anon` or `authenticated`.
 
 | Function | Who | Checks before writing |

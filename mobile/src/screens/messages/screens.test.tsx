@@ -9,6 +9,7 @@ import { backend } from "@/services";
 import { DEFAULT_REACTIONS } from "@/shared/reactionUsage";
 import { createStore } from "@/shared/store";
 
+import { ARRIVING_MS } from "./backup/Page";
 import { ChatDetails } from "./ChatDetails";
 import { Conversation, JOINED_LATE_LINE, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
@@ -21,6 +22,8 @@ import { choosePhotos, discardPicked } from "./pickPhotos";
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockFocused = true;
+/** Runs what a screen does each time it comes back into view. */
+const mockOnFocus = new Set<() => void>();
 
 jest.mock("expo-router", () => {
   const Toolbar = Object.assign(({ children }: { children?: unknown }) => children ?? null, {
@@ -39,7 +42,14 @@ jest.mock("expo-router", () => {
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useFocusEffect: (run: () => void) => {
       const { useEffect } = jest.requireActual("react");
-      useEffect(() => (mockFocused ? run() : undefined), [run]);
+      useEffect(() => {
+        mockOnFocus.add(run);
+        const stop = mockFocused ? run() : undefined;
+        return () => {
+          mockOnFocus.delete(run);
+          (stop as (() => void) | undefined)?.();
+        };
+      }, [run]);
     },
   };
 });
@@ -80,6 +90,7 @@ jest.mock("@/services", () => ({
     muteConversation: jest.fn(),
     backupPrompt: jest.fn(async () => "none"),
     dismissBackupOffer: jest.fn(async () => {}),
+    turnOnBackup: jest.fn(),
   },
 }));
 
@@ -212,12 +223,34 @@ describe("the Messages list", () => {
     jest.mocked(backend.backupPrompt).mockResolvedValueOnce("offer");
     conversations.mockResolvedValue([row({})]);
     await render(inGroup(<MessagesList />));
-    expect(await screen.findByText("Keep your messages if you get a new phone")).toBeTruthy();
+    expect(await screen.findByText("Keep your messages if you get a new phone.")).toBeTruthy();
     expect(conversations).not.toHaveBeenCalled();
+    // A page takes no taps for its first moment.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, ARRIVING_MS + 50)));
     await fireEvent.press(screen.getByText("Not now"));
     expect(await screen.findByText("Ann Lee")).toBeTruthy();
     expect(backend.dismissBackupOffer).toHaveBeenCalledWith(viewer);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("takes the offer away once Settings turned backup on, but never the page that says it is on", async () => {
+    const refocus = () => act(async () => mockOnFocus.forEach((run) => run()));
+    conversations.mockResolvedValue([row({})]);
+    jest.mocked(backend.backupPrompt).mockResolvedValueOnce("offer");
+    const first = await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("Keep your messages if you get a new phone.")).toBeTruthy();
+    await refocus();
+    expect(await screen.findByText("Ann Lee")).toBeTruthy();
+    await first.unmount();
+
+    jest.mocked(backend.backupPrompt).mockResolvedValueOnce("offer");
+    jest.mocked(backend.turnOnBackup).mockResolvedValue({ ok: true, key: "ABCDEFGHJKMNPQRSTVWXYZ23", stored: true });
+    await render(inGroup(<MessagesList />));
+    const turnOn = await screen.findByText("Turn on backup");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, ARRIVING_MS + 50)));
+    await fireEvent.press(turnOn);
+    await refocus();
+    expect(screen.getByText("Backup is on.")).toBeTruthy();
   });
 
   it("doesn't set this phone up while the tab is mounted but not yet shown", async () => {

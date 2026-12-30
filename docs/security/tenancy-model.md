@@ -1457,7 +1457,9 @@ reads, writes or deletes it: every policy is `profile_id = (select auth.uid())`
 under the isolation policy. No client role can select its `ciphertext` column;
 the owner reads it only through `messages_backup_fetch()`, a `SECURITY DEFINER`
 function that resolves the org from the caller's own profile and counts each
-read in `messages_backup_tries`, which no client role can read or write.
+read in `messages_backup_tries`, which no client role can read or write. The
+owner reads and writes `passkey_id` and `passkey_sealed_key` directly, under the
+same policies: a sealed copy of their Messages key that only their passkey opens.
 `supabase/tests/messages_backup_suite.sql` pins each of these.
 
 ### Devices and key packages

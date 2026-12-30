@@ -8,10 +8,13 @@ import {
   DEMO_CONVERSATIONS,
   DEMO_DELETED_MEMBER,
   DEMO_FAILING_TEXT,
+  demoBackup,
   DEMO_MESSAGES_KEY,
   DEMO_PAGE,
   DEMO_REPLY_TEXT,
+  DEMO_RESTORES,
   DEMO_THREAD,
+  DEMO_WAITING_MS,
   demoMessages,
   demoSharedChatId,
 } from "./messages";
@@ -394,10 +397,10 @@ describe("the demo Messages backend", () => {
 
   it("offers to restore the stored backup after signing out and back in", async () => {
     const { backend } = setup();
-    await backend.turnOnBackup(viewer);
+    await backend.turnOnBackup(viewer, "key");
     await backend.forgetMessages(ME);
-    await expect(backend.backupOn(viewer)).resolves.toBe(false);
-    await expect(backend.backupPrompt(viewer)).resolves.toBe("restore");
+    await expect(backend.backupStatus(viewer)).resolves.toMatchObject({ state: "off" });
+    await expect(backend.backupPrompt(viewer)).resolves.toBe("restoreKey");
   });
 });
 
@@ -572,12 +575,72 @@ describe("the demo's event chats", () => {
 });
 
 describe("the demo backup", () => {
+  afterEach(() => Object.assign(demoBackup, { stored: null, passkey: "works" }));
+
+  it("never replaces a stored backup before Start fresh", async () => {
+    const { backend } = setup();
+    demoBackup.stored = "key";
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "off", passkey: false, stored: "key" });
+    await expect(backend.turnOnBackup(viewer, "passkey")).resolves.toMatchObject({ ok: false, why: "stored", stored: { opens: "key", fresh: false } });
+    await expect(backend.restoreBackup(viewer, DEMO_MESSAGES_KEY)).resolves.toEqual({ ok: true });
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "on", passkey: false });
+  });
+
   it("restores only while a backup is stored", async () => {
     const { backend } = setup();
-    await backend.turnOnBackup(viewer);
+    await backend.turnOnBackup(viewer, "key");
     await expect(backend.restoreBackup(viewer, DEMO_MESSAGES_KEY)).resolves.toEqual({ ok: true });
+    await expect(backend.restoreWithPasskey(viewer)).resolves.toEqual({ ok: false, why: "needs_key" });
     await backend.turnOffBackup(viewer);
     await expect(backend.restoreBackup(viewer, DEMO_MESSAGES_KEY)).resolves.toMatchObject({ ok: false, why: "failed" });
-    await expect(backend.backupOn(viewer)).resolves.toBe(false);
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "off", passkey: false });
+  });
+
+  it("changes nothing when backup is already on", async () => {
+    const { backend } = setup();
+    await backend.turnOnBackup(viewer, "key");
+    await expect(backend.turnOnBackup(viewer, "passkey")).resolves.toEqual({ ok: false, why: "already", stored: true });
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "on", passkey: false });
+  });
+
+  it("opens with the passkey or the key once turned on with a passkey", async () => {
+    const { backend } = setup();
+    await backend.turnOnBackup(viewer, "passkey");
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "on", passkey: true });
+    await backend.forgetMessages(ME);
+    await expect(backend.backupPrompt(viewer)).resolves.toBe("restore");
+    await expect(backend.restoreWithPasskey(viewer)).resolves.toEqual({ ok: true });
+    const held = await backend.backupKey(viewer);
+    await expect(backend.restoreBackup(viewer, held.ok ? held.key : "")).resolves.toEqual({ ok: true });
+  });
+
+  it("gives the restore flow's member a stored backup, and no answer when he turns backup on after Start fresh", async () => {
+    const { backend, advance } = setup();
+    const oliver = { ...viewer, userId: DEMO_RESTORES };
+    await expect(backend.backupPrompt(oliver)).resolves.toBe("restore");
+    await backend.startFresh(oliver);
+    await expect(backend.backupPrompt(oliver)).resolves.toBe("offer");
+    const asked = await backend.turnOnBackup(oliver, "passkey");
+    expect(asked).toMatchObject({ ok: false, why: "stored", stored: { opens: "passkey", fresh: true } });
+    await expect(backend.turnOnBackup(oliver, "passkey", !asked.ok && asked.why === "stored" ? asked.stored.keyId : "")).resolves.toMatchObject({
+      ok: true,
+      stored: false,
+    });
+    await expect(backend.backupStatus(oliver)).resolves.toEqual({ state: "waiting", passkey: true });
+    advance(DEMO_WAITING_MS);
+    await expect(backend.backupStatus(oliver)).resolves.toEqual({ state: "on", passkey: true });
+    await expect(backend.backupPrompt(viewer)).resolves.toBe("offer");
+  });
+
+  it.each([
+    ["declined", { ok: false, why: "declined" }],
+    ["needs_key", { ok: false, why: "needs_key" }],
+    ["try_again", { ok: false, why: "needs_key" }],
+    ["offline", { ok: false, why: "failed", message: "Couldn’t turn on backup. Check your connection and try again." }],
+  ] as const)("a passkey that is %s leaves backup off", async (passkey, outcome) => {
+    const { backend } = setup();
+    demoBackup.passkey = passkey;
+    await expect(backend.turnOnBackup(viewer, "passkey")).resolves.toEqual(outcome);
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "off", passkey: false });
   });
 });

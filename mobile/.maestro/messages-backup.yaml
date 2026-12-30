@@ -1,0 +1,148 @@
+# From a tab's first screen, with backup off, opens Settings › Messages backup
+# and turns it on with the demo's passkey, then gets the key to keep and opens
+# Make a new key. tabs.yaml and messages.yaml run it with their own SHOT, which
+# starts the screenshots' names.
+# The demo's passkey always works and shows no system sheet: a simulator has no
+# password app to make a real one in.
+# At the largest text size the buttons are below the fold, so each is scrolled
+# to first. A page takes no taps for its first moment, so a tap is tried again
+# when nothing changed.
+# No screenshot may show a key, not even the demo's, so the page that has one is
+# never taken whole: each shot of it is cropped to a part without it.
+appId: app.two42.mobile
+---
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-settings"
+- scrollUntilVisible:
+    element:
+      id: "open-messages-backup"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "open-messages-backup"
+- extendedWaitUntil:
+    visible: "Backup is off\\."
+    timeout: 30000
+- assertVisible: "Saved on two42, encrypted\\. Only your passkey or your Messages key can open it\\."
+- takeScreenshot: ${SHOT}-backup-1-settings-off
+- scrollUntilVisible:
+    element:
+      id: "messages-backup-on"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "messages-backup-on"
+- extendedWaitUntil:
+    visible:
+      id: "backup-offer"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-backup-2-offer
+- scrollUntilVisible:
+    element:
+      id: "backup-turn-on"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-turn-on"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-on"
+    timeout: 30000
+- assertVisible: "Backup is on\\."
+- takeScreenshot: ${SHOT}-backup-3-on
+- scrollUntilVisible:
+    element:
+      id: "backup-done"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-done"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "messages-backup-status"
+    timeout: 30000
+- assertVisible: "Backup is on\\."
+- takeScreenshot: ${SHOT}-backup-4-settings-on
+- scrollUntilVisible:
+    element:
+      id: "messages-backup-get-key"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "messages-backup-get-key"
+- extendedWaitUntil:
+    visible:
+      id: "backup-key"
+    timeout: 30000
+- takeScreenshot:
+    path: ${SHOT}-backup-5-key
+    cropOn:
+      id: "backup-key"
+- scrollUntilVisible:
+    element:
+      id: "messages-key"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 50
+- scrollUntilVisible:
+    element:
+      id: "backup-done"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot:
+    path: ${SHOT}-backup-6-key-buttons
+    cropOn:
+      id: "backup-key-buttons"
+- tapOn:
+    id: "backup-done"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "messages-backup-status"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "messages-backup-new-key"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "messages-backup-new-key"
+- extendedWaitUntil:
+    visible:
+      id: "backup-new-key"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-backup-7-new-key
+- scrollUntilVisible:
+    element:
+      id: "backup-cancel"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-cancel"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "messages-backup-status"
+    timeout: 30000
