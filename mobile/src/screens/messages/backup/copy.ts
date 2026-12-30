@@ -8,7 +8,8 @@ export const BACKUP_COPY = {
   cancel: "Cancel",
   stillOff: "Backup is still off. Tap Turn on backup to try again.",
   onTitle: "Backup is on.",
-  onBody: "On a new phone, sign in and use your passkey to bring your messages back.",
+  onBody:
+    "On a new phone, sign in and use your passkey to bring your messages back. Without your passkey or a key, your messages can't be opened. You can get a key to keep in Settings, under Messages backup.",
   waitingTitle: "Backup isn't on yet",
   waitingBody: "two42 couldn't confirm that your backup was stored. It tries again while the app is open.",
   done: "Done",
@@ -27,6 +28,9 @@ export const BACKUP_COPY = {
   restoreTitle: "Restore your messages",
   restoreBody: "Use the passkey you turned on backup with.",
   restoreMine: "Restore my messages",
+  storedNotice: "two42 already has a backup of your messages. Restore it first, so it isn't lost.",
+  tryAgain: "Try again",
+  passkeyFailed: "Your passkey couldn't be used just now. Try again. If it keeps happening, use a key instead.",
   notRestored: "Nothing was restored. Tap Restore my messages to try again.",
   restoreKeyBody: "Enter your Messages key.",
   restoreKeyNotice:
@@ -39,11 +43,19 @@ export const BACKUP_COPY = {
   wrongKey: "That key doesn't match.",
   startFresh: "Start fresh",
   notStartedFresh: "Couldn’t save that on this phone. Try again.",
-  startFreshBody: "You'll get new messages from now on. Older messages can't be shown here because only your old phone could read them.",
+  startFreshBody:
+    "You'll get new messages from now on, without your older ones. Your older backup stays on two42, and you can restore it later in Settings, under Messages backup. If you turn on backup on this phone, the new backup replaces the older one.",
+  replaceTitle: "Replace your older backup?",
+  replaceBody:
+    "two42 has an older backup of your messages, and this phone hasn't restored it. If you turn on backup here, that backup is deleted and can't be recovered.",
+  replace: "Replace the older backup",
   back: "Back",
   settingsTitle: "Messages backup",
   settingsHelp: "Saved on two42, encrypted. Only your passkey or your Messages key can open it.",
   backupOff: "Backup is off.",
+  backupOffHere: "Backup is off on this phone.",
+  storedHere: "two42 has a backup of your messages that this phone hasn't restored.",
+  storedUnknown: "Couldn't check whether two42 has a backup of your messages. Check your connection and try again.",
   getKey: "Get a key to keep",
   noKeyHere: "Couldn't read your key on this phone. Try again.",
   keyChanged: "Your backup was changed or turned off on another phone, so this phone's key no longer opens it. Check Messages backup on that phone.",
@@ -54,6 +66,11 @@ export const BACKUP_COPY = {
   newKeyPasskeyBody:
     "Your old key stops working. Save the new one where you keep your keys. Your phone asks for your passkey, so it opens the new backup too.",
   newKeyDeclined: "Nothing was changed. Your old key still works.",
+  newKeyTryAgain: "Your passkey couldn't be used just now, so nothing was changed. Try again.",
+  unseenTitle: "See your new key",
+  unseenBody:
+    "The app closed before it showed you your new Messages key. A key you saved before may no longer open your backup. You can also see your key in Settings, under Messages backup.",
+  unseenShow: "Show my key",
   newKeyNeedsPasskey:
     "This phone or your password app can't use your passkey, so nothing was changed. To use a key alone, turn off backup, then turn it on with a key.",
 } as const;

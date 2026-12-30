@@ -30,22 +30,38 @@ export function backupKeyIdName(profileId: string): string {
 /** The Messages key sealed for one passkey: its credential id, and what its secret opens. */
 export type SealedKey = { id: string; sealed: Uint8Array };
 
-/** `passkey` is stored with the backup, so an upload tried again after a lost answer stores it too. */
-export type HeldKeyId = { keyId: string; confirmed: boolean; passkey?: SealedKey };
+/**
+ * `passkey` is stored with the backup, so an upload tried again after a lost answer stores it too.
+ * `replaces` names the backups that first upload was to take the place of, so one tried again
+ * leaves any other alone. `unseen` until the person has been shown this key.
+ */
+export type HeldKeyId = { keyId: string; confirmed: boolean; passkey?: SealedKey; replaces?: string[]; unseen?: boolean };
 
-export function heldKeyIdBytes({ keyId, confirmed, passkey }: HeldKeyId): Uint8Array {
+export function heldKeyIdBytes({ passkey, ...held }: HeldKeyId): Uint8Array {
   const kept = passkey ? { id: passkey.id, sealed: toBytea(passkey.sealed) } : undefined;
-  return new TextEncoder().encode(JSON.stringify({ keyId, confirmed, passkey: kept }));
+  return new TextEncoder().encode(JSON.stringify({ ...held, passkey: kept }));
 }
 
 export function parseHeldKeyId(bytes: Uint8Array | null): HeldKeyId | null {
   if (!bytes) return null;
   try {
-    const held = JSON.parse(new TextDecoder().decode(bytes)) as { keyId?: unknown; confirmed?: unknown; passkey?: { id?: unknown; sealed?: unknown } };
+    const held = JSON.parse(new TextDecoder().decode(bytes)) as {
+      keyId?: unknown;
+      confirmed?: unknown;
+      passkey?: { id?: unknown; sealed?: unknown };
+      replaces?: unknown;
+      unseen?: unknown;
+    };
     if (typeof held.keyId !== "string" || !isUuid(held.keyId)) return null;
     const sealed = fromBytea(held.passkey?.sealed);
     const id = held.passkey?.id;
-    return { keyId: held.keyId, confirmed: held.confirmed === true, ...(sealed && typeof id === "string" ? { passkey: { id, sealed } } : {}) };
+    return {
+      keyId: held.keyId,
+      confirmed: held.confirmed === true,
+      ...(sealed && typeof id === "string" ? { passkey: { id, sealed } } : {}),
+      ...(Array.isArray(held.replaces) ? { replaces: held.replaces.filter(isUuid) } : {}),
+      ...(held.unseen === true ? { unseen: true } : {}),
+    };
   } catch {
     return null;
   }
@@ -100,11 +116,19 @@ export function keyBytes(key: string): Uint8Array {
  * What the phone remembers about backing up, beside its conversations.
  * `decided`: this phone made the backup, restored it, or started fresh, so it
  * never offers to restore. `keyId`: the random id stored with the backup for
- * the key this phone keeps, never derived from the key.
+ * the key this phone keeps, never derived from the key. `fresh`: the person
+ * chose Start fresh, and this phone has had no backup on since.
  */
-export type BackupRecord = { on: boolean; offeredAt: string | null; remindedAt: string | null; decided: boolean; keyId: string | null };
+export type BackupRecord = {
+  on: boolean;
+  offeredAt: string | null;
+  remindedAt: string | null;
+  decided: boolean;
+  keyId: string | null;
+  fresh: boolean;
+};
 
-export const NO_BACKUP_RECORD: BackupRecord = { on: false, offeredAt: null, remindedAt: null, decided: false, keyId: null };
+export const NO_BACKUP_RECORD: BackupRecord = { on: false, offeredAt: null, remindedAt: null, decided: false, keyId: null, fresh: false };
 
 export function parseBackupRecord(raw: string | null): BackupRecord {
   if (!raw) return { ...NO_BACKUP_RECORD };
@@ -116,6 +140,7 @@ export function parseBackupRecord(raw: string | null): BackupRecord {
       remindedAt: typeof r.remindedAt === "string" ? r.remindedAt : null,
       decided: r.decided === true,
       keyId: typeof r.keyId === "string" ? r.keyId : null,
+      fresh: r.fresh === true,
     };
   } catch {
     return { ...NO_BACKUP_RECORD };
@@ -128,10 +153,11 @@ export const REMIND_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * What Messages shows before the list. `restore` while a backup a passkey opens is stored and
  * this phone hasn't made, restored or passed on one, `restoreKey` when only the key opens it;
- * `offer` the first time; `remind` once, a week after Not now. `stored` is how the stored backup
- * opens, null when it couldn't be read.
+ * `offer` the first time; `remind` once, a week after Not now; `unseenKey` when the app was closed
+ * before it showed the person the key it made. `stored` is how the stored backup opens, null when
+ * it couldn't be read.
  */
-export type BackupPrompt = "restore" | "restoreKey" | "offer" | "remind" | "none";
+export type BackupPrompt = "restore" | "restoreKey" | "offer" | "remind" | "unseenKey" | "none";
 
 export function backupPrompt(record: BackupRecord, stored: "passkey" | "key" | "none" | null, now: Date): BackupPrompt {
   if (record.on) return "none";

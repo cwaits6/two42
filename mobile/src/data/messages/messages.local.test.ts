@@ -264,13 +264,30 @@ describe("Messages against a local stack", () => {
     await admin.from("messages_backup_tries").delete().eq("org_id", mia.viewer.orgId).eq("profile_id", mia.viewer.userId);
     const first = mia.newPhone(passkeys);
     await expect(first.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });
-    await expect(first.turnOnBackup(mia.viewer, "passkey")).resolves.toMatchObject({ ok: true, stored: true });
+    // The last test's backup is still stored, so this phone replaces it only after Start fresh and a yes.
+    const asked = await first.turnOnBackup(mia.viewer, "passkey");
+    if (asked.ok || asked.why !== "stored") throw new Error("not asked");
+    await first.startFresh(mia.viewer);
+    await expect(first.turnOnBackup(mia.viewer, "passkey", asked.stored.keyId)).resolves.toMatchObject({ ok: true, stored: true });
     expect((await row()).data).toMatchObject({ passkey_id: expect.any(String), passkey_sealed_key: expect.any(String) });
 
     const second = mia.newPhone(passkeys);
     await expect(second.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });
     await expect(second.backupPrompt(mia.viewer)).resolves.toBe("restore");
     await expect(second.restoreWithPasskey(mia.viewer)).resolves.toEqual({ ok: true });
+
+    const server = createMessagesServer(mia.client);
+    const { orgId, userId } = mia.viewer;
+    const good = await server.storedBackup(orgId, userId);
+    if (!good || good === "none" || !good.passkey) throw new Error("no passkey stored");
+    // A write that doesn't name the stored backup leaves it, by the table's own key.
+    await expect(server.replaceBackup(orgId, userId, randomUUID(), new Uint8Array([1]), null, [])).resolves.toBe("changed");
+    await expect(server.replaceBackup(orgId, userId, randomUUID(), new Uint8Array([1]), null, [randomUUID()])).resolves.toBe("changed");
+    await expect(server.storedBackup(orgId, userId)).resolves.toEqual(good);
+    await expect(server.savePasskey(orgId, userId, good.keyId, { ...good.passkey, id: "b3RoZXI" })).resolves.toBe(true);
+    await second.backupPrompt(mia.viewer);
+    for (let tries = 0; tries < 50 && (await row()).data?.passkey_id !== good.passkey.id; tries += 1) await wait(100);
+    await expect(server.storedBackup(orgId, userId)).resolves.toEqual(good);
 
     const old = await mia.client
       .from("messages_backups")
@@ -280,5 +297,6 @@ describe("Messages against a local stack", () => {
       .select("updated_at");
     expect(old.data).toHaveLength(1);
     expect((await row()).data).toEqual({ passkey_id: null, passkey_sealed_key: null });
+    await expect(second.makeNewKey(mia.viewer)).resolves.toEqual({ ok: false, why: "changed" });
   });
 });

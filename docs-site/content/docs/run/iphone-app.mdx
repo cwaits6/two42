@@ -554,6 +554,8 @@ The same file and the same **Associated Domains** entitlement let the app make a
 
 The app turns on Messages backup with a passkey, so most people never see a key (see [Back up your messages](/docs/use/messages-backup)). Passkeys are off in Supabase until the operator turns them on. While they are off, **Turn on backup** shows a key to keep instead, with no error, and a backup someone already turned on with a passkey still opens with it.
 
+**Leave them off until people can see and remove their passkeys.** two42 has no page for that yet. Someone who gets hold of a member's signed-in session can add a passkey of their own to that account, and the member could neither see it nor remove it. two42's hosted service keeps passkeys off for the same reason.
+
 The passkey belongs to the web app's address, the one in `EXPO_PUBLIC_API_URL`. In the Supabase dashboard, open **Authentication** › **Passkeys** and set:
 
 | Setting | Value on the hosted service |
@@ -565,7 +567,7 @@ The passkey belongs to the web app's address, the one in `EXPO_PUBLIC_API_URL`. 
 
 If you run your own copy, use your web app's own address for the ID, with no `https://`, and for the origin.
 
-**Never change the Relying Party ID once anyone has a passkey.** Every passkey stops working for good, and a backup then opens only with its Messages key. When the ID isn't the address the app talks to, the app makes no passkey and shows a key instead.
+**Never change the Relying Party ID once anyone has a passkey.** Every passkey stops working for good, and a backup then opens only with its Messages key. Any page on that address can ask for the same passkey, so host nothing there but two42, and don't add scripts from elsewhere. When the ID isn't the address the app talks to, the app makes no passkey and shows a key instead.
 
 `APPLE_TEAM_ID` and `EXPO_PUBLIC_API_URL`, above, have to be set too. Passkeys for backup need iOS 18 or later; an earlier iPhone gets the key.
 

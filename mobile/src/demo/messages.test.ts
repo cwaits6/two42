@@ -577,6 +577,15 @@ describe("the demo's event chats", () => {
 describe("the demo backup", () => {
   afterEach(() => Object.assign(demoBackup, { stored: null, passkey: "works" }));
 
+  it("never replaces a stored backup before Start fresh", async () => {
+    const { backend } = setup();
+    demoBackup.stored = "key";
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "off", passkey: false, stored: "key" });
+    await expect(backend.turnOnBackup(viewer, "passkey")).resolves.toMatchObject({ ok: false, why: "stored", stored: { opens: "key", fresh: false } });
+    await expect(backend.restoreBackup(viewer, DEMO_MESSAGES_KEY)).resolves.toEqual({ ok: true });
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "on", passkey: false });
+  });
+
   it("restores only while a backup is stored", async () => {
     const { backend } = setup();
     await backend.turnOnBackup(viewer, "key");
@@ -604,7 +613,12 @@ describe("the demo backup", () => {
     await expect(backend.backupPrompt(oliver)).resolves.toBe("restore");
     await backend.startFresh(oliver);
     await expect(backend.backupPrompt(oliver)).resolves.toBe("offer");
-    await expect(backend.turnOnBackup(oliver, "passkey")).resolves.toMatchObject({ ok: true, stored: false });
+    const asked = await backend.turnOnBackup(oliver, "passkey");
+    expect(asked).toMatchObject({ ok: false, why: "stored", stored: { opens: "passkey", fresh: true } });
+    await expect(backend.turnOnBackup(oliver, "passkey", !asked.ok && asked.why === "stored" ? asked.stored.keyId : "")).resolves.toMatchObject({
+      ok: true,
+      stored: false,
+    });
     await expect(backend.backupStatus(oliver)).resolves.toEqual({ state: "waiting", passkey: true });
     advance(DEMO_WAITING_MS);
     await expect(backend.backupStatus(oliver)).resolves.toEqual({ state: "on", passkey: true });
@@ -614,6 +628,7 @@ describe("the demo backup", () => {
   it.each([
     ["declined", { ok: false, why: "declined" }],
     ["needs_key", { ok: false, why: "needs_key" }],
+    ["try_again", { ok: false, why: "needs_key" }],
     ["offline", { ok: false, why: "failed", message: "Couldn’t turn on backup. Check your connection and try again." }],
   ] as const)("a passkey that is %s leaves backup off", async (passkey, outcome) => {
     const { backend } = setup();

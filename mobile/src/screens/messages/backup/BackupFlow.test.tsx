@@ -20,6 +20,8 @@ jest.mock("@/services", () => ({
     restoreBackup: jest.fn(),
     restoreWithPasskey: jest.fn(),
     startFresh: jest.fn(async () => {}),
+    backupKey: jest.fn(),
+    keySeen: jest.fn(async () => {}),
   },
 }));
 
@@ -64,6 +66,7 @@ beforeEach(() => {
   jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true);
   jest.mocked(backend.dismissBackupOffer).mockResolvedValue(undefined);
   jest.mocked(backend.startFresh).mockResolvedValue(undefined);
+  jest.mocked(backend.keySeen).mockResolvedValue(undefined);
   turnOn.mockResolvedValue(MADE);
   makeNewKey.mockResolvedValue(MADE);
 });
@@ -96,8 +99,14 @@ describe("the offer", () => {
     const onDone = await open("offer");
     expect(screen.queryByText("Backup is on.")).toBeNull();
     await tap("Turn on backup");
-    expect(turnOn.mock.calls).toEqual([[viewer, "passkey"]]);
+    expect(turnOn.mock.calls).toEqual([[viewer, "passkey", undefined]]);
     expect(screen.getByText("Backup is on.")).toBeTruthy();
+    // It says what happens without the passkey, and where a key to keep is.
+    expect(
+      screen.getByText(
+        "On a new phone, sign in and use your passkey to bring your messages back. Without your passkey or a key, your messages can't be opened. You can get a key to keep in Settings, under Messages backup.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByTestId("messages-key")).toBeNull();
     expect(mainButtons()).toEqual(["Done"]);
     await tap("Done");
@@ -120,8 +129,8 @@ describe("the offer", () => {
     await open("offer");
     await tap("Turn on backup");
     expect(turnOn.mock.calls).toEqual([
-      [viewer, "passkey"],
-      [viewer, "key"],
+      [viewer, "passkey", undefined],
+      [viewer, "key", undefined],
     ]);
     expect(screen.getByText("Your Messages key")).toBeTruthy();
     expect(screen.getByText(KEY_NOTICE)).toBeTruthy();
@@ -186,7 +195,7 @@ describe("the key page", () => {
 
   it("shows the key, where to keep it and what happens without it", async () => {
     await openKey();
-    expect(turnOn.mock.calls).toEqual([[viewer, "key"]]);
+    expect(turnOn.mock.calls).toEqual([[viewer, "key", undefined]]);
     for (const group of DASHED.split("-")) expect(screen.getByText(group)).toBeTruthy();
     expect(
       screen.getByText(
@@ -216,6 +225,15 @@ describe("the key page", () => {
     expect(mainButtons()).toEqual(["Done"]);
     await act(async () => jest.advanceTimersByTime(2000));
     expect(labels()).toEqual(["Copy again", "Done", "Share"]);
+    expect(backend.keySeen).not.toHaveBeenCalled();
+    await tap("Done");
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes when the phone couldn't note that the key was seen", async () => {
+    jest.mocked(backend.keySeen).mockRejectedValueOnce(new Error("no keychain"));
+    const onDone = await openKey();
     await tap("Done");
     expect(onDone).toHaveBeenCalledTimes(1);
   });
@@ -297,6 +315,29 @@ describe("restoring with a passkey", () => {
     expect(mainButtons()).toEqual(["Restore messages"]);
   });
 
+  it("offers Try again first when the passkey failed in a way that may pass", async () => {
+    withPasskey.mockResolvedValueOnce({ ok: false, why: "try_again" }).mockResolvedValueOnce({ ok: true });
+    const onDone = await open("restore");
+    await tap("Restore my messages");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your passkey couldn't be used just now. Try again. If it keeps happening, use a key instead.",
+    );
+    expect(screen.queryByTestId("backup-key-field")).toBeNull();
+    expect(labels()).toEqual(["Try again", "Use a key instead", "Start fresh"]);
+    expect(mainButtons()).toEqual(["Try again"]);
+    await tap("Try again");
+    expect(withPasskey).toHaveBeenCalledTimes(2);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("from Settings, Cancel leaves without choosing", async () => {
+    const onCancel = jest.fn();
+    await open("restore", { onCancel });
+    expect(labels()).toEqual(["Restore my messages", "Use a key instead", "Start fresh", "Cancel"]);
+    await tap("Cancel");
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("Use a key instead opens the key entry, and Back returns", async () => {
     await open("restore");
     await tap("Use a key instead");
@@ -371,11 +412,107 @@ describe("Start fresh", () => {
     jest.mocked(backend.startFresh).mockRejectedValueOnce(new Error("disk full"));
     await open("restore");
     await tap("Start fresh");
-    expect(screen.getByText(/^You'll get new messages from now on\./)).toBeTruthy();
+    expect(screen.getByText(/Your older backup stays on two42, and you can restore it later in Settings/)).toBeTruthy();
+    expect(screen.getByText(/If you turn on backup on this phone, the new backup replaces the older one\.$/)).toBeTruthy();
     await press(screen.getByTestId("backup-start-fresh-confirm"));
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t save that on this phone. Try again.");
     await press(screen.getByTestId("backup-start-fresh-confirm"));
     expect(screen.getByText(OFFER)).toBeTruthy();
+  });
+});
+
+describe("turning on while a backup this phone hasn't restored is stored", () => {
+  const stored = (opens: "passkey" | "key", fresh: boolean): BackupMade => ({ ok: false, why: "stored", stored: { keyId: "k1", opens, fresh } });
+  const NOTICE = "two42 already has a backup of your messages. Restore it first, so it isn't lost.";
+
+  it.each([
+    ["Turn on backup", "passkey", "Restore my messages"],
+    ["Turn on backup", "key", "Restore messages"],
+    ["Use a key instead", "passkey", "Restore my messages"],
+    ["Use a key instead", "key", "Restore messages"],
+  ] as const)("%s goes to restoring the one a %s opens", async (button, opens, main) => {
+    turnOn.mockResolvedValue(stored(opens, false));
+    await open("offer", { onCancel: jest.fn() });
+    await tap(button);
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+    expect(mainButtons()).toEqual([main]);
+    expect(turnOn).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Backup is on.")).toBeNull();
+  });
+
+  it.each([
+    ["Turn on backup", "passkey", "backup-on"],
+    ["Use a key instead", "key", "backup-key"],
+  ] as const)("after Start fresh, %s asks before it replaces the older one", async (button, how, next) => {
+    turnOn.mockResolvedValueOnce(stored("passkey", true));
+    await open("restore");
+    await tap("Start fresh");
+    await press(screen.getByTestId("backup-start-fresh-confirm"));
+    await tap(button);
+    expect(screen.getByText("Replace your older backup?")).toBeTruthy();
+    expect(screen.getByText(/that backup is deleted and can't be recovered\.$/)).toBeTruthy();
+    expect(labels()).toEqual(["Restore my messages", "Replace the older backup", "Not now"]);
+    expect(mainButtons()).toEqual(["Restore my messages"]);
+    expect(turnOn).toHaveBeenCalledTimes(1);
+    await tap("Replace the older backup");
+    expect(turnOn).toHaveBeenLastCalledWith(viewer, how, "k1");
+    expect(screen.getByTestId(next)).toBeTruthy();
+  });
+
+  it("keeps the yes when the passkey can't do it and a key is made instead", async () => {
+    turnOn.mockResolvedValueOnce(stored("key", true)).mockResolvedValueOnce({ ok: false, why: "needs_key" });
+    await open("offer");
+    await tap("Turn on backup");
+    await tap("Replace the older backup");
+    expect(turnOn).toHaveBeenLastCalledWith(viewer, "key", "k1");
+    expect(screen.getByTestId("messages-key")).toBeTruthy();
+  });
+
+  it("the question can go back to restoring, or be left with nothing changed", async () => {
+    turnOn.mockResolvedValue(stored("passkey", true));
+    const onDone = await open("offer");
+    await tap("Turn on backup");
+    await tap("Restore my messages");
+    expect(screen.getByTestId("backup-restore")).toBeTruthy();
+    expect(withPasskey).not.toHaveBeenCalled();
+    await tap("Start fresh");
+    await press(screen.getByTestId("backup-start-fresh-confirm"));
+    await tap("Turn on backup");
+    await tap("Not now");
+    expect(onDone).toHaveBeenCalledTimes(1);
+    for (const call of turnOn.mock.calls) expect(call[2]).toBeUndefined();
+  });
+});
+
+describe("a key the app closed before showing", () => {
+  it("says so, and shows it on a tap", async () => {
+    jest.mocked(backend.backupKey).mockResolvedValue({ ok: true, key: KEY, stored: false });
+    const onDone = await open("unseenKey");
+    expect(screen.getByText("See your new key")).toBeTruthy();
+    expect(screen.queryByTestId("messages-key")).toBeNull();
+    expect(labels()).toEqual(["Show my key", "Not now"]);
+    expect(mainButtons()).toEqual(["Show my key"]);
+    await tap("Show my key");
+    expect(screen.getByTestId("messages-key")).toBeTruthy();
+    expect(screen.getByText(NOT_CONFIRMED)).toBeTruthy();
+    expect(backend.keySeen).not.toHaveBeenCalled();
+    await tap("Done");
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("isn't offered again after Not now", async () => {
+    const onDone = await open("unseenKey");
+    await tap("Not now");
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why when another phone has replaced the backup it opened", async () => {
+    jest.mocked(backend.backupKey).mockResolvedValue({ ok: false, why: "changed" });
+    await open("unseenKey");
+    await tap("Show my key");
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Your backup was changed or turned off on another phone/);
   });
 });
 
@@ -401,6 +538,11 @@ describe("a new key", () => {
     [
       { ok: false, why: "needs_key" },
       "This phone or your password app can't use your passkey, so nothing was changed. To use a key alone, turn off backup, then turn it on with a key.",
+    ],
+    [{ ok: false, why: "try_again" }, "Your passkey couldn't be used just now, so nothing was changed. Try again."],
+    [
+      { ok: false, why: "changed" },
+      "Your backup was changed or turned off on another phone, so this phone's key no longer opens it. Check Messages backup on that phone.",
     ],
     [{ ok: false, why: "failed", message: "Couldn’t back up your messages. Try again." }, "Couldn’t back up your messages. Try again."],
   ] as const)("says nothing changed: %j", async (result, message) => {

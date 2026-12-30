@@ -11,7 +11,8 @@ import { MESSAGES_ROUTE } from "./server";
 /**
  * "two42 messages backup v1", padded with zeros to 32 bytes. Fixed and public: a passkey gives
  * its own secret for it, and signing in must ask for the same one before it knows who is there.
- * Changing it leaves every backup sealed for a passkey unopenable by it.
+ * Changing it leaves every backup sealed for a passkey unopenable by it. Code on the web app's own
+ * pages could ask the same passkey for the same secret, so the web app must never use this salt.
  */
 export const PASSKEY_SALT = "dHdvNDIgbWVzc2FnZXMgYmFja3VwIHYxAAAAAAAAAAA";
 const SECRET_BYTES = 32;
@@ -20,10 +21,10 @@ const SECRET_BYTES = 32;
 export type PasskeySecret = { ok: true; id: string; secret: Uint8Array };
 
 /**
- * `needs_key` when no passkey can do this here, so the key has to; `offline` when the server gave
- * no answer, so trying again may work.
+ * `needs_key` when no passkey can do this here, so the key has to; `try_again` when the phone or the
+ * password app failed in a way that may pass; `offline` when the server gave no answer.
  */
-export type NoSecret = { ok: false; why: "declined" | "needs_key" | "offline" };
+export type NoSecret = { ok: false; why: "declined" | "needs_key" | "try_again" | "offline" };
 
 export type Passkeys = {
   /** The secret of the person's one passkey, made now if they have none. */
@@ -80,6 +81,14 @@ function needsKey(step: string, code: unknown): NoSecret {
   return no("needs_key");
 }
 
+/** The module's own answers that come out the same however often it is asked. */
+const LASTING = new Set(["TooOld", "BadInput", "NoAttestation", "OtherCredential"]);
+
+function mayPass(step: string, code: unknown): NoSecret {
+  needsKey(step, code);
+  return no("try_again");
+}
+
 type AuthFailure = { name?: string; status?: number; code?: string };
 
 /** Status 0 is a request that got no answer; every other failure is the server saying no. */
@@ -94,7 +103,8 @@ export function createPasskeys({ native, host, auth, random }: PasskeyDeps): Pas
   let offerNew = false;
 
   function stopped(result: PasskeyStopped, step: string): NoSecret {
-    return result.result === "failed" ? needsKey(step, result.code) : no("declined");
+    if (result.result !== "failed") return no("declined");
+    return LASTING.has(result.code) ? needsKey(step, result.code) : mayPass(step, result.code);
   }
 
   async function secretOfOne(ids: string[]): Promise<PasskeySecret | NoSecret> {
@@ -108,7 +118,7 @@ export function createPasskeys({ native, host, auth, random }: PasskeyDeps): Pas
       const secret = secretBytes(used.secret);
       return secret ? { ok: true, id: used.id, secret } : needsKey("use_passkey", "no_secret");
     } catch {
-      return needsKey("use_passkey", "threw");
+      return mayPass("use_passkey", "threw");
     }
   }
 
@@ -143,7 +153,7 @@ export function createPasskeys({ native, host, auth, random }: PasskeyDeps): Pas
         return await secretOfOne([made.id]);
       } catch {
         // The error isn't read: it could carry what was passed.
-        return needsKey("make_passkey", "threw");
+        return mayPass("make_passkey", "threw");
       }
     },
     use: (id) => secretOfOne([id]),

@@ -223,14 +223,37 @@ updates this section if the build differs.
   what opens the backup, as it does for any passkey; it still needs the
   person's two42 session to fetch the sealed key and the backup. Someone who
   can open the person's password app can sign in as them in most cases anyway.
+- **Script running on `app.two42.io`** is a limit of this design. The passkey
+  belongs to that host, so any page there, including one changed by an attacker
+  or by whoever runs the web app, can ask the browser for the same passkey with
+  the same public salt. One Face ID gives that page the secret, and with the
+  person's session it can then fetch the sealed key and the backup and open
+  both. Nothing in the passkey tells the app's request from a page's. So the
+  web app never requests PRF with the backup salt, and signing in with a
+  passkey there asks for no PRF output at all: a change that does either is
+  refused in review. The rule keeps two42's own code honest and is no defence
+  against a page an attacker controls. What two42 can truthfully say is that it
+  holds nothing that opens the backup, and that the app never sends it the
+  secret or the readable key.
 - **A stolen session** can read the sealed key and the backup and opens
-  neither. It can replace or delete both, and it can register a passkey of its
-  own, since Supabase Auth documents no second check when one is added. That
-  passkey gives a different secret, so it doesn't open what is stored.
-- **A server that lies** can hand back an old or another person's sealed key.
-  The phone checks the person and the `key_id` inside it and refuses it. It
-  can also claim that a registered passkey exists to stop one being made; the
-  person then gets the key instead.
+  neither. It can replace or delete both. It can also add a passkey of its own
+  to the account, since Supabase Auth documents no second check when one is
+  added. That passkey gives a different secret, so it opens nothing already
+  stored, but once passkeys sign people in it would be a way back into the
+  account after the session ends. The person has no page today that lists
+  their passkeys or removes one. **Passkeys stay off in the hosted project until people can see
+  and remove their passkeys.** That work is not part of turning on backup with
+  a passkey.
+- **A server that lies** can hand back another person's sealed key, or one from
+  another backup. The phone checks the person and the `key_id` inside it and
+  refuses it. It can also claim that a registered passkey exists to stop one
+  being made; the person then gets the key instead.
+- **An old backup handed back whole.** A server, or a database restored from an
+  earlier copy, can return an entire older row: its `key_id`, sealed key and
+  backup all match each other, so a new phone opens it and cannot tell that
+  newer messages are missing. A phone with backup on finds a `key_id` that
+  isn't its own and turns its backup off; an older copy under the same `key_id`
+  it does not notice, and its next upload writes the current one back.
 - **Guessing.** The key is 24 characters. Its strength comes from being
   random: drawn uniformly from a 32-character alphabet, 24 characters are 120
   bits, beyond any offline search, so the Argon2id cost matters only as a
@@ -1146,10 +1169,31 @@ front with one waiting. A phone stores nothing until it has made a key or
 restored, so a new phone never writes over the backup it could restore.
 A reinstalled app is a new phone too: when it registers as a new device it
 deletes the `key_id` the keychain kept, without which it stores nothing.
+
+**Never over a backup this phone can't open.** Turning backup on, with a passkey
+or a key, reads the stored row first. When one is there under a `key_id` this
+phone doesn't hold, nothing changes and the person is sent to restore it; when
+the read fails, nothing changes either. The one exception follows **Start
+fresh**: the phone names the `key_id` it would replace, the person says yes to
+that, and only that row is replaced. The write itself carries the check: an
+update that matches only the `key_id` just read, then an insert, which the
+table's primary key refuses while any other row is there. So a backup another
+phone stores in between is left alone.
+
 When no answer comes to the first store of a new key's backup, the phone keeps
-the key as unconfirmed and stores the backup again every 30 seconds, when the
-app comes back to the front, after a restart and before a sign-out, until the
-server confirms it.
+the key as unconfirmed, with the `key_id` it was replacing, and stores the
+backup again every 30 seconds, when the app comes back to the front, after a
+restart and before a sign-out, until the server confirms it. Each try replaces
+only the row it was replacing or its own, or adds one when there is none. When
+another phone has stored a backup since, this phone turns its own backup off.
+A key made to be read, and not yet shown when the app closed, is marked in the
+keychain beside its id; Messages offers to show it the next time it opens.
+
+**The sealed key is checked.** Each time Messages comes into view, a phone with
+backup on compares the stored `passkey_id` and `passkey_sealed_key` with what it
+holds under the same `key_id`, and writes its own back when they differ.
+Otherwise the passkey would open nothing while Settings says backup is on. A
+phone that restored with the key trusts the values the server held then.
 
 **The try limit.** The server cannot tell a right key from a wrong one, so it
 counts reads of the ciphertext instead: `messages_backup_fetch()` hands it out
@@ -1163,7 +1207,9 @@ cost 19 MiB and two passes.
 **Making a new key** seals a new backup with it in place of the last one, with a
 new `key_id`, so the old key opens nothing. When a passkey opened the old
 backup, the phone asks for it first and seals the new key for it, in the same
-write as the backup; with no secret, nothing changes. An app that knows nothing
+write as the backup; with no secret, nothing changes. A phone whose `key_id` is
+no longer the stored one makes no key: another phone has replaced the backup or
+turned it off, so this one turns its own off. An app that knows nothing
 of passkeys writes only the backup and its `key_id`, and a trigger then drops
 the sealed copy of the old key. A phone keeps the backup current
 only with an update that matches its own `key_id`; when that update finds no

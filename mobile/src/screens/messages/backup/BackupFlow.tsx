@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import type { Restored } from "@/data/messages/types";
+import type { BackupMade, Restored, UnrestoredBackup } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { formatEventTime } from "@/shared/zone";
 import { backend } from "@/services";
@@ -15,14 +15,30 @@ import { KeyPage } from "./KeyPage";
 import { Failure, Page } from "./Page";
 
 type Step =
-  | { at: "offer" | "newKey" | "on" | "waiting" | "restore" | "startFresh" }
+  | { at: "offer" | "newKey" | "on" | "waiting" | "startFresh" | "unseenKey" }
   /** `alone`: opened by itself, since a passkey couldn't do it. */
   | { at: "key"; key: string; stored: boolean; alone: boolean }
-  | { at: "restoreKey"; alone: boolean };
+  /** `found`: opened by itself, since turning on backup found one stored. */
+  | { at: "restore"; found: boolean }
+  | { at: "restoreKey"; alone: boolean; found: boolean }
+  /** After Start fresh: asks before the backup `keyId` names is replaced. */
+  | { at: "replace"; keyId: string; how: "passkey" | "key" };
+
+const restoring = (opens: "passkey" | "key", found: boolean): Step =>
+  opens === "passkey" ? { at: "restore", found } : { at: "restoreKey", alone: false, found };
+
+function firstStep(prompt: Prompt): Step {
+  if (prompt === "restore") return restoring("passkey", false);
+  if (prompt === "restoreKey") return restoring("key", false);
+  return { at: prompt === "remind" ? "offer" : prompt };
+}
+
+type Prompt = "restore" | "restoreKey" | "offer" | "remind" | "newKey" | "unseenKey";
 
 /**
  * Turning on backup, restoring one, and making a new key. Messages shows it before the list on a
- * new phone, the first time, and for its one reminder; Settings shows it on a tap. `onDone` leaves.
+ * new phone, the first time, for its one reminder, and when the app closed before showing a new
+ * key; Settings shows it on a tap. `onDone` leaves.
  */
 export function BackupFlow({
   viewer,
@@ -32,7 +48,7 @@ export function BackupFlow({
   onCancel,
 }: {
   viewer: Viewer;
-  prompt: "restore" | "restoreKey" | "offer" | "remind" | "newKey";
+  prompt: Prompt;
   /** For a new key: whether a passkey opens the backup it replaces. */
   passkey?: boolean;
   onDone: () => void;
@@ -41,9 +57,13 @@ export function BackupFlow({
 }) {
   // `moved` once a step has changed: the first page's focus is the screen's own.
   const [{ step, moved }, setPage] = useState<{ step: Step; moved: boolean }>({
-    step: prompt === "restoreKey" ? { at: prompt, alone: false } : { at: prompt === "remind" ? "offer" : prompt },
+    step: firstStep(prompt),
     moved: false,
   });
+  // What opens the stored backup, for the pages that go back to restoring it.
+  const [opens, setOpens] = useState<"passkey" | "key">(prompt === "restore" ? "passkey" : "key");
+  // The last try with the passkey failed in a way that may pass, so its button says Try again.
+  const [again, setAgain] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   // Set before the first await, so a second tap can't start while the first is still running.
@@ -51,6 +71,7 @@ export function BackupFlow({
 
   function setStep(next: Step) {
     setFailure(null);
+    setAgain(false);
     setPage({ step: next, moved: true });
   }
 
@@ -68,18 +89,52 @@ export function BackupFlow({
     }
   }
 
-  async function withKey(alone: boolean) {
-    const made = await backend.turnOnBackup(viewer, "key");
-    if (made.ok) setStep({ at: "key", key: made.key, stored: made.stored, alone });
+  /** Why backup isn't on. A stored backup this phone hasn't restored is offered first, or asked about after Start fresh. */
+  function notOn(made: Exclude<BackupMade, { ok: true }>, how: "passkey" | "key") {
+    if (made.why === "stored") toStored(made.stored, how);
     else setFailure(made.why === "failed" ? made.message : COPY.stillOff);
   }
 
-  const turnOn = () =>
-    once("passkey", async () => {
-      const made = await backend.turnOnBackup(viewer, "passkey");
-      if (made.ok) setStep({ at: made.stored ? "on" : "waiting" });
-      else if (made.why === "needs_key") await withKey(true);
-      else setFailure(made.why === "failed" ? made.message : COPY.stillOff);
+  function toStored(stored: UnrestoredBackup, how: "passkey" | "key") {
+    setOpens(stored.opens);
+    setStep(stored.fresh ? { at: "replace", keyId: stored.keyId, how } : restoring(stored.opens, true));
+  }
+
+  async function withKey(alone: boolean, replacing?: string) {
+    const made = await backend.turnOnBackup(viewer, "key", replacing);
+    if (made.ok) setStep({ at: "key", key: made.key, stored: made.stored, alone });
+    else notOn(made, "key");
+  }
+
+  async function withPasskey(replacing?: string) {
+    const made = await backend.turnOnBackup(viewer, "passkey", replacing);
+    if (made.ok) setStep({ at: made.stored ? "on" : "waiting" });
+    else if (made.why === "needs_key") await withKey(true, replacing);
+    else notOn(made, "passkey");
+  }
+
+  const turnOn = (how: "passkey" | "key", replacing?: string) =>
+    once(how, () => (how === "key" ? withKey(false, replacing) : withPasskey(replacing)));
+
+  const showKey = () =>
+    once("show", async () => {
+      const held = await backend.backupKey(viewer);
+      if (held.ok) setStep({ at: "key", key: held.key, stored: held.stored, alone: false });
+      else setFailure(held.why === "changed" ? COPY.keyChanged : COPY.noKeyHere);
+    });
+
+  async function keySeen() {
+    // Messages opens even when this couldn't be kept: the key is only offered again.
+    await backend.keySeen(viewer).catch(() => undefined);
+    onDone();
+  }
+
+  /** Not now: the offer, or its reminder, is done with. */
+  const notNow = () =>
+    once("dismiss", async () => {
+      // Messages opens even when the choice couldn't be kept: the offer only comes again.
+      await backend.dismissBackupOffer(viewer).catch(() => undefined);
+      onDone();
     });
 
   const newKey = () =>
@@ -87,12 +142,16 @@ export function BackupFlow({
       const made = await backend.makeNewKey(viewer);
       if (made.ok) setStep({ at: "key", key: made.key, stored: made.stored, alone: false });
       else if (made.why === "needs_key") setFailure(COPY.newKeyNeedsPasskey);
+      else if (made.why === "try_again") setFailure(COPY.newKeyTryAgain);
+      else if (made.why === "changed") setFailure(COPY.keyChanged);
       else setFailure(made.why === "failed" ? made.message : COPY.newKeyDeclined);
     });
 
   /** What a try that restored nothing says; a passkey that can't do it opens the key entry instead. */
   function notRestored(result: Exclude<Restored, { ok: true }>) {
-    if (result.why === "needs_key") setStep({ at: "restoreKey", alone: true });
+    setAgain(result.why === "try_again");
+    if (result.why === "needs_key") setStep({ at: "restoreKey", alone: true, found: false });
+    else if (result.why === "try_again") setFailure(COPY.passkeyFailed);
     else if (result.why === "declined") setFailure(COPY.notRestored);
     else if (result.why === "wrong_key") setFailure(COPY.wrongKey);
     else if (result.why === "wait") setFailure(waitMessage(formatEventTime(result.until, viewer.timeZone)));
@@ -116,13 +175,29 @@ export function BackupFlow({
     />
   );
 
+  // From Settings, the way back without choosing. Messages has none: it asks before the list.
+  const cancel = onCancel ? (
+    <Button kind="plain" label={COPY.cancel} disabled={busy !== null} testID="backup-cancel" onPress={onCancel} />
+  ) : null;
+
   switch (step.at) {
+    case "unseenKey":
+      return (
+        <Page key="unseenKey" testID="backup-unseen-key" title={COPY.unseenTitle} body={COPY.unseenBody} focus={moved}>
+          <Failure message={failure} />
+          <View style={styles.actions}>
+            <Button label={COPY.unseenShow} busy={busy === "show"} disabled={busy !== null} onPress={showKey} testID="backup-show-new-key" />
+            <Button kind="plain" label={COPY.notNow} disabled={busy !== null} onPress={() => once("seen", keySeen)} testID="backup-not-now" />
+          </View>
+        </Page>
+      );
+
     case "key":
       return (
         <KeyPage
           messagesKey={step.key}
           notices={[...(step.alone ? [COPY.keyNotice] : []), ...(step.stored ? [] : [COPY.waitingBody])]}
-          onDone={onDone}
+          onDone={() => void once("seen", keySeen)}
         />
       );
 
@@ -143,11 +218,12 @@ export function BackupFlow({
     case "restore":
       return (
         <Page key="restore" testID="backup-restore" title={COPY.restoreTitle} body={COPY.restoreBody} focus={moved}>
+          <Found shown={step.found} />
           <Failure message={failure} />
           <Restoring shown={busy !== null} />
           <View style={styles.actions}>
             <Button
-              label={COPY.restoreMine}
+              label={again ? COPY.tryAgain : COPY.restoreMine}
               busy={busy === "passkey"}
               disabled={busy !== null}
               onPress={() => restore("passkey", () => backend.restoreWithPasskey(viewer))}
@@ -157,10 +233,11 @@ export function BackupFlow({
               kind="secondary"
               label={COPY.useKey}
               disabled={busy !== null}
-              onPress={() => setStep({ at: "restoreKey", alone: false })}
+              onPress={() => setStep({ at: "restoreKey", alone: false, found: false })}
               testID="backup-use-key"
             />
             {startFresh}
+            {cancel}
           </View>
         </Page>
       );
@@ -174,6 +251,7 @@ export function BackupFlow({
           body={step.alone ? COPY.restoreKeyNotice : COPY.restoreKeyBody}
           focus={moved}
         >
+          <Found shown={step.found} />
           <KeyEntry
             busy={busy === "key"}
             error={failure}
@@ -181,10 +259,11 @@ export function BackupFlow({
             onRestore={(typed) => restore("key", () => backend.restoreBackup(viewer, typed))}
           />
           <View style={styles.actions}>
-            {prompt === "restore" ? (
-              <Button kind="plain" label={COPY.back} disabled={busy !== null} onPress={() => setStep({ at: "restore" })} testID="backup-back" />
+            {opens === "passkey" ? (
+              <Button kind="plain" label={COPY.back} disabled={busy !== null} onPress={() => setStep(restoring(opens, false))} testID="backup-back" />
             ) : null}
             {startFresh}
+            {cancel}
           </View>
         </Page>
       );
@@ -213,9 +292,28 @@ export function BackupFlow({
               kind="plain"
               label={COPY.back}
               disabled={busy !== null}
-              onPress={() => setStep(prompt === "restore" ? { at: "restore" } : { at: "restoreKey", alone: false })}
+              onPress={() => setStep(restoring(opens, false))}
               testID="backup-back"
             />
+          </View>
+        </Page>
+      );
+
+    case "replace":
+      return (
+        <Page key="replace" testID="backup-replace" title={COPY.replaceTitle} body={COPY.replaceBody} focus={moved}>
+          <Failure message={failure} />
+          <View style={styles.actions}>
+            <Button label={COPY.restoreMine} disabled={busy !== null} onPress={() => setStep(restoring(opens, false))} testID="backup-restore-open" />
+            <Button
+              kind="danger"
+              label={COPY.replace}
+              busy={busy === "passkey" || busy === "key"}
+              disabled={busy !== null}
+              onPress={() => turnOn(step.how, step.keyId)}
+              testID="backup-replace-confirm"
+            />
+            {cancel ?? <Button kind="plain" label={COPY.notNow} disabled={busy !== null} onPress={notNow} testID="backup-not-now" />}
           </View>
         </Page>
       );
@@ -242,36 +340,24 @@ export function BackupFlow({
         <Page key="offer" testID="backup-offer" title={COPY.offerTitle} body={COPY.offerBody} focus={moved}>
           <Failure message={failure} />
           <View style={styles.actions}>
-            <Button label={COPY.turnOn} busy={busy === "passkey"} disabled={busy !== null} onPress={turnOn} testID="backup-turn-on" />
+            <Button label={COPY.turnOn} busy={busy === "passkey"} disabled={busy !== null} onPress={() => turnOn("passkey")} testID="backup-turn-on" />
             <Button
               kind="secondary"
               label={COPY.useKey}
               busy={busy === "key"}
               disabled={busy !== null}
-              onPress={() => once("key", () => withKey(false))}
+              onPress={() => turnOn("key")}
               testID="backup-use-key"
             />
-            {onCancel ? (
-              <Button kind="plain" label={COPY.cancel} disabled={busy !== null} testID="backup-cancel" onPress={onCancel} />
-            ) : (
-              <Button
-                kind="plain"
-                label={COPY.notNow}
-                disabled={busy !== null}
-                testID="backup-not-now"
-                onPress={() =>
-                  once("dismiss", async () => {
-                    // Messages opens even when the choice couldn't be kept: the offer only comes again.
-                    await backend.dismissBackupOffer(viewer).catch(() => undefined);
-                    onDone();
-                  })
-                }
-              />
-            )}
+            {cancel ?? <Button kind="plain" label={COPY.notNow} disabled={busy !== null} onPress={notNow} testID="backup-not-now" />}
           </View>
         </Page>
       );
   }
+}
+
+function Found({ shown }: { shown: boolean }) {
+  return shown ? <Text variant="callout">{COPY.storedNotice}</Text> : null;
 }
 
 function Restoring({ shown }: { shown: boolean }) {

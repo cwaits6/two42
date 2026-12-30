@@ -15,11 +15,11 @@ import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
-/** Settings › Messages backup: turn it on or off, see the key, and make a new one. */
+/** Settings › Messages backup: turn it on or off, restore one this phone hasn't, see the key, and make a new one. */
 export default function MessagesBackup() {
   const viewer = useViewer();
   const { state, reload } = useLoad(() => backend.backupStatus(viewer), [viewer.userId], "/profile/messages-backup");
-  const [choosing, setChoosing] = useState<"offer" | "newKey" | { key: string } | null>(null);
+  const [choosing, setChoosing] = useState<"offer" | "newKey" | "restore" | "restoreKey" | { key: string; stored: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -27,9 +27,20 @@ export default function MessagesBackup() {
 
   const status = state.status === "ready" ? state.data : null;
 
+  const stored = status?.state === "off" ? status.stored : undefined;
+  const restorable = stored === "unknown" ? undefined : stored;
+  const note =
+    status?.state === "waiting" ? COPY.waitingBody : stored === "unknown" ? COPY.storedUnknown : stored ? COPY.storedHere : null;
+
   function finish() {
     setChoosing(null);
     reload();
+  }
+
+  async function keySeen() {
+    // The page closes even when this couldn't be kept: Messages only offers the key again.
+    await backend.keySeen(viewer).catch(() => undefined);
+    finish();
   }
 
   if (choosing) {
@@ -37,13 +48,14 @@ export default function MessagesBackup() {
       <>
         <Stack.Screen options={{ title: COPY.settingsTitle }} />
         {typeof choosing === "object" ? (
-          <KeyPage messagesKey={choosing.key} onDone={finish} />
+          <KeyPage messagesKey={choosing.key} notices={choosing.stored ? [] : [COPY.waitingBody]} onDone={keySeen} />
         ) : (
           <BackupFlow
             viewer={viewer}
             prompt={choosing}
             passkey={status?.passkey}
-            onCancel={() => setChoosing(null)}
+            // Read again: a new key that couldn't be made can have turned backup off here.
+            onCancel={finish}
             onDone={finish}
           />
         )}
@@ -56,7 +68,7 @@ export default function MessagesBackup() {
     setFailure(null);
     const held = await backend.backupKey(viewer);
     setBusy(false);
-    if (held.ok) return setChoosing({ key: held.key });
+    if (held.ok) return setChoosing({ key: held.key, stored: held.stored });
     setFailure(held.why === "changed" ? COPY.keyChanged : COPY.noKeyHere);
     // Backup is off here now, and the page says so.
     if (held.why === "changed") reload();
@@ -95,14 +107,14 @@ export default function MessagesBackup() {
           <Card style={styles.card} testID="messages-backup-settings">
             <Text variant="heading">{COPY.settingsTitle}</Text>
             <Text variant="bodyStrong" testID="messages-backup-status">
-              {status.state === "on" ? COPY.onTitle : status.state === "waiting" ? COPY.waitingTitle : COPY.backupOff}
+              {status.state === "on" ? COPY.onTitle : status.state === "waiting" ? COPY.waitingTitle : status.stored ? COPY.backupOffHere : COPY.backupOff}
             </Text>
             <Text variant="body" color={colors.subtle}>
               {COPY.settingsHelp}
             </Text>
-            {status.state === "waiting" ? (
-              <Text variant="callout" color={colors.subtle}>
-                {COPY.waitingBody}
+            {note ? (
+              <Text variant="callout" color={colors.subtle} testID="messages-backup-note">
+                {note}
               </Text>
             ) : null}
             {failure ? (
@@ -124,7 +136,21 @@ export default function MessagesBackup() {
                   <Button kind="danger" label={COPY.turnOff} busy={busy} testID="messages-backup-off" onPress={turnOff} />
                 </>
               ) : (
-                <Button label={COPY.turnOn} testID="messages-backup-on" onPress={() => setChoosing("offer")} />
+                <>
+                  {restorable ? (
+                    <Button
+                      label={COPY.restoreMine}
+                      testID="messages-backup-restore"
+                      onPress={() => setChoosing(restorable === "passkey" ? "restore" : "restoreKey")}
+                    />
+                  ) : null}
+                  <Button
+                    kind={restorable ? "secondary" : "primary"}
+                    label={COPY.turnOn}
+                    testID="messages-backup-on"
+                    onPress={() => setChoosing("offer")}
+                  />
+                </>
               )}
             </View>
           </Card>

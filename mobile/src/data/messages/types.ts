@@ -218,28 +218,41 @@ export type { BackupPrompt };
 /**
  * A backup made with a new Messages key. `stored` is false when the server never answered, so
  * nothing may say backup is on: the phone keeps the key and stores the backup again later.
- * `needs_key` when no passkey could do it here, and `declined` when the person cancelled: either
- * way nothing changed.
+ * Every other answer changed nothing on the server: `needs_key` when no passkey could do it here,
+ * `try_again` when the passkey failed in a way that may pass, `declined` when the person cancelled,
+ * `stored` when a backup this phone hasn't restored is there, and `changed` when another phone
+ * replaced or removed the one this phone kept, which turns backup off here.
  */
 export type BackupMade =
   | { ok: true; key: string; stored: boolean }
   | { ok: false; why: "declined" }
   | { ok: false; why: "needs_key" }
+  | { ok: false; why: "try_again" }
+  | { ok: false; why: "stored"; stored: UnrestoredBackup }
+  | { ok: false; why: "changed" }
   | { ok: false; why: "failed"; message: string };
 
-/** `waiting` while the server hasn't confirmed that it holds this phone's backup. `passkey`: whether a passkey opens it. */
-export type BackupStatus = { state: "off" | "waiting" | "on"; passkey: boolean };
+/** A stored backup this phone hasn't restored. `fresh` once the person chose Start fresh here, so it may be replaced if they say so. */
+export type UnrestoredBackup = { keyId: string; opens: "passkey" | "key"; fresh: boolean };
+
+/**
+ * `waiting` while the server hasn't confirmed that it holds this phone's backup. `passkey`: whether a
+ * passkey opens it. While `off`, `stored` is what opens a stored backup this phone hasn't restored,
+ * left out when there is none and `unknown` when that couldn't be read.
+ */
+export type BackupStatus = { state: "off" | "waiting" | "on"; passkey: boolean; stored?: "passkey" | "key" | "unknown" };
 
 export type Restored =
   | { ok: true }
   | { ok: false; why: "declined" }
   | { ok: false; why: "needs_key" }
+  | { ok: false; why: "try_again" }
   | { ok: false; why: "wrong_key" }
   | { ok: false; why: "wait"; until: string }
   | { ok: false; why: "failed"; message: string };
 
-/** `changed` when another phone made a new key or turned backup off, so this phone's opens nothing; backup is then off here. */
-export type HeldKey = { ok: true; key: string } | { ok: false; why: "changed" | "unreadable" };
+/** `stored` is false while the server hasn't confirmed the backup the key opens. `changed` when another phone made a new key or turned backup off, so this phone's opens nothing; backup is then off here. */
+export type HeldKey = { ok: true; key: string; stored: boolean } | { ok: false; why: "changed" | "unreadable" };
 
 export type BackupBackend = {
   /** What Messages shows before the list, once this phone is set up: restore, the offer, its one reminder, or nothing. */
@@ -248,14 +261,17 @@ export type BackupBackend = {
   backupStatus(viewer: Viewer): Promise<BackupStatus | null>;
   /**
    * Makes a Messages key, keeps it on this phone, and stores a backup sealed
-   * with it in place of any other: a key made before stops opening anything.
-   * With `passkey`, the person's passkey opens the backup too.
+   * with it. With `passkey`, the person's passkey opens the backup too.
+   * A stored backup this phone hasn't restored is never replaced, except after
+   * Start fresh and only the one `replacing` names, once the person agreed to that.
    */
-  turnOnBackup(viewer: Viewer, how: "passkey" | "key"): Promise<BackupMade>;
+  turnOnBackup(viewer: Viewer, how: "passkey" | "key", replacing?: string): Promise<BackupMade>;
   /** As turning on, in place of the key this backup has. A passkey that opened the old backup is asked for, and opens the new one. */
   makeNewKey(viewer: Viewer): Promise<BackupMade>;
   /** The key this phone holds, to show the person, while it still opens the stored backup as far as the phone can tell. */
   backupKey(viewer: Viewer): Promise<HeldKey>;
+  /** The person has seen the key this phone holds, so Messages no longer offers to show it. */
+  keySeen(viewer: Viewer): Promise<void>;
   /** Deletes the stored backup and the key this phone keeps. */
   turnOffBackup(viewer: Viewer): Promise<WriteResult>;
   /** Not now: the offer, or its one reminder, is done with. */
@@ -264,6 +280,6 @@ export type BackupBackend = {
   restoreBackup(viewer: Viewer, typed: string): Promise<Restored>;
   /** The same, with the passkey the backup was turned on with. */
   restoreWithPasskey(viewer: Viewer): Promise<Restored>;
-  /** Start fresh: this phone won't offer to restore again. */
+  /** Start fresh: Messages won't ask to restore again. Settings still can, while the backup is stored. */
   startFresh(viewer: Viewer): Promise<void>;
 };

@@ -404,6 +404,8 @@ describe("a group's chat and a team's chat on the server", () => {
 describe("the backup server calls", () => {
   const KEY_ID = "d0000000-0000-4000-8000-000000000001";
 
+  const OLD_ID = "d0000000-0000-4000-8000-000000000002";
+
   const SEALED = { id: "cred_A-1", sealed: new Uint8Array([94, 161]) };
 
   it("reads which key and passkey open the stored backup, and never its ciphertext", async () => {
@@ -424,12 +426,12 @@ describe("the backup server calls", () => {
   it("stores the key sealed for a passkey in the same write as the backup, and clears it for a key alone", async () => {
     const values = { key_id: KEY_ID, ciphertext: "\\x01", passkey_id: SEALED.id, passkey_sealed_key: "\\x5ea1" };
     const both = server((st) => (st.op === "update" ? ok([]) : ok([{ updated_at: "now" }])));
-    await expect(both.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), SEALED)).resolves.toBe("saved");
+    await expect(both.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), SEALED, [])).resolves.toBe("saved");
     expect(both.statements).toHaveLength(2);
     expect(both.statements[0]).toMatchObject({ op: "update", values });
     expect(both.statements[1]).toMatchObject({ op: "insert", values: { profile_id: ME, ...values } });
     const alone = server(() => ok([{ updated_at: "now" }]));
-    await alone.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null);
+    await alone.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null, []);
     expect(alone.statements[0]).toMatchObject({ values: { passkey_id: null, passkey_sealed_key: null } });
   });
 
@@ -449,23 +451,29 @@ describe("the backup server calls", () => {
     await expect(server(() => failed()).server.saveBackup(ORG, ME, KEY_ID, new Uint8Array([1]))).resolves.toBe("failed");
   });
 
-  it("stores a backup with a new key in place of any other, and adds one only when there is none", async () => {
+  it("stores a backup with a new key only over the ones named, and adds one only when there is none", async () => {
     const updated = server(() => ok([{ updated_at: "now" }]));
-    await expect(updated.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1, 255]), null)).resolves.toBe("saved");
+    await expect(updated.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1, 255]), null, [OLD_ID])).resolves.toBe("saved");
     expect(updated.statements).toHaveLength(1);
     expect(updated.statements[0]).toMatchObject({ table: "messages_backups", op: "update", values: { key_id: KEY_ID, ciphertext: "\\x01ff" } });
     expect(has(updated.statements[0], "eq", "org_id", ORG)).toBe(true);
-    expect(has(updated.statements[0], "eq", "key_id", KEY_ID)).toBe(false);
+    // Its own id too, for a write tried again that had arrived.
+    expect(has(updated.statements[0], "in", "key_id", [OLD_ID, KEY_ID])).toBe(true);
 
     const added = server((st) => (st.op === "update" ? ok([]) : ok([{ updated_at: "now" }])));
-    await expect(added.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("saved");
+    await expect(added.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null, [])).resolves.toBe("saved");
     expect(added.statements[1]).toMatchObject({ op: "insert", values: { profile_id: ME, key_id: KEY_ID, ciphertext: "\\x01" } });
 
+    // Another backup is there: the update passed it by, and the insert finds its row.
+    const taken = server((st) => (st.op === "update" ? ok([]) : failed("23505")));
+    await expect(taken.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null, [])).resolves.toBe("changed");
+    expect(logWarn).not.toHaveBeenCalled();
+
     const refused = server((st) => (st.op === "update" ? ok([]) : ok([])));
-    await expect(refused.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("refused");
-    await expect(server(() => failed()).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("refused");
+    await expect(refused.server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null, [])).resolves.toBe("refused");
+    await expect(server(() => failed()).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null, [])).resolves.toBe("refused");
     // No answer: the write may have been stored.
-    await expect(server(() => failed("")).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("unknown");
+    await expect(server(() => failed("")).server.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null, [])).resolves.toBe("unknown");
     for (const statement of updated.statements) expect(statement.filters.some(([method]) => method === "abortSignal")).toBe(true);
   });
 
@@ -474,8 +482,17 @@ describe("the backup server calls", () => {
       if (statement.op === op) throw new TypeError("Network request failed");
       return ok([]);
     });
-    await expect(s.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null)).resolves.toBe("unknown");
+    await expect(s.replaceBackup(ORG, ME, KEY_ID, new Uint8Array([1]), null, [])).resolves.toBe("unknown");
     expect(jest.mocked(logWarn).mock.calls).toEqual([["Backup not saved", { code: "no_answer" }, { route: "/g/[groupId]/messages", step: "messages_backups" }]]);
+  });
+
+  it("puts the sealed key back only beside the backup this phone's key opens", async () => {
+    const saved = server(() => ok([{ updated_at: "now" }]));
+    await expect(saved.server.savePasskey(ORG, ME, KEY_ID, SEALED)).resolves.toBe(true);
+    expect(saved.statements[0]).toMatchObject({ table: "messages_backups", op: "update", values: { passkey_id: SEALED.id, passkey_sealed_key: "\\x5ea1" } });
+    for (const [column, value] of [["org_id", ORG], ["profile_id", ME], ["key_id", KEY_ID]]) expect(has(saved.statements[0], "eq", column, value)).toBe(true);
+    await expect(server(() => ok([])).server.savePasskey(ORG, ME, KEY_ID, SEALED)).resolves.toBe(false);
+    await expect(server(() => failed()).server.savePasskey(ORG, ME, KEY_ID, SEALED)).resolves.toBe(false);
   });
 
   it("fetches through the counted function, and reads a wait and an empty answer", async () => {

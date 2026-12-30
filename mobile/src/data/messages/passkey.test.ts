@@ -128,7 +128,7 @@ describe("the secret for a new backup", () => {
   it("an error that quotes a secret is never read", async () => {
     const f = fakePasskeys();
     f.behaves.next.push(Object.assign(new Error("s3cret"), { code: "s3cret" }));
-    await expect(f.passkeys().forBackup()).resolves.toEqual(NEEDS_KEY);
+    await expect(f.passkeys().forBackup()).resolves.toEqual({ ok: false, why: "try_again" });
     expect(JSON.stringify(jest.mocked(logWarn).mock.calls)).not.toContain("s3cret");
   });
 });
@@ -147,6 +147,17 @@ describe("the secret of a passkey the backup names", () => {
     const f = fakePasskeys();
     f.native.usePasskey.mockResolvedValueOnce({ result: "ok", id: "other", secret: "A".repeat(43) });
     await expect(f.passkeys().use("theirs")).resolves.toEqual(NEEDS_KEY);
+  });
+
+  it.each([
+    ["TooOld", "needs_key"],
+    ["AuthorizationError.1004", "try_again"],
+    ["NoWindow", "try_again"],
+  ])("%s: %s", async (code, why) => {
+    const f = fakePasskeys();
+    f.behaves.next.push({ result: "failed", code });
+    await expect(f.passkeys().use("theirs")).resolves.toEqual({ ok: false, why });
+    expect(codes()).toEqual([["use_passkey", code]]);
   });
 
   it("is refused at any other length", async () => {

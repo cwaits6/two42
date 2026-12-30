@@ -379,6 +379,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
     const loseNextAnswer = { value: false };
     /** While set, the server answers a backup sealed with a new key with a no. */
     const refuseBackups = { value: false };
+    /** While set, a backup sealed with a new key never reaches the server, and no answer comes. */
+    const loseBackups = { value: false };
     /** While set, a send waits for it before the server answers, as on a slow connection. */
     const hold: { value: Promise<void> | null } = { value: null };
     /** While set, the read of who leads a group or team fails. */
@@ -402,9 +404,11 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         backups.set(owner, sealed.slice());
         return "saved";
       },
-      async replaceBackup(_orgId, owner, keyId, sealed, passkey) {
-        if (!online.value) return "unknown";
+      async replaceBackup(_orgId, owner, keyId, sealed, passkey, over) {
+        if (!online.value || loseBackups.value) return "unknown";
         if (refuseBackups.value || owner !== profileId) return "refused";
+        const there = backupKeys.get(owner);
+        if (there && there !== keyId && !over.includes(there)) return "changed";
         backups.set(owner, sealed.slice());
         backupKeys.set(owner, keyId);
         if (passkey) backupPasskeys.set(owner, passkey);
@@ -414,6 +418,11 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
           return "unknown";
         }
         return "saved";
+      },
+      async savePasskey(_orgId, owner, keyId, passkey) {
+        if (!online.value || owner !== profileId || backupKeys.get(owner) !== keyId) return false;
+        backupPasskeys.set(owner, passkey);
+        return true;
       },
       async fetchBackup() {
         if (!online.value) return null;
@@ -673,7 +682,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return () => listeners.delete(onRows);
       },
     };
-    return { server, online, loseNextAnswer, refuseBackups, hold, signedInAs, rolesUnreadable, eventsUnreadable };
+    return { server, online, loseNextAnswer, refuseBackups, loseBackups, hold, signedInAs, rolesUnreadable, eventsUnreadable };
   }
 
   /** What the server does when a church admin removes a message: lists it, and tells each reader. */
@@ -809,7 +818,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     await removeFiles(path);
     for (const key of [...stores.keys()]) if (key.startsWith(`${folder.root()}/${path}/`)) stores.delete(key);
   };
-  const { server, online, loseNextAnswer, refuseBackups, hold, signedInAs, rolesUnreadable, eventsUnreadable } = church.serverFor(profileId);
+  const { server, online, loseNextAnswer, refuseBackups, loseBackups, hold, signedInAs, rolesUnreadable, eventsUnreadable } = church.serverFor(profileId);
   const disk = memoryDisk(folder);
   // An app restart drops the old process's live subscriptions, retries and foreground listeners.
   const subscriptions = new Set<() => void>();
@@ -885,6 +894,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     online,
     loseNextAnswer,
     refuseBackups,
+    loseBackups,
     passkeys,
     signedInAs,
     hold,

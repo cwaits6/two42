@@ -64,7 +64,7 @@ describe("what the phone keeps beside the key", () => {
   const keyId = "d0000000-0000-4000-8000-000000000001";
 
   it("carries the key sealed for a passkey", () => {
-    const held = { keyId, confirmed: false, passkey: { id: "cred_A-1", sealed: new Uint8Array([0, 94, 255]) } };
+    const held = { keyId, confirmed: false, passkey: { id: "cred_A-1", sealed: new Uint8Array([0, 94, 255]) }, replaces: [keyId], unseen: true };
     expect(parseHeldKeyId(heldKeyIdBytes(held))).toEqual(held);
   });
 

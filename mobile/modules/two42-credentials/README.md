@@ -26,6 +26,10 @@ Password apps differ. When a passkey is made, `secretSupported` can be true
 with no `secret`: the app then gives it only when the passkey is used. So the
 caller checks both times, and never assumes a secret.
 
+`TooOld`, `BadInput`, `NoAttestation` and `OtherCredential` come out the same
+every time, so the caller asks for the key. Any other `failed` may pass, so
+restoring offers **Try again** first.
+
 - The host is the web app's (`app.two42.io` in production). The app's
   Associated Domains entitlement names it as `webcredentials:<host>`, and the
   host's `/.well-known/apple-app-site-association` names the app under
