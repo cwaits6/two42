@@ -26,8 +26,9 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { LabelPills, labelsIn, spokenWithLabels } from "./LabelPills";
-import { chosenIn, genderFrom, labelIndex, labelSelection } from "./labelSelection";
+import { chosenIn, genderFrom, labelIndex, labelRefusal, labelSelection } from "./labelSelection";
 import { managedGroup } from "./MemberMenu";
+import { Notice } from "./Notice";
 import { rosterChanges } from "./peopleChanges";
 
 const ROUTE = "/g/[groupId]/directory";
@@ -53,11 +54,16 @@ export function LabelMembers() {
   const [query, setQuery] = useState("");
   const [gender, setGender] = useState<GenderFilter>(() => genderFrom(params.gender));
   const selection = useStore(labelSelection);
+  const refusal = useStore(labelRefusal);
 
   // Each opening starts with no one chosen.
   useEffect(() => {
     labelSelection.set({ groupId, chosen: new Set() });
-    return () => labelSelection.set({ groupId: null, chosen: new Set() });
+    labelRefusal.set(null);
+    return () => {
+      labelSelection.set({ groupId: null, chosen: new Set() });
+      labelRefusal.set(null);
+    };
   }, [groupId]);
 
   const refreshMembers = members.refresh;
@@ -183,6 +189,11 @@ export function LabelMembers() {
             style={[styles.bar, { paddingBottom: Platform.OS === "ios" ? Math.max(insets.bottom, space.md) : space.md }]}
             testID="label-members-bar"
           >
+            {refusal?.on === "label-members" ? (
+              <View style={styles.notice}>
+                <Notice notice={refusal.notice} />
+              </View>
+            ) : null}
             <AdaptiveRow style={styles.barRow}>
               <Text variant="bodyStrong" accessibilityLiveRegion="polite" style={adaptiveText} testID="label-members-count">
                 {`${chosen.size} selected`}
@@ -191,7 +202,10 @@ export function LabelMembers() {
                 <Button
                   label="Labels"
                   disabled={chosen.size === 0}
-                  onPress={() => router.push(`/g/${active.groupId}/directory/label-choices?group=${group.groupId}` as Href)}
+                  onPress={() => {
+                    labelRefusal.set(null);
+                    router.push(`/g/${active.groupId}/directory/label-choices?group=${group.groupId}` as Href);
+                  }}
                   testID="label-members-labels"
                 />
               ) : null}
@@ -214,5 +228,6 @@ const styles = StyleSheet.create({
     borderTopColor: colors.hairline,
     backgroundColor: colors.card,
   },
+  notice: { width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center", marginBottom: space.md },
   barRow: { gap: space.md, width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center" },
 });

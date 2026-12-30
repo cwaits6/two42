@@ -65,7 +65,13 @@ export function TeamPermissionsForm() {
               publishServingChange();
               if (mounted.current) router.back();
             }}
-            onFailed={refresh}
+            onFailed={(message) => {
+              if (!mounted.current) teamsPageNotice.leave({ ok: false, message });
+              // Part of the save may have landed, and Teams lists what each team gives.
+              publishServingChange();
+              refresh();
+            }}
+            onReload={refresh}
           />
         ) : null}
       </Screen>
@@ -79,12 +85,14 @@ function TeamFields({
   source,
   onSaved,
   onFailed,
+  onReload,
 }: {
   team: ServingTeamRow;
   held: readonly GroupPermission[];
   source: object;
   onSaved: () => void;
-  onFailed: () => void;
+  onFailed: (message: string) => void;
+  onReload: () => void;
 }) {
   const { viewer, group } = useGroup();
   const { ticks, setTicks, saving, stale, notice, save } = usePermissionDraft({
@@ -111,7 +119,7 @@ function TeamFields({
         onPress={() => void save()}
         testID="team-permissions-save"
       />
-      {stale ? <Button kind="secondary" label="Load the latest permissions" onPress={onFailed} testID="team-permissions-reload" /> : null}
+      {stale ? <Button kind="secondary" label="Load the latest permissions" onPress={onReload} testID="team-permissions-reload" /> : null}
     </View>
   );
 }

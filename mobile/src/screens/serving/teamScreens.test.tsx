@@ -4,6 +4,7 @@ import { ActionSheetIOS, Alert } from "react-native";
 import type { ServingTeamRead, ServingTeamRow, ServingTeamsAdminRead } from "@/data/servingBackend";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
+import { publishServingChange } from "@/member/servingChanges";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 
@@ -145,6 +146,17 @@ describe("Teams", () => {
     expect(screen.getByText("3 members")).toBeTruthy();
     expect(screen.getByText("0 members")).toBeTruthy();
     expect(screen.getByText("Serving emails")).toBeTruthy();
+  });
+
+  it("shows what a form left when its save ended after this page was back in view", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    await withGroup(<TeamsAdmin />);
+    await screen.findByText("Serving role");
+    const message = "Couldn't save the permissions. Reload the page and try again.";
+    teamsPageNotice.leave({ ok: false, message });
+    await act(async () => publishServingChange());
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(b.servingTeamsAdmin).toHaveBeenCalledTimes(2);
   });
 
   it("says there are no teams yet and offers Add team", async () => {

@@ -61,16 +61,23 @@ export function TeamsAdmin() {
   const base = `/g/${group.groupId}/group/serving`;
   const selection = useSelection<string>((teamId) => ({ pathname: `${base}/team-members`, params: { teamId } }) as Href);
 
+  const takeNotice = useCallback(() => {
+    const left = teamsPageNotice.take();
+    if (left) setNotice(left);
+  }, [setNotice]);
   const seen = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      const left = teamsPageNotice.take();
-      if (left) setNotice(left);
+      takeNotice();
       if (seen.current) refresh();
       seen.current = true;
-    }, [setNotice, refresh]),
+    }, [takeNotice, refresh]),
   );
-  useServingChanges(refresh);
+  // A form closed during its save leaves its result after this page has the focus again.
+  useServingChanges(() => {
+    takeNotice();
+    refresh();
+  });
 
   const add = () => router.push(`${base}/team-edit` as Href);
   const edit = (team: ServingTeamRow) => router.push({ pathname: `${base}/team-edit`, params: { teamId: team.id } } as Href);

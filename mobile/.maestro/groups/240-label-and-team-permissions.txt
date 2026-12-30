@@ -1,6 +1,9 @@
 # Labelling several members from the Directory, and giving a team permissions
 # from Group settings › Teams. A member has neither and sees the labels under
-# people's names.
+# people's names. The largest runs show each page at the largest text size, in
+# light and in dark, as the church admin, whose group starts with teams.
 pr|label-and-team-permissions-leader|label-and-team-permissions.yaml|leader
 full|label-and-team-permissions-member|label-and-team-permissions.yaml|member
 full|label-and-team-permissions-church-admin|label-and-team-permissions.yaml|admin
+largest|label-and-team-permissions-largest-text|label-and-team-permissions-largest-text.yaml|admin
+largest|label-and-team-permissions-largest-text-dark-mode|label-and-team-permissions-largest-text-dark.yaml|admin

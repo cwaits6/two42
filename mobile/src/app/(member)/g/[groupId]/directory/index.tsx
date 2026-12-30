@@ -1,5 +1,5 @@
-import { Stack, useRouter, type Href } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, StyleSheet, View } from "react-native";
 
 import type { DirectoryPerson } from "@/data/types";
@@ -19,7 +19,9 @@ import { DirectoryViewSwitcher, ScopeChooser, type DirectoryView } from "@/scree
 import { TabHeader } from "@/screens/TabHeader";
 import { GroupRoster, GroupsView, rosterPeople } from "@/screens/GroupsView";
 import { labelsIn, LabelPills, spokenWithLabels } from "@/screens/groupSettings/LabelPills";
+import { labelRefusal } from "@/screens/groupSettings/labelSelection";
 import { managedGroup, PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
+import { Notice } from "@/screens/groupSettings/Notice";
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
@@ -34,6 +36,7 @@ import { daysUntilNextOccurrence, formatDaysUntil, formatOccurrence } from "@/sh
 import { scopeValue } from "@/shared/directoryScope";
 import type { GenderFilter } from "@/shared/genderFilter";
 import { EMPTY_FILTER, filterButtonLabel, isEmptyFilter } from "@/shared/rosterFilter";
+import { useStore } from "@/shared/store";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -125,6 +128,8 @@ export default function Directory() {
     latestRefreshAll.current = refreshAll;
   });
   useEffect(() => rosterChanges.subscribe(() => latestRefreshAll.current()), []);
+  const refusal = useStore(labelRefusal);
+  useFocusEffect(useCallback(() => () => labelRefusal.set(null), []));
   const members = membersList({
     people: scoped?.people ?? [],
     query,
@@ -298,6 +303,7 @@ export default function Directory() {
         />
       ) : null}
       <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide}>
+        {refusal?.on === "directory" ? <Notice notice={refusal.notice} /> : null}
         <DirectoryViewSwitcher
           value={view}
           onChange={(next) => {

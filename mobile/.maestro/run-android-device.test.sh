@@ -58,6 +58,7 @@ case "$*" in
   *"getprop sys.boot_completed"*) echo 1 ;;
   *"wm size"*) echo "Physical size: ${SIZE:-1080x2400}" ;;
   *"wm density"*) echo "Physical density: ${DENSITY:-420}" ;;
+  *"put system font_scale"*) echo "${!#}" >>"$STAND_IN/scales" ;;
   *" install "*) exit "${INSTALL_STATUS:-0}" ;;
 esac
 ADB
@@ -95,7 +96,7 @@ export PATH="$tmp/bin:$PATH"
 # Runs the tab flow and the groups in GROUPS_TOO with the stand-ins: the exit
 # status in $status.
 run() {
-  rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
+  rm -rf "$tmp/out" "$tmp/tries" "$tmp/scales" "$tmp/emulator.pid"
   : >"$tmp/tries"
   status=0
   "$tmp/maestro/run-android.sh" --groups "tabs ${GROUPS_TOO:-}" "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
@@ -138,6 +139,12 @@ clean "after a failure"
 
 MAESTRO="0 0" NO_SHOT=1 run
 check "a flow that leaves no screenshots fails the run" "1 2" "$status $(said 'flow passed but left no screenshots')"
+
+# A run marked largest has the largest text size, and the run after it does not.
+printf '%s\n' "largest|large-check|tabs.yaml|" "pr|after-large-check|tabs.yaml|" >"$tmp/maestro/groups/990-large-check.txt"
+GROUPS_TOO=large-check MAESTRO="0 0 0" run
+check "only a run marked largest has the largest text size" "0 1.0 2.0 1.0" "$status $(xargs <"$tmp/scales")"
+rm "$tmp/maestro/groups/990-large-check.txt"
 
 # The church admin group makes several runs of several flows, as two roles.
 listed=$("$tmp/maestro/run-android.sh" --groups church-admin --dry-run 2>/dev/null |

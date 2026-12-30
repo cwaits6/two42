@@ -23,7 +23,7 @@ export function usePermissionDraft({
   write: (before: readonly GroupPermission[], after: ReadonlySet<GroupPermission>) => Promise<WriteResult>;
   onSaved: () => void;
   /** A write may have landed before the one that failed, so what is held is read again. */
-  onFailed: () => void;
+  onFailed: (message: string) => void;
 }) {
   const [ticks, setTicks] = useState<Set<GroupPermission>>(() => new Set(openedWith));
   // What the leader started from, so a save applies only their own changes to the latest grants
@@ -69,7 +69,7 @@ export function usePermissionDraft({
     }
     setNotice({ ok: false, message: result.message });
     setFailedOn(latestSource.current);
-    onFailed();
+    onFailed(result.message);
   }
 
   return { ticks, setTicks, saving, stale, notice, save };

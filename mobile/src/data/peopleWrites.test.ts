@@ -317,6 +317,8 @@ describe("labelMembers", () => {
         { group_id: "g1", group_member_id: "m1", label_id: "l1", applied_by: "u1" },
         { group_id: "g1", group_member_id: "m2", label_id: "l1", applied_by: "u1" },
       ],
+      // No one may update a label's row, so without this one person who has it would refuse the whole write.
+      options: { onConflict: "group_member_id,label_id", ignoreDuplicates: true },
     });
   });
 

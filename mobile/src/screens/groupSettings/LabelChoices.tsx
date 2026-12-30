@@ -17,7 +17,7 @@ import { Text } from "@/ui/Text";
 
 import { LabelDot } from "./LabelDot";
 import { CANT_LABEL } from "./LabelMembers";
-import { chosenIn, labelIndex, labelSelection } from "./labelSelection";
+import { chosenIn, labelIndex, labelRefusal, labelSaving, labelSelection } from "./labelSelection";
 import { managedGroup } from "./MemberMenu";
 import { Notice, type NoticeMessage } from "./Notice";
 import { rosterChanged, rosterChanges } from "./peopleChanges";
@@ -35,12 +35,26 @@ export function LabelChoices() {
     "/g/[groupId]/directory",
   );
   const selection = useStore(labelSelection);
-  const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
+  const saving = useStore(labelSaving);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   useEffect(() => rosterChanges.subscribe(refresh), [refresh]);
 
   const admin = state.status === "ready" ? state.data : null;
+  // A tap before the last save is read back would act on what the people had before it.
+  const [savedOver, setSavedOver] = useState<object | null>(null);
+  const stale = savedOver !== null && savedOver === admin;
+  // The read on screen when a save ends, which a refresh during the save may have replaced.
+  const latestAdmin = useRef(admin);
+  useEffect(() => {
+    latestAdmin.current = admin;
+  });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const chosen = chosenIn(selection, groupId, admin?.memberships ?? []);
   const index = labelIndex(admin?.applied ?? {});
   // Another leader can delete the last label while this is open.
@@ -52,18 +66,21 @@ export function LabelChoices() {
   }, [none]);
 
   async function toggle(labelId: string) {
-    if (!groupId || !admin || busy.current) return;
+    if (!groupId || !admin || stale || labelSaving.get()) return;
     const on = bulkLabelState(chosen, labelId, index) !== "all";
     const memberships = admin.memberships.filter((m) => chosen.has(m.profileId)).map((m) => m.id);
-    busy.current = true;
-    setSaving(true);
+    labelSaving.set(true);
     setNotice(null);
     const result = await backend
       .labelMembers(viewer, groupId, memberships, labelId, on)
       .catch(() => ({ ok: false as const, message: on ? "Could not apply the label." : "Could not remove the label." }));
-    busy.current = false;
-    setSaving(false);
-    if (!result.ok) setNotice({ ok: false, message: result.message });
+    labelSaving.set(false);
+    setSavedOver(latestAdmin.current);
+    if (!result.ok) {
+      const refused = { ok: false, message: result.message };
+      if (mounted.current) setNotice(refused);
+      else labelRefusal.set({ on: labelSelection.get().groupId ? "label-members" : "directory", notice: refused });
+    }
     // Also after a failure: part of it may have landed, or someone chosen may have left the group.
     rosterChanged();
   }
@@ -77,6 +94,9 @@ export function LabelChoices() {
       {state.status === "failed" ? (
         <Empty message="Could not load teams and labels." action={{ label: "Try again", onPress: reload }} />
       ) : null}
+      {stale && !saving && !refreshing ? (
+        <Empty message="Could not load teams and labels." action={{ label: "Try again", onPress: refresh }} />
+      ) : null}
       {admin && admin.labels.length > 0 ? (
         <RowGroup>
           {admin.labels.map((label) => {
@@ -88,8 +108,7 @@ export function LabelChoices() {
                 leading={<LabelDot color={label.color} />}
                 trailing={held === "some" ? "Some" : null}
                 checked={held === "some" ? "mixed" : held === "all"}
-                // A tap before the last one is read back would act on what the people had before it.
-                disabled={saving || refreshing || chosen.size === 0}
+                disabled={saving || refreshing || stale || chosen.size === 0}
                 onToggle={() => void toggle(label.id)}
                 testID={`label-choice-${label.name}`}
               />

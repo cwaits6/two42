@@ -13,6 +13,8 @@ export type Statement = {
   op: "select" | "insert" | "update" | "upsert" | "delete" | "rpc";
   /** The row or rows written, or an RPC's arguments. */
   values?: unknown;
+  /** An upsert's options, such as its conflict target. */
+  options?: unknown;
   /** Columns read, or returned from a write. */
   columns?: string;
   /** Each filter and modifier in the order it was applied, e.g. ["eq", "org_id", "o1"]. */
@@ -44,7 +46,8 @@ export function recordingClient(answer: (statement: Statement) => Result, hidden
             return (columns: string) => builder({ ...statement, columns });
           }
           if (key === "insert" || key === "update" || key === "upsert" || key === "delete") {
-            return (values?: unknown) => builder({ ...statement, op: key, ...(values !== undefined && { values }) });
+            return (values?: unknown, options?: unknown) =>
+              builder({ ...statement, op: key, ...(values !== undefined && { values }), ...(options !== undefined && { options }) });
           }
           return (...args: unknown[]) => builder({ ...statement, filters: [...statement.filters, [key, ...args]] });
         },

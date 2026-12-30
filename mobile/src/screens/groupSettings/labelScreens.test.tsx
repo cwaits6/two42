@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { StyleSheet } from "react-native";
 
 import type { MemberAdmin } from "@/data/peopleBackend";
+import { ReadError } from "@/data/backend";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { directoryFilter } from "@/screens/directoryFilter";
@@ -10,7 +11,7 @@ import { EMPTY_FILTER } from "@/shared/rosterFilter";
 
 import { LabelChoices } from "./LabelChoices";
 import { LabelMembers } from "./LabelMembers";
-import { labelSelection } from "./labelSelection";
+import { labelRefusal, labelSaving, labelSelection } from "./labelSelection";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -66,6 +67,8 @@ beforeEach(() => {
   mockFontScale = 1;
   directoryFilter.set({ groupId: null, filter: EMPTY_FILTER });
   labelSelection.set({ groupId: null, chosen: new Set() });
+  labelSaving.set(false);
+  labelRefusal.set(null);
   b.directory.mockResolvedValue({ people: PEOPLE } as never);
   b.memberAdmin.mockImplementation(async () => ({
     memberships: inGroup.map((id) => ({ id: `m-${id}`, profileId: id, role: "member" as const })),
@@ -148,6 +151,104 @@ describe("Label members", () => {
     expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
+  it("takes no tap after a save until what it wrote is read back", async () => {
+    await both();
+    await choose("a");
+    await enabled("Men");
+    const read = b.memberAdmin.getMockImplementation()!;
+    const answers: (() => void)[] = [];
+    b.memberAdmin.mockImplementation((...args) => new Promise((resolve) => answers.push(() => resolve(read(...args)))));
+    await fireEvent.press(choice("Men"));
+    await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+    expect(labelSaving.get()).toBe(false);
+    expect(choice("Men").props.accessibilityState).toEqual({ checked: false, disabled: true });
+    await fireEvent.press(choice("Men"));
+    expect(b.labelMembers).toHaveBeenCalledTimes(1);
+    await act(async () => answers.forEach((go) => go()));
+    await waitFor(() => expect(choice("Men").props.accessibilityState).toEqual({ checked: true, disabled: false }));
+  });
+
+  it("offers to load again when a save can't be read back, and takes no tap until it is", async () => {
+    applied = { a: ["l1"], b: ["l1"] };
+    await both();
+    await choose("a", "b");
+    await enabled("Men");
+    const read = b.memberAdmin.getMockImplementation()!;
+    b.memberAdmin.mockRejectedValue(new ReadError("ref"));
+    await fireEvent.press(choice("Men"));
+    expect(await screen.findByText("Could not load teams and labels.")).toBeTruthy();
+    expect(choice("Men").props.accessibilityState.disabled).toBe(true);
+    b.memberAdmin.mockImplementation(read);
+    await fireEvent.press(screen.getByText("Try again"));
+    await waitFor(() => expect(choice("Men").props.accessibilityState).toEqual({ checked: false, disabled: false }));
+    expect(screen.queryByText("Could not load teams and labels.")).toBeNull();
+    expect(b.labelMembers).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why on Label members when the sheet closed before the save failed", async () => {
+    let finish: (result: { ok: false; message: string }) => void = () => {};
+    b.labelMembers.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const page = (sheet: boolean) => (
+      <GroupContext.Provider value={{ viewer, group: leader }}>
+        <LabelMembers />
+        {sheet ? <LabelChoices /> : null}
+      </GroupContext.Provider>
+    );
+    const shown = await render(page(true));
+    await choose("a");
+    await enabled("Men");
+    await fireEvent.press(choice("Men"));
+    await shown.rerender(page(false));
+    // Opened again while the save runs, the sheet still takes no tap.
+    await shown.rerender(page(true));
+    await screen.findByTestId("label-choice-Men");
+    expect(choice("Men").props.accessibilityState.disabled).toBe(true);
+    await shown.rerender(page(false));
+    await act(async () => finish({ ok: false, message: "Could not apply the label." }));
+    expect(await screen.findByText("Could not apply the label.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("label-members-labels"));
+    expect(screen.queryByText("Could not apply the label.")).toBeNull();
+  });
+
+  it("takes no tap in a sheet opened during a save until the save is read back", async () => {
+    let finish: () => void = () => {};
+    const write = b.labelMembers.getMockImplementation()!;
+    b.labelMembers.mockImplementation((...args) => new Promise((resolve) => (finish = () => resolve(write(...args)))));
+    const page = (sheet: boolean) => (
+      <GroupContext.Provider value={{ viewer, group: leader }}>
+        <LabelMembers />
+        {sheet ? <LabelChoices /> : null}
+      </GroupContext.Provider>
+    );
+    const shown = await render(page(true));
+    await choose("a");
+    await enabled("Men");
+    await fireEvent.press(choice("Men"));
+    await shown.rerender(page(false));
+    await shown.rerender(page(true));
+    await screen.findByTestId("label-choice-Men");
+    const read = b.memberAdmin.getMockImplementation()!;
+    const answers: (() => void)[] = [];
+    b.memberAdmin.mockImplementation((...args) => new Promise((resolve) => answers.push(() => resolve(read(...args)))));
+    await act(async () => finish());
+    expect(labelSaving.get()).toBe(false);
+    expect(choice("Men").props.accessibilityState).toEqual({ checked: false, disabled: true });
+    await act(async () => answers.forEach((go) => go()));
+    await waitFor(() => expect(choice("Men").props.accessibilityState).toEqual({ checked: true, disabled: false }));
+  });
+
+  it("leaves why for the Directory when Label members closed too", async () => {
+    let finish: (result: { ok: false; message: string }) => void = () => {};
+    b.labelMembers.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const shown = await both();
+    await choose("a");
+    await enabled("Men");
+    await fireEvent.press(choice("Men"));
+    await shown.unmount();
+    await act(async () => finish({ ok: false, message: "Could not apply the label." }));
+    expect(labelRefusal.get()).toEqual({ on: "directory", notice: { ok: false, message: "Could not apply the label." } });
+  });
+
   it("says why a label wasn't applied, then reads again without someone who left the group", async () => {
     b.labelMembers.mockImplementation(async () => {
       inGroup = ["a", "c"];
@@ -187,6 +288,20 @@ describe("Label members", () => {
     expect(screen.queryByTestId("label-person-c")).toBeNull();
     await fireEvent.press(screen.getByText("Clear filters"));
     expect(screen.getByTestId("label-person-a")).toBeTruthy();
+  });
+
+  it("lists no one while the filter it opened with can't be applied yet", async () => {
+    applied = { b: ["l1"] };
+    directoryFilter.set({ groupId: "g1", filter: { teamIds: new Set(), labelIds: new Set(["l1"]) } });
+    let answer: () => void = () => {};
+    const read = b.groupRoster.getMockImplementation()!;
+    b.groupRoster.mockImplementation((...args) => new Promise((resolve) => (answer = () => resolve(read(...args)))));
+    await show(<LabelMembers />);
+    expect(await screen.findByLabelText("Loading teams and labels")).toBeTruthy();
+    expect(screen.queryAllByTestId(/^label-person-/)).toHaveLength(0);
+    await act(async () => answer());
+    expect(await screen.findByTestId("label-person-b")).toBeTruthy();
+    expect(screen.queryAllByTestId(/^label-person-/)).toHaveLength(1);
   });
 
   it("opens the labels only once someone is chosen, and starts each opening with no one", async () => {

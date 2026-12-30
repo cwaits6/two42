@@ -4,6 +4,7 @@ import type { WriteResult } from "@/data/backend";
 import type { GroupPermission } from "@/data/groupPermissions";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
+import { useServingChanges } from "@/member/servingChanges";
 import { backend } from "@/services";
 
 import { TeamPermissionsForm } from "./TeamPermissionsForm";
@@ -79,6 +80,7 @@ describe("Team permissions", () => {
     reads(["calendar", "prayer"]);
     await save();
     expect(await screen.findByText(FAILED)).toBeTruthy();
+    expect(teamsPageNotice.take()).toBeNull();
     expect(mockBack).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByTestId("team-permissions-save").props.accessibilityState.disabled).toBe(false));
     await save();
@@ -121,6 +123,26 @@ describe("Team permissions", () => {
     await act(async () => finish({ ok: true }));
     expect(mockBack).not.toHaveBeenCalled();
     expect(teamsPageNotice.take()?.message).toBe("Permissions saved.");
+  });
+
+  it("leaves why for the Teams page when the save fails after the leader has gone back", async () => {
+    let finish: (result: WriteResult) => void = () => {};
+    b.saveTeamPermissions.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    reads([]);
+    const shown = await show();
+    await fireEvent.press(await screen.findByTestId("permission-members"));
+    await save();
+    await shown.unmount();
+    const changed = jest.fn();
+    function Listener() {
+      useServingChanges(changed);
+      return null;
+    }
+    await render(<Listener />);
+    await act(async () => finish({ ok: false, message: FAILED }));
+    expect(teamsPageNotice.take()).toEqual({ ok: false, message: FAILED });
+    // Part of it may have landed, so Teams reads what the team gives again.
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it("shows no boxes when the permissions couldn't be read", async () => {
