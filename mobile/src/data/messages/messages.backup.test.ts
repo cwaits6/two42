@@ -1107,6 +1107,33 @@ describe("never loses a good backup", () => {
     });
   });
 
+  it("doesn't offer a key again to someone who left its page while an upload still runs", async () => {
+    const { ann, a } = await talking();
+    ann.loseBackups.value = true;
+    await expect(a.turnOnBackup(ann.viewer, "key")).resolves.toMatchObject({ ok: true, stored: false });
+    let giveUp = () => {};
+    jest.spyOn(ann.server, "replaceBackup").mockImplementation(() => new Promise((resolve) => (giveUp = () => resolve("unknown"))));
+    ann.setActive(false);
+    await settled();
+    // The keychain answers the note that the key was seen after everything Messages reads.
+    const { loadState } = ann.mls;
+    let slow = true;
+    ann.mls.loadState = async (name) => {
+      if (slow && name === backupKeyIdName(ANN)) {
+        slow = false;
+        await settled();
+      }
+      return loadState(name);
+    };
+    const noted = a.keySeen(ann.viewer);
+    await expect(a.backupPrompt(ann.viewer)).resolves.toBe("none");
+    giveUp();
+    await noted;
+    const restarted = ann.restart();
+    await restarted.setUpMessages(ann.viewer);
+    await expect(restarted.backupPrompt(ann.viewer)).resolves.toBe("none");
+  });
+
   it.each(["passkey id", "sealed key", "both"])("puts back a %s changed on the server when Messages opens", async (what) => {
     const { c, ann, a, next, n } = await secondPhone();
     const good = c.backupPasskeys.get(ANN)!;
@@ -1133,6 +1160,16 @@ describe("never loses a good backup", () => {
     expect(savePasskey).not.toHaveBeenCalled();
     expect(kept()).toEqual(before);
     await expect(a.backupStatus(ann.viewer)).resolves.toMatchObject({ state: "off" });
+  });
+
+  it("a phone that restored with the passkey puts back a passkey copy damaged since", async () => {
+    const { c, next, n } = await secondPhone();
+    const good = c.backupPasskeys.get(ANN)!;
+    await expect(n.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: true });
+    c.backupPasskeys.set(ANN, { ...good, sealed: good.sealed.map((b) => b ^ 1) });
+    await n.backupPrompt(next.viewer);
+    await settled();
+    expect(c.backupPasskeys.get(ANN)).toEqual(good);
   });
 
   describe("a phone that restored by typing the key", () => {
@@ -1183,6 +1220,23 @@ describe("never loses a good backup", () => {
       ann.online.value = true;
       expect(kept()).toEqual(before);
       await expect(a.backupStatus(ann.viewer)).resolves.toMatchObject({ state: "on" });
+    });
+
+    it("changes nothing while the phone can't read which key it holds", async () => {
+      const { ann, a, kept, before } = await secondPhone();
+      ann.mls.createStoreKey = async () => new Uint8Array(32).fill(8);
+      ann.loseBackups.value = true;
+      await expect(a.makeNewKey(ann.viewer)).resolves.toMatchObject({ ok: true, stored: false });
+      const { loadState } = ann.mls;
+      ann.mls.loadState = async (name) => {
+        if (name === backupKeyIdName(ANN)) throw new Error("keychain read failed");
+        return loadState(name);
+      };
+      await expect(a.turnOffBackup(ann.viewer)).resolves.toMatchObject({ ok: false });
+      ann.mls.loadState = loadState;
+      expect(kept()).toEqual(before);
+      expect(ann.keychain.has(backupKeyName(ANN))).toBe(true);
+      expect(ann.keychain.has(backupKeyIdName(ANN))).toBe(true);
     });
 
     it.each(["here", "because another phone did"])("isn't left saying backup is on when the app is closed between the two deletes, turned off %s", async (where) => {

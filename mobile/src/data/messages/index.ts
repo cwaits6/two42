@@ -212,6 +212,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   const forgetting = new Map<string, Promise<void>>();
   // A restore writing a person's files while no session is open for them.
   const restoring = new Map<string, Promise<void>>();
+  // Settled once `seen` is set: a person may leave the key page before the keychain has answered.
+  let noting: Promise<void> = Promise.resolve();
   const watchers = new Set<() => void>();
   const open = new Map<string, Set<() => void>>();
   const names = new Map<string, ChatPerson>();
@@ -1304,6 +1306,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     async backupPrompt(viewer) {
       const s = await setUp(viewer);
       if (!s) return "unknown";
+      await noting;
       try {
         const record = await backupRecordOf(s);
         const held = mls ? await heldKeyId(s, mls) : null;
@@ -1385,12 +1388,23 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     },
 
     async keySeen(viewer) {
-      const s = await setUp(viewer);
-      if (!s || !mls) return;
       const m = mls;
-      const shown = (await heldKeyId(s, m))?.keyId ?? null;
+      if (!m) return;
       // Known at once, even while an upload holds the queue.
-      s.backup.seen = shown;
+      const known = (async () => {
+        const s = await setUp(viewer);
+        if (!s) return null;
+        const shown = (await heldKeyId(s, m))?.keyId ?? null;
+        s.backup.seen = shown;
+        return { s, shown };
+      })();
+      noting = known.then(
+        () => undefined,
+        () => undefined,
+      );
+      const noted = await known;
+      if (!noted) return;
+      const { s, shown } = noted;
       await queued(s, undefined, async () => {
         const held = await heldKeyId(s, m);
         if (held?.unseen && held.keyId === shown) await m.saveState(backupKeyIdName(s.profileId), heldKeyIdBytes({ ...held, unseen: undefined }));

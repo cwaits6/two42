@@ -285,6 +285,14 @@ describe("the key page", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("closes at once while an upload still holds the note that the key was seen", async () => {
+    jest.mocked(backend.keySeen).mockReturnValueOnce(new Promise(() => {}));
+    const onDone = await openKey();
+    await tap("Done");
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it("says so each time the key couldn't be copied", async () => {
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
     const failure = "Couldn't copy the key. Write it down instead.";

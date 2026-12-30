@@ -39,8 +39,8 @@ export default function MessagesBackup() {
     reload();
   }
 
-  // Nothing waits on this having worked: Messages only offers the key again.
-  const keySeen = () => backend.keySeen(viewer).catch(() => undefined);
+  // Never waited for: it can take as long as an upload, and if it fails Messages only offers the key again.
+  const keySeen = () => void backend.keySeen(viewer).catch(() => undefined);
 
   if (choosing) {
     return (
@@ -50,8 +50,11 @@ export default function MessagesBackup() {
           <KeyPage
             messagesKey={choosing.key}
             notices={choosing.stored ? [] : [COPY.waitingBody]}
-            onKept={() => void keySeen()}
-            onDone={() => void keySeen().then(finish)}
+            onKept={keySeen}
+            onDone={() => {
+              keySeen();
+              finish();
+            }}
           />
         ) : (
           <BackupFlow

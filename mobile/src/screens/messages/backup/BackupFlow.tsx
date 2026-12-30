@@ -136,13 +136,12 @@ export function BackupFlow({
       else setFailure(held.why === "changed" ? COPY.keyChanged : COPY.noKeyHere);
     });
 
-  // Nothing waits on this having worked: the key is only offered again.
-  const keySeen = () => backend.keySeen(viewer).catch(() => undefined);
-  const leaveKey = () =>
-    once("seen", async () => {
-      await keySeen();
-      onDone();
-    });
+  // Never waited for: it can take as long as an upload, and if it fails the key is only offered again.
+  const keySeen = () => void backend.keySeen(viewer).catch(() => undefined);
+  const leaveKey = () => {
+    keySeen();
+    onDone();
+  };
 
   /** Not now: the offer, or its reminder, is done with. */
   const notNow = () =>
@@ -212,8 +211,8 @@ export function BackupFlow({
         <KeyPage
           messagesKey={step.key}
           notices={[...(step.alone ? [COPY.keyNotice] : []), ...(step.stored ? [] : [COPY.waitingBody])]}
-          onKept={() => void keySeen()}
-          onDone={() => void leaveKey()}
+          onKept={keySeen}
+          onDone={leaveKey}
         />
       );
 

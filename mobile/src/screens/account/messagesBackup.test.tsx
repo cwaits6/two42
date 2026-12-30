@@ -158,6 +158,17 @@ describe("Messages backup", () => {
     expect(screen.getByTestId("messages-key")).toBeTruthy();
   });
 
+  it("leaves the key at once on Done, while an upload still holds the note that it was seen", async () => {
+    status.mockResolvedValue({ state: "waiting", passkey: false });
+    jest.mocked(backend.backupKey).mockResolvedValue({ ok: true, key: KEY, stored: false });
+    jest.mocked(backend.keySeen).mockReturnValueOnce(new Promise(() => {}));
+    await render(<MessagesBackup />);
+    await fireEvent.press(await screen.findByText("Get a key to keep"));
+    await tap("Done");
+    expect(backend.keySeen).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId("messages-backup-settings")).toBeTruthy();
+  });
+
   it("says that turning off stopped backup on this phone only, when another phone's backup is stored", async () => {
     status.mockResolvedValue({ state: "on", passkey: true });
     jest.mocked(backend.turnOffBackup).mockResolvedValue({ ok: true, another: true });
@@ -172,6 +183,12 @@ describe("Messages backup", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Backup was turned off on this phone only. Another phone has stored a newer backup, and it is still on two42. To delete that one, turn off backup on that phone.",
     );
+    // Once the person has been to restore it, the line would no longer be true.
+    await fireEvent.press(screen.getByTestId("messages-backup-restore"));
+    status.mockResolvedValue({ state: "on", passkey: true });
+    await tap("Cancel");
+    expect(await screen.findByText("Backup is on.")).toBeTruthy();
+    expect(screen.queryByTestId("messages-backup-left-on")).toBeNull();
   });
 
   it("makes a new key, saying the old one stops working, and turns backup off", async () => {

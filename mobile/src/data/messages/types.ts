@@ -276,7 +276,7 @@ export type BackupBackend = {
   makeNewKey(viewer: Viewer): Promise<BackupMade>;
   /** The key this phone holds, to show the person, while it still opens the stored backup as far as the phone can tell. */
   backupKey(viewer: Viewer): Promise<HeldKey>;
-  /** The person has copied, shared or said Done to the key this phone holds, so Messages no longer offers to show it. */
+  /** The person has copied, shared or said Done to the key this phone holds, so Messages no longer offers to show it. Can take as long as an upload: don't wait for it to leave a page. */
   keySeen(viewer: Viewer): Promise<void>;
   /** Deletes the key this phone keeps, and the stored backup it opens. A backup another phone stored since is left. */
   turnOffBackup(viewer: Viewer): Promise<TurnedOff>;
