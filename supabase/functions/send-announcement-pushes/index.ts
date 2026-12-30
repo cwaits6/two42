@@ -10,7 +10,8 @@
 // and for an approval alone an email when no push reached them. Pushes each announcement, once, to the phones of its group's members who
 // have Announcements on, and queues its email to those with Email
 // for Announcements on. Pushes each new comment on an announcement, once, to the
-// person who wrote the announcement. Then sends what is due in queued_emails:
+// person who wrote the announcement. Tells each person whose account got a
+// passkey, by email. Then sends what is due in queued_emails:
 // those emails, and any email Resend refused earlier for its quota. Scheduled as
 // "send-announcement-pushes" every 5 minutes by
 // supabase/migrations/20261218000000_push_devices.sql; the claim in
@@ -18,11 +19,12 @@
 // _shared/announcement-pushes.ts, _shared/announcement-comment-pushes.ts,
 // _shared/event-spot-notices.ts, _shared/event-answer-notices.ts,
 // _shared/event-invitations.ts, _shared/event-item-notices.ts,
-// _shared/team-request-notices.ts and _shared/email-queue.ts.
+// _shared/team-request-notices.ts, _shared/passkey-notices.ts and
+// _shared/email-queue.ts.
 //
 // Runs with the service key (BYPASSRLS), so tenant isolation lives in the
 // query text: iterates every active organization and filters each query on
-// org_id explicitly.
+// org_id explicitly. The passkey emails alone are per sign-in account.
 
 // Pinned exactly, as in send-event-reminders: bump both together.
 import { createClient } from "npm:@supabase/supabase-js@2.110.9";
@@ -48,7 +50,7 @@ import {
   teamRequestEmails,
   type TeamRequestNoticesClient,
 } from "../_shared/team-request-notices.ts";
-import { announcementEmail, greetingName, spotNoticeEmail } from "../_shared/email-html.ts";
+import { announcementEmail, greetingName, passkeyAddedEmail, spotNoticeEmail } from "../_shared/email-html.ts";
 import { type QueuedEmailsClient, runQueuedEmails } from "../_shared/email-queue.ts";
 import {
   runEventSpotNotices,
@@ -57,6 +59,7 @@ import {
   type SpotNoticesClient,
 } from "../_shared/event-spot-notices.ts";
 import { createExpoPusher, type PushDevicesClient } from "../_shared/expo-push.ts";
+import { type PasskeyNoticesClient, runPasskeyNotices } from "../_shared/passkey-notices.ts";
 import { sendThroughResend } from "../_shared/resend.ts";
 import { resolveServiceKey } from "../_shared/service-key.ts";
 import { listActiveOrgs, type Org, type OrgListClient } from "../_shared/orgs.ts";
@@ -149,7 +152,15 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       lastSendAt = Date.now();
       return await sendThroughResend(send);
     };
-    // First: these tell someone they are expected, some of them today.
+    // First: someone may have to act on it, and it needs no church.
+    const passkeys = await runPasskeyNotices(supabase as unknown as PasskeyNoticesClient, {
+      now: new Date(startedAt),
+      from: formatFromHeader(APP_NAME, BRANDING_DEFAULTS.platformAddress),
+      email: passkeyAddedEmail({ appName: APP_NAME, accent: BRAND_COLOR, passkeysUrl: `${SITE_URL}/settings/passkeys` }),
+      remainingMs,
+      send: (email) => spaced({ apiKey: RESEND_API_KEY, ...email }),
+    });
+    // Early too: these tell someone they are expected, some of them today.
     const spots = await runEventSpotNotices(supabase as unknown as SpotNoticesClient, orgs, {
       now: new Date(startedAt),
       pusher,
@@ -230,13 +241,14 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       invitations.failed.length > 0 || invitations.failedItems.length > 0 ||
       items.failed.length > 0 || items.failedItems.length > 0 ||
       teamRequests.failed.length > 0 || teamRequests.failedItems.length > 0 ||
-      queue.failed.length > 0 || queue.failedItems.length > 0;
+      queue.failed.length > 0 || queue.failedItems.length > 0 || passkeys.failed || passkeys.refused > 0;
     // One line at most, and none for a firing that did nothing.
     if (
       run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || answers.notices > 0 ||
       invitations.invitations > 0 || invitations.emailsWaiting > 0 || items.notices > 0 ||
       items.emailsWaiting > 0 || teamRequests.notices > 0 || teamRequests.emailsWaiting > 0 || run.emailsQueued > 0 ||
-      spots.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 || queue.deferred > 0 || queue.dropped > 0 || failed || pushesFailed
+      spots.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 || queue.deferred > 0 || queue.dropped > 0 ||
+      passkeys.sent > 0 || passkeys.waiting > 0 || failed || pushesFailed
     ) {
       logInfo("announcement push run", {
         route: "send-announcement-pushes",
@@ -267,6 +279,9 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           invitationsFailed: invitations.failedItems.length,
           itemNoticesFailed: items.failedItems.length,
           teamRequestNoticesFailed: teamRequests.failedItems.length,
+          passkeyEmails: passkeys.sent,
+          passkeyEmailsRefused: passkeys.refused,
+          passkeyEmailsWaiting: passkeys.waiting,
           emailsQueued: run.emailsQueued + spots.emailsQueued + answers.emailsQueued,
           emailsSent: queue.sent,
           emailsUnchecked: queue.failedItems.length,
@@ -276,7 +291,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         },
       });
     }
-    return new Response(JSON.stringify({ ...run, comments, spots, answers, invitations, items, teamRequests, pushes: pusher.totals, queue }), {
+    return new Response(JSON.stringify({ ...run, comments, spots, answers, invitations, items, teamRequests, passkeys, pushes: pusher.totals, queue }), {
       status: failed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });
