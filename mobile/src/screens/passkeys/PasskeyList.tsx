@@ -3,7 +3,9 @@ import { useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { Passkey } from "@/auth/passkeys";
+import { ReadError } from "@/data/backend";
 import type { Viewer } from "@/data/types";
+import { logError } from "@/log";
 import { Failure } from "@/screens/messages/backup/Page";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -19,6 +21,8 @@ import { PASSKEY_COPY as COPY } from "./passkeyCopy";
 import { PasskeyClosed } from "./PasskeyClosed";
 import { refusal } from "./refusal";
 
+const ROUTE = "/profile/passkeys";
+
 /** The person's passkeys, to add to and delete from. A phone that can't use one still lists and deletes them. */
 export function PasskeyList({ viewer }: { viewer: Viewer }) {
   // Read together: a backup that is on here needs no warning.
@@ -29,11 +33,13 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
   const { state, reload, refresh, refreshing, updateData } = useLoad(
     async () => {
       const ready = await backend.passkeys.ready();
+      // No answer isn't "off": a dropped connection must not send the person away from what is on screen.
+      if (ready.on === null) throw new ReadError(logError("Passkeys could not be checked", { code: "no_answer" }, { route: ROUTE }));
       if (!ready.on) return null;
       return { ...(await account()), can: ready.can };
     },
     [viewer.userId],
-    "/profile/passkeys",
+    ROUTE,
   );
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
@@ -92,8 +98,8 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
     ]);
   }
 
-  if (state.status === "ready" && !state.data) return <Redirect href={"/profile/settings" as Href} />;
   if (closed) return <PasskeyClosed viewer={viewer} onDone={() => setClosed(false)} />;
+  if (state.status === "ready" && !state.data) return <Redirect href={"/profile/settings" as Href} />;
 
   const shown = state.status === "ready" ? state.data : null;
   return (

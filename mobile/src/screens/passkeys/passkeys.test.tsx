@@ -301,6 +301,40 @@ describe("the Passkeys page", () => {
     expect(await screen.findByText("You have no passkeys.")).toBeTruthy();
   });
 
+  it.each([
+    ["the connection drops", null],
+    ["passkeys are switched off", false],
+  ])("keeps saying the new passkey doesn't open the backup when %s right after", async (_what, on) => {
+    passkeys.add.mockImplementationOnce(async () => {
+      passkeys.ready.mockResolvedValue({ on, can: true });
+      return { ok: true, opensBackup: false };
+    });
+    await render(<PasskeyList viewer={viewer} />);
+    await press("Add a passkey");
+    await act(async () => undefined);
+    expect(passkeys.ready).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("passkey-closed")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Get a key to keep" })).toBeTruthy();
+  });
+
+  it("keeps the list, or says it couldn't load, when the phone can't tell whether passkeys are on", async () => {
+    has(PASSKEY);
+    const shown = await render(<PasskeyList viewer={viewer} />);
+    await screen.findByText("Apple Passwords");
+    passkeys.ready.mockResolvedValue({ on: null, can: true });
+    await press(/^Delete Apple Passwords/);
+    await answer("Delete passkey");
+    expect(await screen.findByText("Passkey deleted.")).toBeTruthy();
+    expect(screen.getByText("You have no passkeys.")).toBeTruthy();
+    await shown.unmount();
+
+    await render(<PasskeyList viewer={viewer} />);
+    expect(await screen.findByText("Couldn’t load your passkeys.")).toBeTruthy();
+    passkeys.ready.mockResolvedValue({ on: true, can: true });
+    await press("Try again");
+    expect(await screen.findByText("Apple Passwords")).toBeTruthy();
+  });
+
   it("still lists and deletes while messages are locked here, warns before adding, and opens them before showing a key", async () => {
     jest.mocked(backend.backupOnHere).mockResolvedValue("locked");
     passkeys.state.mockResolvedValue({ passkeys: [PASSKEY], deletedOpensBackup: true, offerDue: false });
