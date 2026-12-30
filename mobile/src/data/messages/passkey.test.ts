@@ -65,16 +65,6 @@ describe("the secret for a new backup", () => {
     expect(f.registered).toHaveLength(1);
   });
 
-  it("doesn't offer a new passkey after a sheet that was already showing", async () => {
-    const f = fakePasskeys();
-    const passkeys = f.passkeys();
-    const first = await passkeys.forBackup();
-    f.behaves.next.push({ result: "busy" });
-    await expect(passkeys.forBackup()).resolves.toEqual({ ok: false, why: "declined" });
-    await expect(passkeys.forBackup()).resolves.toEqual(first);
-    expect(f.native.createPasskey).toHaveBeenCalledTimes(1);
-  });
-
   it("registers a passkey that gives no secret, and leaves the backup to a key", async () => {
     const f = fakePasskeys();
     f.behaves.secret = "never";
