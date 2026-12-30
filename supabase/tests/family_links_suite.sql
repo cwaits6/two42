@@ -589,7 +589,7 @@ select pg_temp.block('dan', 'gus');
 select lives_ok('select pg_temp.join_account()', 'both have rows with the same people');
 select is(pg_temp.state(), 'dan>eve lea>dan | dan?sam:parent:shown gus?dan:child:held',
   'the account''s row stays, a moved link settles what it had asked or declined, and a block of its own holds a moved request');
-rollback to savepoint joining;
 
+-- No rollback to a savepoint here: finish() would lose the count of the tests above.
 select * from finish();
 rollback;
