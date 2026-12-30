@@ -3,3 +3,5 @@ none|mobile/.maestro/run-android.sh
 none|mobile/.maestro/android-holds.txt
 # The Android form of the contact form's check of what was saved.
 contact-form|mobile/.maestro/checks/android/contact-form.sh
+# Opens the app's https links, which links.yaml does not.
+links|mobile/.maestro/checks/android/links.sh

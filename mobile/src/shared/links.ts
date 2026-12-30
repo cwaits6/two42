@@ -23,6 +23,36 @@ const RULES: { pattern: RegExp; to: (m: RegExpExecArray, query: string, fragment
   { pattern: /^\/serving\/go$/, to: (_m, query) => `/serving-link${query}` },
 ];
 
+const ANY_ID = "........-....-....-....-............";
+
+/**
+ * The paths of the Android link filter, repeated from app.config.ts, which
+ * can't import from src/. In a pathPattern "." is any one character, so the
+ * filter takes more than the rules above do.
+ */
+export const ANDROID_LINK_PATHS: readonly { path?: string; pathPrefix?: string; pathPattern?: string }[] = [
+  { pathPrefix: "/join/" },
+  { path: "/setup-account" },
+  { pathPattern: `/g/${ANY_ID}/calendar/${ANY_ID}` },
+  { pathPattern: `/g/${ANY_ID}/announcements` },
+  { pathPattern: `/g/${ANY_ID}/serving/${ANY_ID}` },
+  { path: "/serving/go" },
+];
+
+/** Whether the Android filter takes this address, whether or not the app has a screen for it. */
+export function androidClaims(url: string, webOrigin: string): boolean {
+  const parts = URL_PARTS.exec(url);
+  const web = URL_PARTS.exec(webOrigin);
+  if (!parts || !web || parts[1].toLowerCase() !== "https" || parts[2].toLowerCase() !== web[2].toLowerCase()) return false;
+  // Android matches the decoded path.
+  const tried = (parts[3] || "/").replace(/%([0-9a-fA-F]{2})/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return ANDROID_LINK_PATHS.some(({ path, pathPrefix, pathPattern }) => {
+    if (path !== undefined) return tried === path;
+    if (pathPrefix !== undefined) return tried.startsWith(pathPrefix);
+    return !!pathPattern && pathPattern.length === tried.length && [...pathPattern].every((c, i) => c === "." || c === tried[i]);
+  });
+}
+
 /**
  * Maps an opened URL. A link on the web app's host that the app has a screen
  * for opens it; any other path on that host opens the web page, so no link

@@ -466,7 +466,9 @@ app, with the same demo data and no database, and takes no macOS runner.
 - **What a flow leaves outside the app** is checked on Android by
   `.maestro/checks/android/<flow>.sh`, run with the emulator's serial and the
   time the flow started, as `.maestro/checks/<flow>.sh` is on the iPhone.
-  `contact-form.sh` reads the saved contacts from the emulator's own contacts.
+  `contact-form.sh` reads the saved contacts from the emulator's own contacts,
+  and `links.sh` checks which `https` links open the app, opens two of them,
+  and checks that the app reopened later does not follow its old link again.
   A new one needs its row in `.maestro/paths/android.txt`.
 - **Which build.** The job saves the APK by the Android native fingerprint,
   as the simulator job saves the `.app`. When one is saved, it replaces only
@@ -849,9 +851,43 @@ uses, so `mobile/.env.local` needs no change. Sign in as
 `henry.mockingham@example.test` / `password123`.
 
 Not on Android yet: push notifications (the build carries no Firebase
-project), links from email opening the app, and **Add to calendar**, which
-answers "Couldn't open your calendar" because the calendar module's form is
-iPhone-only.
+project), and **Add to calendar**, which answers "Couldn't open your
+calendar" because the calendar module's form is iPhone-only.
+
+### Links on Android
+
+A two42 link in an email or a text opens the app, as on iPhone, once Android
+has verified that the web app's host names it. The links the app opens are
+listed in three places, which change together:
+
+- `app/.well-known/apple-app-site-association/route.ts` in the web app, for
+  the iPhone;
+- `androidLinkFilters` in `app.config.ts`, for Android;
+- `src/shared/links.ts`, which picks the screen on both.
+
+Android checks the host's `/.well-known/assetlinks.json` when the app is
+installed. The web app serves it from `ANDROID_CERT_FINGERPRINTS`, the SHA-256
+fingerprints of the keys that sign the app: the Play App Signing key, in Play
+Console under App integrity, and the upload key, which
+`npx eas-cli@latest credentials -p android` prints. Only `app.two42.mobile` is
+listed. Until the Play App Signing key is in the variable, links open the
+browser for an app installed from Google Play. The development variant is
+signed with Android's public debug key, so its links never verify, and neither
+do those of an APK built on a Mac. Turn them on by hand to try one:
+
+```bash
+adb="$ANDROID_HOME/platform-tools/adb"
+"$adb" shell pm set-app-links-user-selection --user 0 --package app.two42.mobile true app.two42.io
+"$adb" shell am start -a android.intent.action.VIEW -d "https://app.two42.io/join/<token>"
+"$adb" shell pm get-app-links --user 0 app.two42.mobile     # what is on, and what is verified
+```
+
+Name the host of the build's own `EXPO_PUBLIC_API_URL`. A build that talks to
+a plain `http` address, such as a local server, claims no links.
+
+Android gives a closed app reopened from Recents, or after its process was
+ended, the link that first opened it. `plugins/withLinksOpenedOnce.js` makes
+`MainActivity` drop it, so an emailed answer is never saved over a newer one.
 
 ### The Android frame
 

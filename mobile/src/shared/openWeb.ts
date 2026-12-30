@@ -1,9 +1,11 @@
 import * as WebBrowser from "expo-web-browser";
-import { Alert, Appearance } from "react-native";
+import { Alert, Appearance, Platform } from "react-native";
 
-import { webUrl } from "@/config";
+import { API_URL, webUrl } from "@/config";
 import { logWarn } from "@/log";
 import { palette } from "@/theme/palette";
+
+import { androidClaims } from "./links";
 
 export const HELP_URL = "https://docs.two42.io";
 
@@ -44,6 +46,17 @@ async function openInApp(url: string): Promise<void> {
   await WebBrowser.openBrowserAsync(url, { controlsColor: palette[scheme].clayText });
 }
 
+/**
+ * Throws when Android would hand the page straight back to this app: the app
+ * claims the link, and with no Custom Tabs browser to name, the system picks
+ * what opens it. A link screen that opens its web page would loop for ever.
+ */
+async function assertLeavesApp(url: string): Promise<void> {
+  if (Platform.OS !== "android" || !androidClaims(url, API_URL)) return;
+  const { preferredBrowserPackage } = await WebBrowser.getCustomTabsSupportingBrowsersAsync();
+  if (!preferredBrowserPackage) throw new Error("No browser can show a link this app opens");
+}
+
 /** Opens an address someone added, as it is, in the in-app browser, which shows PDFs too. False when it can't be. */
 export async function openAddress(url: string): Promise<boolean> {
   try {
@@ -58,7 +71,9 @@ export async function openAddress(url: string): Promise<boolean> {
 /** Opens a page of the web app (a path) or the help site (a full URL) in the in-app browser. */
 export async function openWeb(pathOrUrl: string): Promise<void> {
   try {
-    await openInApp(pathOrUrl.startsWith("https://") ? pathOrUrl : await pageUrl(pathOrUrl));
+    const url = pathOrUrl.startsWith("https://") ? pathOrUrl : await pageUrl(pathOrUrl);
+    await assertLeavesApp(url);
+    await openInApp(url);
   } catch (error) {
     logWarn("Web page could not be opened", error, { route: "/web" });
     Alert.alert("Couldn't open the page", "Check your connection and try again.");

@@ -40,6 +40,7 @@ describe("isPublicPagePath", () => {
       "/setup-account",
       "/serving/go",
       "/privacy/extra",
+      "/.well-known/assetlinks.json",
       "/api/auth/callback",
       "/api/calendar/feed.ics",
       "/api/supper-club/feed.ics",
