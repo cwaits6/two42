@@ -36,6 +36,11 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
+      # In this job because it is a required check already: a job of its own
+      # would block nothing until branch protection named it.
+      - name: Check that no page asks a passkey for its secret
+        run: npm run guard:passkeys
+
   unit:
     name: Unit tests
     runs-on: ubuntu-latest

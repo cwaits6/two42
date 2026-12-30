@@ -10,6 +10,7 @@ sources:
   - "supabase/functions/_shared/caller-auth.ts"
   - "supabase/functions/_shared/resend.ts"
   - "supabase/functions/_shared/rate-limit.ts"
+  - "lib/events/locationLookup.ts"
   - "app/api/release/app-store/route.ts"
   - "scripts/release/**"
 ---
@@ -72,13 +73,11 @@ The `production` environment accepts only `v*` tags. When running **Deploy relea
 
 If the key is set and Resend still refuses the send, check `NEXT_PUBLIC_EMAIL_FROM`. Its default, `two42 <noreply@two42.io>`, is refused for any account but the hosted service's. Use an address on a domain you have verified in Resend, and set the same rule for `EMAIL_FROM` in the edge function secrets.
 
-## Event maps show an error
+## No addresses are suggested and event pages show no map
 
-`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` holds a placeholder, such as the one in `.env.example`. Any non-empty value loads Google Maps with it. Clear it to leave maps out, or set a real key as in [Set up event locations](/docs/run/deploy#set-up-event-locations).
+`GOOGLE_MAPS_SERVER_API_KEY` is not set on the server, or Google refuses the key. Unset, **Location** is a plain text field and an event's page shows no map, on the website and in the iPhone app, with no error. Set the key and enable all three APIs, as in [Set up event locations](/docs/run/deploy#set-up-event-locations). When Google refuses the key, the server's log has a line such as "Location suggestions refused", "Location geocode refused" or "Location map refused".
 
-## The iPhone app suggests no addresses and shows no map
-
-`GOOGLE_MAPS_SERVER_API_KEY` is not set on the server, or Google refuses the key. Unset, **Location** in the iPhone app is a plain text field and an event's page shows no map, with no error. The browser key does not cover the app. Set the server key, and enable the **Maps Static API**, as in [Event locations in the iPhone app](/docs/run/deploy#event-locations-in-the-iphone-app). When Google refuses the key, the server's log has a line such as "Location geocode refused" or "Location map refused".
+If the website had both until an upgrade, it was using a key in the browser, which two42 no longer reads. See [Upgrade an install that used a Google key in the browser](/docs/run/upgrading#upgrade-an-install-that-used-a-google-key-in-the-browser).
 
 An event whose location is not a full address, such as "Room 242" or a town alone, never shows a map. The Android app has neither suggestions nor a map.
 

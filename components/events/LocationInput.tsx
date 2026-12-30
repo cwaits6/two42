@@ -1,44 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { locationAddress, suggestLocations, type LocationSuggestion } from "@/components/events/locationLookups";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { logError } from "@/lib/log";
-
-declare global {
-  interface Window {
-    google?: {
-      maps?: {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        importLibrary: (lib: string) => Promise<any>;
-      };
-    };
-  }
-}
-
-interface PlacePrediction {
-  text?: { text?: string };
-  mainText?: { text?: string } | null;
-  secondaryText?: { text?: string } | null;
-  toPlace: () => {
-    fetchFields: (options: { fields: string[] }) => Promise<unknown>;
-    formattedAddress?: string | null;
-    displayName?: string | null;
-  };
-}
 
 const MIN_QUERY_LENGTH = 3;
 const DEBOUNCE_MS = 250;
-const SCRIPT_WAIT_MS = 5000;
-
-async function placesLibrary() {
-  const deadline = Date.now() + SCRIPT_WAIT_MS;
-  while (!window.google?.maps?.importLibrary) {
-    if (Date.now() > deadline) return null;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  return window.google.maps.importLibrary("places");
-}
 
 interface LocationInputProps {
   value: string;
@@ -50,17 +18,17 @@ interface LocationInputProps {
 /**
  * A plain text field with Google's address suggestions under it. The typed
  * text is always the value, so "Room 242" saves as written and the field still
- * works when Google is refused or down; the suggestions only ever add to it.
+ * works when Google can't be asked; the suggestions only ever add to it.
  */
 export function LocationInput({ value, onChange, id, name }: LocationInputProps) {
   const listId = useId();
-  const [predictions, setPredictions] = useState<PlacePrediction[]>([]);
+  const [predictions, setPredictions] = useState<LocationSuggestion[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestEdit = useRef(0);
   const latestRequest = useRef(0);
-  // A token groups a person's keystrokes and their pick into one billed session.
-  const sessionToken = useRef<unknown>(null);
+  // Groups a person's keystrokes and their pick into one billed session.
+  const session = useRef<string | null>(null);
 
   useEffect(
     () => () => {
@@ -82,25 +50,11 @@ export function LocationInput({ value, onChange, id, name }: LocationInputProps)
   };
 
   const fetchPredictions = async (input: string, request: number) => {
-    try {
-      const places = await placesLibrary();
-      if (!places) return;
-      sessionToken.current ??= new places.AutocompleteSessionToken();
-      const { suggestions } = await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-        input,
-        sessionToken: sessionToken.current,
-      });
-      if (request !== latestRequest.current) return;
-      setPredictions(
-        (suggestions as { placePrediction?: PlacePrediction | null }[]).flatMap((s) =>
-          s.placePrediction ? [s.placePrediction] : [],
-        ),
-      );
-      setActiveIndex(-1);
-    } catch (error) {
-      logError("Location suggestions unavailable", error);
-      if (request === latestRequest.current) close();
-    }
+    session.current ??= crypto.randomUUID();
+    const suggestions = await suggestLocations(input, session.current);
+    if (request !== latestRequest.current) return;
+    setPredictions(suggestions);
+    setActiveIndex(-1);
   };
 
   const handleType = (next: string) => {
@@ -116,20 +70,17 @@ export function LocationInput({ value, onChange, id, name }: LocationInputProps)
     debounce.current = setTimeout(() => fetchPredictions(next, request), DEBOUNCE_MS);
   };
 
-  const pick = async (prediction: PlacePrediction) => {
+  const pick = async (prediction: LocationSuggestion) => {
     const edit = ++latestEdit.current;
+    // Read before it is cleared: the address request ends the session its suggestions used.
+    const picked = session.current;
+    session.current = null;
     close();
-    onChange(prediction.text?.text ?? "");
-    sessionToken.current = null;
-    try {
-      const place = prediction.toPlace();
-      await place.fetchFields({ fields: ["formattedAddress", "displayName"] });
-      const address = place.formattedAddress ?? place.displayName;
-      if (address && edit === latestEdit.current) onChange(address);
-    } catch (error) {
-      // The suggestion's own text is already in the field, and it is a usable address.
-      logError("Location details unavailable", error);
-    }
+    onChange(prediction.text);
+    if (!picked) return;
+    const address = await locationAddress(prediction.id, picked);
+    // Without one, the suggestion's own text is already in the field, and it is a usable address.
+    if (address && edit === latestEdit.current) onChange(address);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -172,7 +123,7 @@ export function LocationInput({ value, onChange, id, name }: LocationInputProps)
           <ul id={listId} role="listbox" aria-label="Suggested addresses">
             {predictions.map((prediction, index) => (
               <li
-                key={`${prediction.text?.text}-${index}`}
+                key={`${prediction.text}-${index}`}
                 id={`${listId}-${index}`}
                 role="option"
                 aria-selected={index === activeIndex}
@@ -185,11 +136,9 @@ export function LocationInput({ value, onChange, id, name }: LocationInputProps)
                   index === activeIndex && "bg-accent text-accent-foreground",
                 )}
               >
-                <span className="text-base font-medium">
-                  {prediction.mainText?.text ?? prediction.text?.text}
-                </span>
-                {prediction.secondaryText?.text && (
-                  <span className="text-sm text-muted-foreground">{prediction.secondaryText.text}</span>
+                <span className="text-base font-medium">{prediction.main}</span>
+                {prediction.secondary && (
+                  <span className="text-sm text-muted-foreground">{prediction.secondary}</span>
                 )}
               </li>
             ))}

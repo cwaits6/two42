@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 import type { AttendeeLists } from "@/lib/events/attendees";
 import type { AnswerNoticesState } from "@/lib/events/answerNotices";
@@ -700,8 +700,22 @@ describe("EventDetailPage layout", () => {
     elements.flatMap((e) => (e.props as { style?: Record<string, string> }).style?.["--areas-three"] ?? [])[0];
 
   beforeEach(() => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_API_KEY", "server-key");
     events.e1 = FULL;
     hosts = { maker, makerShown: true, coHosts: [] };
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("asks for no map, and leaves no room for one, when the server has no Google key", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_API_KEY", "");
+    const elements = await render();
+    expect(elements.map((e) => e.type)).not.toContain(EventMap);
+    expect(areasOf(elements)).not.toContain("map");
+  });
+
+  it("hands the map the location and nothing of the key", async () => {
+    const elements = await render();
+    expect(elements.find((e) => e.type === EventMap)!.props).toEqual({ location: "100 Main Street" });
   });
 
   it("keeps a phone's order in the page, with the chat directly above Hosted by", async () => {
@@ -775,9 +789,11 @@ describe("EventDetailPage getting there", () => {
     elements.findIndex((e) => (e.props as { className?: string }).className?.includes(`[grid-area:${area}]`));
 
   beforeEach(() => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_API_KEY", "server-key");
     events.e1 = FULL;
     hosts = { maker: { id: "u2", person: { ...PERSON } }, makerShown: true, coHosts: [] };
   });
+  afterEach(() => vi.unstubAllEnvs());
 
   it("asks for the date shown, by the event the replies are kept on", async () => {
     await render();

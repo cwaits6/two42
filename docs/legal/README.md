@@ -46,7 +46,7 @@ them against the files listed.
 
 - [ ] **Processors.** A new outside service the app or browser talks to:
   grep `app/`, `components/`, `lib/` and `supabase/functions/` for `https://`,
-  and read the CSP in `lib/supabase/middleware.ts`. Add it to `PROCESSORS` in
+  and read the list in `lib/security/pageLimits.ts`. Add it to `PROCESSORS` in
   `privacy.ts`, and to the processor test in `components/legal/LegalPage.test.ts`.
   Production sets `OTEL_EXPORTER_OTLP_ENDPOINT` to Grafana, which is listed;
   if the tracing receiver changes, or `lib/tracing/redactSpans.ts` starts

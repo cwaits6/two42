@@ -5,6 +5,7 @@ sources:
   - "release-please-config.json"
   - "scripts/encrypt-prayer-requests.mjs"
   - "docs/security/prayer-encryption.md"
+  - "lib/events/locationLookup.ts"
 ---
 
 ## How releases are made
@@ -56,3 +57,13 @@ Once that release's migration is applied, do not roll the app back to a build fr
 </Callout>
 
 Rolling the app back to a build from before group permissions and the prayer team keeps both in the database, which still enforces them, but the older screens show neither: a member a leader gave a permission loses its pages, and nobody can share a request with the prayer team. Requests already shared with it stay readable only by their posters and the team.
+
+## Upgrade an install that used a Google key in the browser
+
+Older releases gave the website its address suggestions and event maps with a key sent to every browser, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`. two42 no longer reads it. The website now asks your server, as the iPhone app does, so an install that has only the browser key loses both until the server key is set.
+
+1. Before you deploy, set `GOOGLE_MAPS_SERVER_API_KEY` as in [Set up event locations](/docs/run/deploy#set-up-event-locations). If you set it for the iPhone app already, there is nothing to add.
+2. Deploy, then check that **Location** on **Add event** suggests addresses and that an event with a full address shows a map.
+3. Once the release is live, delete the browser key in Google Cloud and remove `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` from your host. If nothing else in the project uses the **Maps JavaScript API**, disable it too.
+
+If you roll the website back to an older release after deleting the browser key, it has no suggestions and no maps.

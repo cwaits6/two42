@@ -15,6 +15,7 @@
     "test:run": "vitest run",
     "test:e2e": "playwright test",
     "guard:tenancy": "node scripts/check-service-role-org-scope.mjs && node scripts/check-profile-email-reads.mjs",
+    "guard:passkeys": "node scripts/check-passkey-secret.mjs",
     "db:types": "supabase gen types typescript --schema public > lib/supabase/database.types.ts.tmp && mv lib/supabase/database.types.ts.tmp lib/supabase/database.types.ts"
   },
   "dependencies": {

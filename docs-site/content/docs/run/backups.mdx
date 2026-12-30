@@ -20,7 +20,7 @@ A database backup holds Storage's records of each file, not the files themselves
 
 ## Back up Storage
 
-Back up the files in the `avatars`, `event-images` and `team-files` buckets separately. `team-files` holds the PDFs on teams' pages. Download them from the Storage page of your project's dashboard or through Storage's S3-compatible API. To restore, upload them to the same paths in the same buckets.
+Back up the files in the `avatars`, `event-images` and `team-files` buckets separately. `team-files` holds the PDFs on teams' pages. The photos in the other two are the smaller JPEG copies two42 made when each was added, not the originals. Download them from the Storage page of your project's dashboard or through Storage's S3-compatible API. To restore, upload them to the same paths in the same buckets.
 
 The Supabase CLI can also dump a linked project's database to files: `npx supabase db dump --remote -f schema.sql` saves the schema only, and `npx supabase db dump --remote --data-only -f data.sql` saves the rows. Without `--remote` the command dumps the local database. This repository's CI uses `npx supabase db dump --remote --schema public -f supabase/schema.sql` to record the schema after each deploy; that file holds the schema only, not any church's data, and is not a backup.
 

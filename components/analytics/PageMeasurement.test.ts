@@ -30,9 +30,18 @@ afterEach(() => {
   document.head.innerHTML = "";
   delete (window as Measured).va;
   delete (window as Measured).vaq;
+  vi.unstubAllEnvs();
 });
 
 describe("PageMeasurement", () => {
+  it("loads the script from the site's own address, in development too", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    expect((await measure("/")).script?.getAttribute("src")).toBe("/_vercel/insights/script.js");
+    document.head.innerHTML = "";
+    vi.stubEnv("NEXT_PUBLIC_VERCEL_OBSERVABILITY_BASEPATH", "/a1b2");
+    expect((await measure("/")).script?.getAttribute("src")).toBe("/a1b2/insights/script.js");
+  });
+
   it("reports an invite page by its pattern, and leaves the script nothing else to read", async () => {
     const { queue, script, views } = await measure(`/join/${SECRET}`);
 
