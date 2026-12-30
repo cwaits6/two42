@@ -742,6 +742,22 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     };
   }
 
+  /** People signed out of this phone whose messages are locked on it. */
+  const locked = new Set<string>();
+
+  function stopTimers(me: string): void {
+    for (const c of worlds.get(me)?.conversations ?? []) for (const handle of c.open) for (const timer of handle.timers) timer.cancel();
+  }
+
+  /** Deletes the phone's copy and its backup record; the stored backup stays, as on a real phone. */
+  function forget(me: string): void {
+    const b = backups.get(me);
+    if (b) b.record = { ...NO_BACKUP_RECORD };
+    stopTimers(me);
+    worlds.delete(me);
+    locked.delete(me);
+  }
+
   return {
     async messagesEnabled() {
       return demoMessages.on;
@@ -832,13 +848,38 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       };
     },
     async forgetMessages(profileId) {
-      // Signing out deletes the phone's backup record and keeps the stored backup, as on a real phone.
-      const b = backups.get(profileId);
-      if (b) b.record = { ...NO_BACKUP_RECORD };
-      const w = worlds.get(profileId);
-      if (!w) return;
-      for (const c of w.conversations) for (const handle of c.open) for (const timer of handle.timers) timer.cancel();
-      worlds.delete(profileId);
+      forget(profileId);
+    },
+    // A person who never had Messages open here, such as one waiting for approval, has nothing on the phone.
+    async signOutChoice(profileId) {
+      return worlds.has(profileId) ? "lock" : "none";
+    },
+    async leaveMessages(profileId, how) {
+      if (how === "delete") return forget(profileId);
+      stopTimers(profileId);
+      if (worlds.has(profileId)) locked.add(profileId);
+    },
+    async sweepMessages() {},
+    async messagesLock(viewer) {
+      return locked.has(viewer.userId) ? "locked" : "open";
+    },
+    // A simulator has no Face ID to pass, so the demo's prompt reads as canceled until Try again.
+    async unlockMessages(viewer, tryAgain) {
+      if (tryAgain) locked.delete(viewer.userId);
+      return locked.has(viewer.userId) ? "locked" : "open";
+    },
+    async messagesNotices() {
+      return { notice: null, warning: "none" };
+    },
+    async noticeShown() {},
+    async dismissPasscodeWarning() {},
+    async offerRestoreOnHome(viewer) {
+      const { stored, record } = backupOf(viewer.userId);
+      return demoMessages.on && stored !== null && !locked.has(viewer.userId) && !record.on && !record.decided && !record.notNowOnHome;
+    },
+    async dismissRestoreOnHome(viewer) {
+      const b = backupOf(viewer.userId);
+      b.record = { ...b.record, notNowOnHome: true };
     },
     async backupPrompt(viewer) {
       const b = backupOf(viewer.userId);

@@ -24,6 +24,7 @@ jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ viewer: mockVie
 jest.mock("@/services", () => ({
   activeGroup: { select: jest.fn(async () => {}) },
   backend: {
+    ...jest.requireActual("@/screens/messages/lock/testOpenLock").openLock(),
     messagesEnabled: jest.fn(),
     watchMessages: jest.fn(() => () => {}),
     setUpMessages: jest.fn(),

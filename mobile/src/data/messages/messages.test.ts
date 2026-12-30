@@ -1,7 +1,7 @@
 import { logError, logWarn } from "@/log";
 
 import { KEY_PACKAGE_BATCH, storeKeyName } from "./device";
-import { fakeChurch, phone, settled } from "./testWorld";
+import { fakeChurch, lockDeps, phone, settled } from "./testWorld";
 import { DELETED_MEMBER, REMOVED_BY_CHURCH } from "./types";
 
 const ANN = "a0000000-0000-4000-8000-000000000001";
@@ -43,9 +43,16 @@ describe("first open", () => {
     const ann = phone(c, ANN, 1);
     const a = ann.start();
     await a.setUpMessages(ann.viewer);
-    const forgot = a.forgetMessages(ANN);
-    const again = a.setUpMessages(ann.viewer);
-    await forgot;
+    const left = a.leaveMessages(ANN, "delete").then(() => ann.signsIn());
+    const remove = ann.server.removeDevice;
+    let again: ReturnType<typeof a.setUpMessages> | null = null;
+    // Set up again while the sign-out is still deleting.
+    ann.server.removeDevice = (...args) => {
+      ann.signsIn();
+      again ??= a.setUpMessages(ann.viewer);
+      return remove(...args);
+    };
+    await left;
     await expect(again).resolves.toEqual({ ok: true });
     const devices = [...c.devices.values()].filter((d) => d.profileId === ANN);
     expect(devices).toHaveLength(1);
@@ -130,6 +137,7 @@ describe("first open", () => {
       mls: null,
       folder: null,
       passkeys: null,
+      ...lockDeps(ann.folder, ann.stores, () => ann.saved.value),
       foreground: { active: () => true, listen: () => () => undefined },
       newId: () => ANN,
     });
@@ -642,7 +650,7 @@ describe("a phone that joins later", () => {
 describe("what the phone keeps", () => {
   it("keeps opened messages in one file per conversation, and reads them back after a restart with no server", async () => {
     const { ben, id } = await talking();
-    expect([...ben.folder.files.keys()].sort()).toEqual([`${BEN}/${id}.json`, `${BEN}/device.json`, `${BEN}/device.store`].sort());
+    expect([...ben.folder.files.keys()].sort()).toEqual([`${BEN}/${id}.json`, `${BEN}/device.json`, `${BEN}/device.store`, `locks/${BEN}.json`].sort());
     ben.online.value = false;
     const again = ben.restart();
     await again.setUpMessages(ben.viewer);
@@ -721,10 +729,10 @@ describe("what the phone keeps", () => {
     expect(benSide.get().messages.map((m) => m.text)).toEqual(["Before the restart"]);
   });
 
-  it("deletes every message, the store's key and the device on sign-out", async () => {
+  it("deletes every message, the store's key and the device when that is chosen at sign-out", async () => {
     const { c, b, ben } = await talking();
     const [deviceId] = [...c.devices].filter(([, d]) => d.profileId === BEN).map(([id]) => id);
-    await b.forgetMessages(BEN);
+    await b.leaveMessages(BEN, "delete");
     expect([...ben.folder.files.keys()]).toEqual([]);
     expect(ben.keychain.has(storeKeyName(BEN))).toBe(false);
     expect(c.devices.has(deviceId)).toBe(false);
@@ -736,7 +744,7 @@ describe("what the phone keeps", () => {
     ann.hold.value = new Promise((resolve) => (answer = resolve));
     annSide.send("Sent while signing out", []);
     await settled();
-    await a.forgetMessages(ANN);
+    await a.leaveMessages(ANN, "delete");
     ann.hold.value = null;
     answer();
     await settled();
@@ -746,9 +754,18 @@ describe("what the phone keeps", () => {
   it("deletes what a member left on the phone even when Messages was not opened this launch", async () => {
     const { ben } = await talking();
     const again = ben.restart();
-    await again.forgetMessages(BEN);
+    await again.leaveMessages(BEN, "delete");
     expect([...ben.folder.files.keys()]).toEqual([]);
     expect(ben.keychain.has(storeKeyName(BEN))).toBe(false);
+  });
+
+  it("deletes everything with the account, and asks the server nothing about a phone that went with it", async () => {
+    const { b, ben } = await talking();
+    const remove = jest.spyOn(ben.server, "removeDevice");
+    await b.forgetMessages(BEN);
+    expect([...ben.folder.files.keys()]).toEqual([]);
+    expect([...ben.keychain.keys()]).toEqual([]);
+    expect(remove).not.toHaveBeenCalled();
   });
 });
 

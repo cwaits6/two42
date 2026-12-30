@@ -75,6 +75,7 @@ export default function RootLayout() {
           <Stack.Screen name="join/[token]" options={{ title: "Group invite" }} />
           <Stack.Screen name="join/family/[token]" options={{ title: "Household invite" }} />
           <Stack.Screen name="serving-link" options={{ title: "Serving" }} />
+          <Stack.Screen name="sign-out" options={{ title: "Sign out" }} />
         </Stack>
       </UpdateGate>
     </GestureHandlerRootView>

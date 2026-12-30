@@ -9,7 +9,7 @@ import Notifications from "@/app/(member)/profile/notifications";
 import Settings from "@/app/(member)/profile/settings";
 import { FEEDBACK_EMPTY, FEEDBACK_KINDS, FEEDBACK_SENT, reviewOf } from "@/data/accountWrites";
 import { ReadError } from "@/data/backend";
-import { signOutHere } from "@/auth/signOutHere";
+import { signOutNow } from "@/auth/signOutHere";
 import { permission, registeredToken, syncRegistration } from "@/push/notifications";
 import { backend, pushDevices, session } from "@/services";
 import { DOWNLOAD_COVERS, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
@@ -70,7 +70,7 @@ jest.mock("@/services", () => ({
   },
   pushDevices: { settings: jest.fn(), saveSettings: jest.fn() },
 }));
-jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn(async () => undefined) }));
+jest.mock("@/auth/signOutHere", () => ({ signOutNow: jest.fn(async () => undefined) }));
 jest.mock("@/ui/reactions/reactionUsage", () => ({ reactionUsage: { forget: jest.fn(async () => undefined) } }));
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => ({ userId: "u1", orgId: "o1", role: "member" }) }));
 jest.mock("@/push/notifications", () => ({
@@ -99,7 +99,7 @@ jest.mock("@/theme/appearanceChoice", () => {
 const mocked = jest.mocked(backend);
 const forgetHere = jest.mocked(session.forgetHere);
 const sessionNow = jest.mocked(session.get);
-const signOut = jest.mocked(signOutHere);
+const signOut = jest.mocked(signOutNow);
 const forgetUsage = jest.mocked(reactionUsage.forget);
 const share = jest.mocked(shareDataFile);
 const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});

@@ -1,41 +1,24 @@
 import type { SessionState } from "@/auth/session";
 import type { Store } from "@/shared/store";
 
+/** Whether the app is in front, and a word when that changes. */
+type Foreground = { listen(onChange: (active: boolean) => void): () => void };
+
 /**
- * Deletes the messages and keys this phone holds for a member when it stops
- * being signed in as them: on sign-out, when a session ends on its own, when
- * the account is deleted, and when an auth link signs in another account.
- * A deletion that fails is tried again on the next change of session, until
- * it succeeds. Returns the unsubscribe.
+ * Runs `sweep` on launch, on each change of session and each time the app comes to the front. It locks or
+ * deletes the messages of anyone whose sign-in ended, however it ended, and works out who that is itself:
+ * the store also says signed out for someone offline whose session the phone still holds. Returns the stop.
  */
-export function forgetMessagesOnSignOut(
+export function sweepMessages(
   session: Pick<Store<SessionState>, "get" | "subscribe">,
-  forget: (profileId: string) => Promise<void>,
+  foreground: Foreground,
+  sweep: () => Promise<void>,
 ): () => void {
-  let memberId: string | null = null;
-  const pending = new Set<string>();
-  const running = new Set<string>();
-
-  function attempt(profileId: string): void {
-    if (running.has(profileId)) return;
-    running.add(profileId);
-    void forget(profileId).then(
-      () => pending.delete(profileId),
-      // `forget` logs its own failure; the member stays pending for the next try.
-      () => undefined,
-    ).finally(() => running.delete(profileId));
-  }
-
-  return session.subscribe(() => {
-    const state = session.get();
-    if (state.status === "loading") return;
-    const nextId = state.status === "signedIn" ? state.userId : null;
-    if (nextId !== memberId) {
-      if (memberId) pending.add(memberId);
-      memberId = nextId;
-    }
-    // Someone signing back in keeps what is theirs.
-    if (nextId) pending.delete(nextId);
-    for (const profileId of pending) attempt(profileId);
-  });
+  const run = () => {
+    // `sweep` logs its own failures, and the next one tries again.
+    if (session.get().status !== "loading") void sweep().catch(() => undefined);
+  };
+  const stops = [session.subscribe(run), foreground.listen((active) => active && run())];
+  run();
+  return () => stops.forEach((stop) => stop());
 }

@@ -169,7 +169,7 @@ select is(
      from information_schema.columns c
     where c.table_schema = 'public' and c.table_name = 'devices'),
   'created_at timestamp with time zone, credential_key bytea, id uuid, last_seen_at timestamp with time zone, '
-  || 'org_id uuid, profile_id uuid',
+  || 'org_id uuid, profile_id uuid, signed_out_at timestamp with time zone',
   'devices holds ids, times and a public key');
 select is(
   (select string_agg(c.column_name || ' ' || c.data_type, ', ' order by c.column_name)

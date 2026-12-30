@@ -16,6 +16,7 @@ import { withTap } from "@/screens/calendar/goingTap";
 import { buildGroupHome, isLimited, withReply, type HomeOpen, type WeekReply } from "@/screens/home/groupHome";
 import { NewTiles } from "@/screens/home/NewTiles";
 import { NoticeCard } from "@/screens/home/NoticeCard";
+import { RestoreMessagesCard } from "@/screens/home/RestoreMessagesCard";
 import { StartingNow } from "@/screens/home/StartingNow";
 import { ToDo } from "@/screens/home/ToDo";
 import { replyId, WeekRows } from "@/screens/home/WeekRows";
@@ -219,6 +220,7 @@ function GroupHome() {
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
         <Notice notice={announcedLine} />
         <Notice notice={lessonLine} />
+        <RestoreMessagesCard />
         {state.status === "loading" ? <Loading label="Loading your group" /> : null}
         {state.status === "failed" ? <Failed what="your group" reference={state.reference} onRetry={reload} /> : null}
         {home?.nothingAtAll ? (

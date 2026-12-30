@@ -14,11 +14,15 @@ const viewer = { userId: "me", orgId: "o1", firstName: "Henry", preferredName: n
 
 const mockPush = jest.fn();
 jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: (stored: string | null) => (stored ? `signed:${stored}` : null), usePhotoLink: () => null }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, replace: jest.fn() }) }));
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
+  useFocusEffect: (run: () => void) => jest.requireActual("react").useEffect(run, [run]),
+}));
 jest.mock("./TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups() }) }));
 jest.mock("@/services", () => ({
   backend: {
+    ...jest.requireActual("@/screens/messages/lock/testOpenLock").openLock(),
     homeDates: jest.fn(async () => ({ events: [], notices: [] })),
     announcements: jest.fn(async () => []),
     announcementCounts: jest.fn(),

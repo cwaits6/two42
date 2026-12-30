@@ -50,7 +50,7 @@ export type MessageFiles = {
   removeConversation(id: string): Promise<void>;
   backupRecord(): Promise<BackupRecord>;
   saveBackupRecord(record: BackupRecord): Promise<void>;
-  /** Everything of this person's: on sign-out and with the account. */
+  /** Everything of this person's that isn't locked. */
   wipe(): Promise<void>;
 };
 
@@ -135,7 +135,9 @@ export function memoryFolder(): Folder & { files: Map<string, string> } {
       for (const key of [...files.keys()]) if (key === path || key.startsWith(`${path}/`)) files.delete(key);
     },
     exists: async (path) => files.has(path),
-    list: async (folder) =>
-      [...files.keys()].filter((key) => key.startsWith(`${folder}/`)).map((key) => key.slice(folder.length + 1)),
+    list: async (folder) => {
+      const prefix = folder ? `${folder}/` : "";
+      return [...new Set([...files.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length).split("/")[0]))];
+    },
   };
 }

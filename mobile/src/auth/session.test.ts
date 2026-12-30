@@ -109,6 +109,15 @@ describe("session store", () => {
     expect(store.get()).toEqual({ status: "signedOut" });
   });
 
+  it("passes on to the cleanup whether the person chose to delete their messages", async () => {
+    const { auth } = fakeAuth({ user: { id: "u1" } });
+    const beforeSignOut = jest.fn(async () => true);
+    const store = createSessionStore(auth, { redirectTo, beforeSignOut });
+    await store.start();
+    await store.signOut({ deleteMessages: true });
+    expect(beforeSignOut).toHaveBeenCalledWith({ deleteMessages: true });
+  });
+
   it("signs out every session, which signs the in-app browser out of the web too", async () => {
     const { auth } = fakeAuth({ user: { id: "u1" } });
     const store = createSessionStore(auth, { redirectTo });

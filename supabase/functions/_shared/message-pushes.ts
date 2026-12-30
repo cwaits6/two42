@@ -86,19 +86,20 @@ export function byteaToBase64(value: string): string | null {
 /**
  * The notification for one reader. It reads "New message" until the phone
  * opens the row; the conversation id groups a conversation's pushes on the
- * phone and opens it when tapped.
+ * phone and opens it when tapped. A phone whose sign-in has ended gets no
+ * row to open, so it can only show "New message".
  */
 export function messageNotice(row: MessageRow, profileId: string, ciphertext: string | null): PushNotice {
+  const signedOutData = { kind: "message" as const, conversationId: row.conversation_id, seq: Number(row.seq) };
   return {
     profileId,
     title: "",
     body: FALLBACK_BODY,
     data: {
-      kind: "message",
-      conversationId: row.conversation_id,
-      seq: Number(row.seq),
+      ...signedOutData,
       ...(ciphertext && ciphertext.length <= CIPHERTEXT_MAX_BASE64 ? { ciphertext } : {}),
     },
+    signedOutData,
     mutableContent: true,
     threadId: row.conversation_id,
   };

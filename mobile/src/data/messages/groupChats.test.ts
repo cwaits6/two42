@@ -192,10 +192,25 @@ describe("someone added to a group", () => {
     expect(c.conversations.get(chat)!.pending).toEqual([]);
   });
 
-  it("makes no keys at launch on a phone that has never opened Messages", async () => {
+  it("sets up at launch a phone that has never opened Messages, so what is sent to it next arrives", async () => {
     const c = church();
-    c.addGroup(GROUP, "Thursday Group", { [ANN]: true, [BEN]: false });
+    const chat = c.addGroup(GROUP, "Thursday Group", { [ANN]: true, [BEN]: false });
     const ann = phone(c, ANN, 1);
+    ann.start().watchMessages(ann.viewer, () => undefined);
+    await settled();
+    expect([...c.devices.values()].map((d) => d.profileId)).toEqual([ANN]);
+    const ben = phone(c, BEN, 2);
+    const b = ben.start();
+    await b.setUpMessages(ben.viewer);
+    (await b.openConversation(ben.viewer, chat)).send("Snacks are on me", []);
+    await settled();
+    expect(ann.folder.files.get(`${ANN}/${chat}.json`)).toContain("Snacks are on me");
+  });
+
+  it("makes no keys at launch while the church has Messages off", async () => {
+    const c = church();
+    const ann = phone(c, ANN, 1);
+    ann.server.enabled = async () => false;
     ann.start().watchMessages(ann.viewer, () => undefined);
     await settled();
     expect(c.devices.size).toBe(0);

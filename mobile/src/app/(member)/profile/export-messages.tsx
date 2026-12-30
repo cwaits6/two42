@@ -3,7 +3,9 @@ import { useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 
 import { MESSAGES_EXPORT_FILE } from "@/data/messages/export";
+import type { Viewer } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
+import { WhenUnlocked } from "@/screens/messages/lock/LockedMessages";
 import { shareDataFile } from "@/screens/account/shareDataFile";
 import { backend, session } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
@@ -16,6 +18,15 @@ import { Text } from "@/ui/Text";
 
 export default function ExportMessages() {
   const viewer = useViewer();
+  if (viewer.role === "pending") return <Redirect href="/" />;
+  return (
+    <WhenUnlocked viewer={viewer} title="Export my messages">
+      <ExportPage viewer={viewer} />
+    </WhenUnlocked>
+  );
+}
+
+function ExportPage({ viewer }: { viewer: Viewer }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const running = useRef(false);
@@ -42,8 +53,6 @@ export default function ExportMessages() {
       setBusy(false);
     }
   }
-
-  if (viewer.role === "pending") return <Redirect href="/" />;
 
   return (
     <>

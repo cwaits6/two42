@@ -3,7 +3,7 @@ import type { Viewer } from "@/data/types";
 import { KEY_PACKAGE_BATCH, storeKeyName } from "./device";
 import { createMessages } from "./index";
 import type { MessagesServer, Stored } from "./server";
-import { fakeChurch, phone, settled } from "./testWorld";
+import { fakeChurch, lockDeps, phone, settled } from "./testWorld";
 
 const ANN = "a0000000-0000-4000-8000-000000000001";
 const BEN = "b0000000-0000-4000-8000-000000000002";
@@ -116,7 +116,7 @@ describe("who a message is from", () => {
     ann.online.value = false;
     catSide.send("Signing off", []);
     await settled();
-    await k.forgetMessages(CAT);
+    await k.leaveMessages(CAT, "delete");
     expect(rowsOf(c, id).find((r) => r.type === "application" && r.senderDeviceId === null)).toBeDefined();
     ann.online.value = true;
     ann.setActive(false);
@@ -131,7 +131,7 @@ describe("who a message is from", () => {
     ben.forge.as = `${CAT}:${deviceOf(c, CAT)}`;
     benSide.send("This is Cat", []);
     await settled();
-    await b.forgetMessages(BEN);
+    await b.leaveMessages(BEN, "delete");
     expect(rowsOf(c, id).find((r) => r.type === "application" && r.senderDeviceId === null)).toBeDefined();
     ann.online.value = true;
     ann.setActive(false);
@@ -152,7 +152,7 @@ describe("who a message is from", () => {
     ann.server.conversationDevices = async (...args) => {
       if (!removed) {
         removed = true;
-        await k.forgetMessages(CAT);
+        await k.leaveMessages(CAT, "delete");
         expect(c.devices.has(deviceOf(c, CAT) ?? "")).toBe(false);
       }
       return read(...args);
@@ -567,7 +567,7 @@ describe("first open", () => {
     const a = ann.start();
     await expect(a.setUpMessages(ann.viewer)).resolves.toMatchObject({ ok: false });
     expect(c.devices.size).toBe(1);
-    await a.forgetMessages(ANN);
+    await a.leaveMessages(ANN, "delete");
     expect(c.devices.size).toBe(0);
   });
 
@@ -582,7 +582,7 @@ describe("first open", () => {
     const a = ann.start();
     await expect(a.setUpMessages(ann.viewer)).resolves.toMatchObject({ ok: false });
     expect(c.devices.size).toBe(1);
-    await a.forgetMessages(ANN);
+    await a.leaveMessages(ANN, "delete");
     expect(c.devices.size).toBe(0);
   });
 
@@ -638,13 +638,14 @@ describe("first open", () => {
       mls: shared.mls,
       folder: shared.folder,
       passkeys: null,
+      ...lockDeps(shared.folder, shared.stores, () => ({ userId: current === annServer ? ANN : BEN, sessionId: null })),
       foreground: { active: () => true, listen: () => () => undefined },
       newId: () => `00000009-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`,
     });
     const benViewer = { ...shared.viewer, userId: BEN, firstName: "Ben", lastName: "Ortiz" } as Viewer;
 
     const annSetUp = messages.setUpMessages(shared.viewer);
-    const signedOut = messages.forgetMessages(ANN);
+    const signedOut = messages.leaveMessages(ANN, "delete");
     current = benServer;
     const benSetUp = messages.setUpMessages(benViewer);
     release();
@@ -654,7 +655,9 @@ describe("first open", () => {
 
     expect([...c.devices.values()].filter((d) => d.profileId === BEN)).toHaveLength(1);
     expect(shared.keychain.has(storeKeyName(ANN))).toBe(false);
-    expect([...shared.folder.files.keys()].every((path) => path.startsWith(`${BEN}/`))).toBe(true);
+    expect([...shared.folder.files.keys()].filter((path) => !path.startsWith("locks/")).every((path) => path.startsWith(`${BEN}/`))).toBe(true);
+    // Only the id of the phone the server still lists for Ann stays, to be removed when she signs in again.
+    expect(JSON.parse(shared.folder.files.get(`locks/${ANN}.json`)!)).toMatchObject({ held: false, deviceId: null, stale: [expect.any(String)] });
     const started = await messages.startChat(benViewer, [CAT], "Ben's chat");
     if (!started.ok) throw new Error("not started");
     expect(shared.folder.files.has(`${BEN}/${started.conversationId}.json`)).toBe(true);

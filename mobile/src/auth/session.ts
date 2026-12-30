@@ -57,12 +57,17 @@ export const messages = {
   weakPassword: "Choose a stronger password: longer, with letters and numbers.",
 } as const;
 
+export type SignOutOptions = { deleteMessages?: boolean };
+
 export type SessionStore = Store<SessionState> & {
   /** Restores a saved session and follows sign-in changes. Returns the unsubscribe. */
   start(): Promise<() => void>;
   signIn(email: string, password: string): Promise<Result>;
-  /** Always signs out of this phone; fails only to say its notifications may still arrive. */
-  signOut(): Promise<Result>;
+  /**
+   * Always signs out of this phone; fails only to say its notifications may still arrive. The person's
+   * messages stay locked on it unless `deleteMessages`.
+   */
+  signOut(options?: SignOutOptions): Promise<Result>;
   /** Forgets the session on this phone and asks the server nothing, for an account that no longer exists. */
   forgetHere(): Promise<void>;
   sendPasswordReset(email: string): Promise<Result>;
@@ -109,8 +114,8 @@ export function callbackParams(url: string): Record<string, string> {
 export function createSessionStore(
   auth: AuthPort,
   /** beforeSignOut answers false when this phone's notifications could not be stopped. */
-  /** forgetDevice drops what this phone saved for notifications, with no call to the server. */
-  options: { redirectTo: string; beforeSignOut?: () => Promise<boolean>; forgetDevice?: () => Promise<void> },
+  /** forgetDevice drops what this phone kept for a deleted account, with no call to the server. */
+  options: { redirectTo: string; beforeSignOut?: (how: SignOutOptions) => Promise<boolean>; forgetDevice?: () => Promise<void> },
 ): SessionStore {
   const store = createStore<SessionState>({ status: "loading" });
   let recovering = false;
@@ -153,10 +158,10 @@ export function createSessionStore(
       return { ok: false, message: error.status === 429 ? messages.signInRateLimited : messages.signInFailed };
     },
 
-    async signOut() {
+    async signOut(how = {}) {
       let pushStopped = true;
       try {
-        pushStopped = (await options.beforeSignOut?.()) ?? true;
+        pushStopped = (await options.beforeSignOut?.(how)) ?? true;
       } catch (error) {
         pushStopped = false;
         logWarn("Sign-out cleanup failed", error, { route: ROUTE });

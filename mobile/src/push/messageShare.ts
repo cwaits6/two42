@@ -33,8 +33,14 @@ export type MessageShare = {
   open(profileId: string, storeKey: Uint8Array): Promise<void>;
   /** After the conversation list is built: what a push from each one shows. */
   names(profileId: string, conversations: SharedConversation[], people: Record<string, string>): Promise<void>;
-  /** On sign-out and with the account; the person's folder goes with their messages. */
-  forget(profileId: string): Promise<void>;
+  /**
+   * Once the person isn't signed in; their folder goes when their messages are locked or deleted. Someone else's stays,
+   * and with `someoneElse` signed in so does whoever this app hasn't named since it started: without the
+   * person's key, naming them opens nothing.
+   */
+  forget(profileId: string, someoneElse?: boolean): Promise<void>;
+  /** While nobody is signed in: a push has nobody to open for. */
+  clear(): Promise<void>;
 };
 
 const ROUTE = "/messages";
@@ -65,6 +71,8 @@ export function createMessageShare(folder: ShareFolder | null, keychain: ShareKe
   const group = folder?.appGroup?.() ?? null;
   if (!folder || !group || !folder.sharedRoot?.()) return null;
   let lastNames: string | null = null;
+  /** Whose phone the extension takes this to be, as far as this app has said since it started. */
+  let current: string | null = null;
 
   async function quietly(step: string, work: () => Promise<void>): Promise<void> {
     try {
@@ -78,6 +86,7 @@ export function createMessageShare(folder: ShareFolder | null, keychain: ShareKe
     async open(profileId, storeKey) {
       await quietly("share_open", async () => {
         await keychain.set(shareKeyName(profileId), toBase64(storeKey), group);
+        current = profileId;
         await folder.sharedWrite(CURRENT, JSON.stringify({ v: VERSION, profileId }));
       });
     },
@@ -96,10 +105,18 @@ export function createMessageShare(folder: ShareFolder | null, keychain: ShareKe
       });
     },
 
-    async forget(profileId) {
-      lastNames = null;
+    async forget(profileId, someoneElse = false) {
       // Separate, so a key that will not delete still leaves the extension no current person.
       await quietly("share_forget", () => keychain.remove(shareKeyName(profileId), group));
+      if (current === null ? someoneElse : current !== profileId) return;
+      lastNames = null;
+      current = null;
+      await quietly("share_forget", () => folder.sharedRemove(CURRENT));
+    },
+
+    async clear() {
+      lastNames = null;
+      current = null;
       await quietly("share_forget", () => folder.sharedRemove(CURRENT));
     },
   };
