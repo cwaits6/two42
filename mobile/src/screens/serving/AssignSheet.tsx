@@ -1,5 +1,5 @@
 import { Stack, usePreventRemove, useRouter } from "expo-router";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { managesMembers } from "@/data/peopleBackend";
@@ -55,6 +55,13 @@ export function AssignSheet() {
   const router = useRouter();
   // Taken once: a second date replaces the request before its own sheet opens.
   const [request] = useState(() => assignRequest.get());
+  // A later link straight to this screen must not reopen this date; a newer request stays.
+  useEffect(
+    () => () => {
+      if (assignRequest.get() === request) assignRequest.set(null);
+    },
+    [request],
+  );
   if (request) return <AssignForm request={request} />;
   return (
     <>

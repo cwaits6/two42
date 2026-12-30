@@ -293,6 +293,18 @@ describe("Who's serving?", () => {
     expect(await screen.findByText("Ava Sampleton")).toBeTruthy();
   });
 
+  it("forgets the date once closed, and keeps a newer one", async () => {
+    await open();
+    await screen.unmount();
+    expect(assignRequest.get()).toBeNull();
+
+    await open();
+    const newer = { ...REQUEST, date: "2026-11-15" };
+    assignRequest.set(newer);
+    await screen.unmount();
+    expect(assignRequest.get()).toBe(newer);
+  });
+
   it("asks for a date when it opens with none", async () => {
     assignRequest.set(null);
     await render(<AssignSheet />);
