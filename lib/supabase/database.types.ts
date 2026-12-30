@@ -2197,6 +2197,194 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"family_link_declines": {
+                  Row: {
+                    "asker_id": string,"created_at": string,"decliner_id": string,"org_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asker_id": string,"created_at"?: string,"decliner_id": string,"org_id"?: string
+                  }
+                  Update: {
+                    "asker_id"?: string,"created_at"?: string,"decliner_id"?: string,"org_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "family_link_declines_asker_fkey"
+      columns: ["asker_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_declines_asker_fkey"
+      columns: ["asker_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_declines_decliner_fkey"
+      columns: ["decliner_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_declines_decliner_fkey"
+      columns: ["decliner_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_declines_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"family_link_notices": {
+                  Row: {
+                    "claimed_at": string | null,"created_at": string,"email_after": string | null,"id": string,"kind": string,"link_id": string | null,"org_id": string,"recipient_id": string,"request_id": string | null,"state": string,"subject_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "claimed_at"?: string | null,"created_at"?: string,"email_after"?: string | null,"id"?: string,"kind": string,"link_id"?: string | null,"org_id"?: string,"recipient_id": string,"request_id"?: string | null,"state"?: string,"subject_id": string
+                  }
+                  Update: {
+                    "claimed_at"?: string | null,"created_at"?: string,"email_after"?: string | null,"id"?: string,"kind"?: string,"link_id"?: string | null,"org_id"?: string,"recipient_id"?: string,"request_id"?: string | null,"state"?: string,"subject_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "family_link_notices_link_fkey"
+      columns: ["link_id","org_id"]
+isOneToOne: false
+      referencedRelation: "family_links"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_notices_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "family_link_notices_recipient_fkey"
+      columns: ["recipient_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_notices_recipient_fkey"
+      columns: ["recipient_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_notices_request_fkey"
+      columns: ["request_id","org_id"]
+isOneToOne: false
+      referencedRelation: "family_link_requests"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_notices_subject_fkey"
+      columns: ["subject_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_notices_subject_fkey"
+      columns: ["subject_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
+                },"family_link_requests": {
+                  Row: {
+                    "asked_id": string,"asked_is": string,"asker_id": string,"created_at": string,"id": string,"org_id": string,"reach": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asked_id": string,"asked_is": string,"asker_id": string,"created_at"?: string,"id"?: string,"org_id"?: string,"reach"?: string
+                  }
+                  Update: {
+                    "asked_id"?: string,"asked_is"?: string,"asker_id"?: string,"created_at"?: string,"id"?: string,"org_id"?: string,"reach"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "family_link_requests_asked_fkey"
+      columns: ["asked_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_requests_asked_fkey"
+      columns: ["asked_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_requests_asker_fkey"
+      columns: ["asker_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_requests_asker_fkey"
+      columns: ["asker_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_link_requests_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"family_links": {
+                  Row: {
+                    "child_id": string,"created_at": string,"id": string,"org_id": string,"parent_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "child_id": string,"created_at"?: string,"id"?: string,"org_id"?: string,"parent_id": string
+                  }
+                  Update: {
+                    "child_id"?: string,"created_at"?: string,"id"?: string,"org_id"?: string,"parent_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "family_links_child_fkey"
+      columns: ["child_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_links_child_fkey"
+      columns: ["child_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_links_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "family_links_parent_fkey"
+      columns: ["parent_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id","org_id"]
+    },{
+      foreignKeyName: "family_links_parent_fkey"
+      columns: ["parent_id","org_id"]
+isOneToOne: false
+      referencedRelation: "profiles_directory"
+      referencedColumns: ["id","org_id"]
+    }
+                  ]
                 },"family_members": {
                   Row: {
                     "avatar_url": string | null,"birth_day": number | null,"birth_month": number | null,"birth_year": number | null,"claimed_profile_id": string | null,"created_at": string,"family_id": string,"first_name": string,"graduation_year": number | null,"id": string,"is_class_member": boolean,"last_name": string | null,"listed_as_adult": boolean,"org_id": string,"preferred_name": string | null,"relationship": string,"setup_key": string | null,"updated_at": string
@@ -3171,14 +3359,14 @@ isOneToOne: false
                   ]
                 },"notification_choices": {
                   Row: {
-                    "email_answers": boolean,"email_changes": boolean,"email_host_messages": boolean,"email_item_assignments": boolean,"email_new_events": boolean,"email_reminders": boolean,"email_requests": boolean,"email_team_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_host_messages": boolean,"push_item_assignments": boolean,"push_new_events": boolean,"push_reminders": boolean,"push_requests": boolean,"push_serving": boolean,"push_supper_club": boolean,"push_team_requests": boolean
+                    "email_answers": boolean,"email_changes": boolean,"email_family_requests": boolean,"email_host_messages": boolean,"email_item_assignments": boolean,"email_new_events": boolean,"email_reminders": boolean,"email_requests": boolean,"email_team_requests": boolean,"org_id": string,"profile_id": string,"push_announcements": boolean,"push_answers": boolean,"push_changes": boolean,"push_family_requests": boolean,"push_host_messages": boolean,"push_item_assignments": boolean,"push_new_events": boolean,"push_reminders": boolean,"push_requests": boolean,"push_serving": boolean,"push_supper_club": boolean,"push_team_requests": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_item_assignments"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"email_team_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_item_assignments"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean,"push_team_requests"?: boolean
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_family_requests"?: boolean,"email_host_messages"?: boolean,"email_item_assignments"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"email_team_requests"?: boolean,"org_id"?: string,"profile_id": string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_family_requests"?: boolean,"push_host_messages"?: boolean,"push_item_assignments"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean,"push_team_requests"?: boolean
                   }
                   Update: {
-                    "email_answers"?: boolean,"email_changes"?: boolean,"email_host_messages"?: boolean,"email_item_assignments"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"email_team_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_host_messages"?: boolean,"push_item_assignments"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean,"push_team_requests"?: boolean
+                    "email_answers"?: boolean,"email_changes"?: boolean,"email_family_requests"?: boolean,"email_host_messages"?: boolean,"email_item_assignments"?: boolean,"email_new_events"?: boolean,"email_reminders"?: boolean,"email_requests"?: boolean,"email_team_requests"?: boolean,"org_id"?: string,"profile_id"?: string,"push_announcements"?: boolean,"push_answers"?: boolean,"push_changes"?: boolean,"push_family_requests"?: boolean,"push_host_messages"?: boolean,"push_item_assignments"?: boolean,"push_new_events"?: boolean,"push_reminders"?: boolean,"push_requests"?: boolean,"push_serving"?: boolean,"push_supper_club"?: boolean,"push_team_requests"?: boolean
                   }
                   Relationships: [
                     {
@@ -5543,9 +5731,30 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "admin_member_emails":
+            "admin_family_link_add":
+{ Args: { "_asked_is": string,"_person_id": string,"_profile_id": string }; Returns: undefined
+                           },
+"admin_family_link_search":
+{ Args: { "_profile_id": string,"_query": string }; Returns: {
+              "avatar_url": string,"first_name": string,"has_login": boolean,"id": string,"last_name": string,"preferred_name": string,"suffix": string
+            }[]
+                           },
+"admin_family_requests_count":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"admin_family_requests_waiting":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "asked_first_name": string,"asked_id": string,"asked_is": string,"asked_last_name": string,"asked_preferred_name": string,"asked_suffix": string,"asker_first_name": string,"asker_id": string,"asker_last_name": string,"asker_preferred_name": string,"asker_suffix": string,"created_at": string,"id": string
+            }[]
+                           },
+"admin_member_emails":
 { Args: Record<PropertyKey, never>; Returns: {
               "email": string,"profile_id": string
+            }[]
+                           },
+"admin_person_family":
+{ Args: { "_profile_id": string }; Returns: {
+              "avatar_url": string,"created_at": string,"first_name": string,"gender": string,"has_login": boolean,"id": string,"kind": string,"last_name": string,"person_id": string,"person_is": string,"preferred_name": string,"suffix": string
             }[]
                            },
 "app_current_org_id":
@@ -6264,8 +6473,95 @@ isOneToOne: false
 "family_directory_people":
 { Args: { "_family_id": string }; Returns: Json
                            },
+"family_link_accept":
+{ Args: { "_request_id": string }; Returns: boolean
+                           },
+"family_link_ask":
+{ Args: { "_asked_is": string,"_person_id": string }; Returns: undefined
+                           },
+"family_link_ask_in_setup":
+{ Args: { "_asked_is": string,"_last_name": string,"_person_id": string }; Returns: undefined
+                           },
+"family_link_cancel":
+{ Args: { "_request_id": string }; Returns: undefined
+                           },
+"family_link_decline":
+{ Args: { "_request_id": string }; Returns: boolean
+                           },
+"family_link_lock":
+{ Args: { "_a": string,"_b": string }; Returns: undefined
+                           },
+"family_link_make":
+{ Args: { "_asker": string,"_child": string,"_org": string,"_parent": string }; Returns: undefined
+                           },
+"family_link_notices_claim":
+{ Args: { "_limit": number,"_org_id": string,"_skip"?: (string)[] }; Returns: Json
+                           },
+"family_link_notices_mark":
+{ Args: { "_email_after"?: string,"_ids": (string)[],"_org_id": string,"_state": string }; Returns: undefined
+                           },
+"family_link_notices_prune":
+{ Args: { "_org_id": string }; Returns: number
+                           },
+"family_link_refusal":
+{ Args: { "_asked": string,"_asker": string,"_org": string }; Returns: string
+                           },
+"family_link_refuse":
+{ Args: { "_reason": string }; Returns: undefined
+                           },
+"family_link_remove":
+{ Args: { "_link_id": string }; Returns: undefined
+                           },
+"family_link_request":
+{ Args: { "_asked": string,"_asked_is": string,"_asker": string,"_org": string }; Returns: undefined
+                           },
+"family_link_request_to_answer":
+{ Args: { "_request_id": string }; Returns: {
+              "asked_id": string,
+"asked_is": string,
+"asker_id": string,
+"created_at": string,
+"id": string,
+"org_id": string,
+"reach": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "family_link_requests"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"family_link_search":
+{ Args: { "_query": string }; Returns: {
+              "avatar_url": string,"first_name": string,"has_login": boolean,"id": string,"last_name": string,"preferred_name": string,"refusal": string,"suffix": string
+            }[]
+                           },
+"family_link_suggestions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "avatar_url": string,"first_name": string,"has_login": boolean,"id": string,"last_name": string,"preferred_name": string,"suffix": string
+            }[]
+                           },
+"family_links_export":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "created_at": string,"first_name": string,"kind": string,"last_name": string,"person_is": string,"preferred_name": string,"status": string,"suffix": string
+            }[]
+                           },
+"family_links_move":
+{ Args: { "_account": string,"_member": string,"_org": string }; Returns: undefined
+                           },
 "family_members_retire_child_details":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"family_name_matches":
+{ Args: { "_first": string,"_last": string,"_preferred": string,"_query": string }; Returns: boolean
+                           },
+"family_people_seen":
+{ Args: { "_by_name": boolean }; Returns: string[]
+                           },
+"family_rows":
+{ Args: { "_org": string,"_person": string }; Returns: {
+              "created_at": string,"id": string,"kind": string,"person_id": string,"person_is": string
+            }[]
                            },
 "get_own_email":
 { Args: Record<PropertyKey, never>; Returns: string
@@ -6517,6 +6813,14 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "action": string,"event_title": string,"group_id": string,"note": string,"occurrence_date": string,"told_at": string
             }[]
+                           },
+"my_family":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "avatar_url": string,"created_at": string,"first_name": string,"gender": string,"has_login": boolean,"id": string,"kind": string,"last_name": string,"person_hidden": boolean,"person_id": string,"person_is": string,"preferred_name": string,"suffix": string,"viewer_hidden": boolean
+            }[]
+                           },
+"my_family_refusal":
+{ Args: { "_person_id": string }; Returns: string
                            },
 "my_group_permissions":
 { Args: { "_org_id": string }; Returns: {
@@ -6817,6 +7121,11 @@ isOneToOne: false
               "note": string,"sender_first_name": string,"sender_last_name": string,"sender_preferred_name": string,"sender_suffix": string,"sent_at": string
             }[]
                            },
+"setup_households":
+{ Args: { "_last_name": string,"_limit"?: number }; Returns: {
+              "can_link": boolean,"family_name": string,"first_name": string,"household_id": string,"in_family": boolean,"last_name": string,"person_id": string,"preferred_name": string,"relationship": string,"suffix": string
+            }[]
+                           },
 "shares_group_with":
 { Args: { "_profile_id": string }; Returns: boolean
                            },
@@ -6970,6 +7279,11 @@ isOneToOne: false
                            },
 "viewer_blocked":
 { Args: { "_author": string,"_viewer": string }; Returns: boolean
+                           },
+"visible_family_links":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "child_first_name": string,"child_gender": string,"child_id": string,"child_last_name": string,"child_preferred_name": string,"child_suffix": string,"parent_first_name": string,"parent_id": string,"parent_last_name": string,"parent_preferred_name": string,"parent_suffix": string
+            }[]
                            }
           }
           Enums: {

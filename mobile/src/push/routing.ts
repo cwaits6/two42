@@ -14,7 +14,9 @@ export type PushPayload =
   /** The group's Supper club page. */
   | { kind: "supper_club"; groupId: string }
   /** A request to join a team: the team's page. */
-  | { kind: "team_request"; groupId: string; teamId: string };
+  | { kind: "team_request"; groupId: string; teamId: string }
+  /** A family link someone asked for or accepted: the person's own profile, in no group. */
+  | { kind: "family_request" };
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,6 +36,7 @@ export function pushTarget(data: unknown, activeGroupId: string | null = null): 
     const group = id(activeGroupId);
     return conversationId && group ? `/g/${group}/messages/${conversationId}` : null;
   }
+  if (fields.kind === "family_request") return "/profile/my-profile";
   const groupId = id(fields.groupId);
   if (!groupId) return null;
   if (fields.kind === "event_reminder") {

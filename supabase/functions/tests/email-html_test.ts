@@ -25,6 +25,7 @@ import {
   openDatesEmail,
   servingReminderEmail,
   spotNoticeEmail,
+  familyRequestEmail,
   teamRequestApprovedEmail,
 } from "../_shared/email-html.ts";
 
@@ -673,4 +674,31 @@ Deno.test("the approved email escapes what people typed, and keeps line breaks o
   assertStringIncludes(html, "Greeters &lt;u&gt;x2&lt;/u&gt;");
   assertStringIncludes(html, "in Young &lt;i&gt;families&lt;/i&gt; was approved.");
   assertEquals(subject, "You're on Greeters <u>x2</u> Bcc: a@b.test");
+});
+
+const FAMILY_REQUEST = {
+  orgName: "Grace Fellowship",
+  accent: "#B85C38",
+  name: "Eleanor Pruitt",
+  recipientIs: "child",
+  familyUrl: "https://two42.example/profile#family",
+  settingsUrl: "https://two42.example/settings",
+} as const;
+
+Deno.test("the email that someone added a person as family says who and how, and opens where they answer", () => {
+  const { subject, html } = familyRequestEmail(FAMILY_REQUEST);
+  assertEquals(subject, "Eleanor Pruitt added you as family on two42");
+  const text = plain(html);
+  assert(text.includes("Eleanor Pruitt added you as family"), text);
+  assert(text.includes("Eleanor Pruitt says you are their child. Accept or decline in two42."), text);
+  assert(text.includes("To stop these emails, turn off Email for Family requests in Settings."), text);
+  assertStringIncludes(html, `<a href="https://two42.example/profile#family"`);
+  assertEquals([...html.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]), ["Open two42", "Settings"]);
+});
+
+Deno.test("the family email escapes a name, and keeps line breaks out of its subject", () => {
+  const { subject, html } = familyRequestEmail({ ...FAMILY_REQUEST, name: "Ann <b>Lee</b>\r\nBcc: a@b.test" });
+  assert(!/<b>/.test(html), html);
+  assertStringIncludes(html, "Ann &lt;b&gt;Lee&lt;/b&gt;");
+  assertEquals(subject, "Ann <b>Lee</b> Bcc: a@b.test added you as family on two42");
 });

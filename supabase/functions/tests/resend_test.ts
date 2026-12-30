@@ -7,6 +7,7 @@ import {
   resendOutcome,
   sendThroughResend,
   servingReminderIdempotencyKey,
+  familyRequestIdempotencyKey,
   teamRequestIdempotencyKey,
 } from "../_shared/resend.ts";
 import { MAX_SEND_ATTEMPTS } from "../_shared/rate-limit.ts";
@@ -137,6 +138,13 @@ Deno.test("an approved request's key names its notice, the same on every attempt
   assertEquals(teamRequestIdempotencyKey({ noticeId: "n1" }), teamRequestIdempotencyKey({ noticeId: "n1" }));
   // A request made again after a decline is a new notice, with its own email.
   assertEquals(teamRequestIdempotencyKey({ noticeId: "n2" }) === teamRequestIdempotencyKey({ noticeId: "n1" }), false);
+});
+
+Deno.test("an approved request's key names its notice, the same on every attempt", () => {
+  assertEquals(familyRequestIdempotencyKey({ noticeId: "n1" }), "family-request/n1");
+  assertEquals(familyRequestIdempotencyKey({ noticeId: "n1" }), familyRequestIdempotencyKey({ noticeId: "n1" }));
+  // A request made again after a decline is a new notice, with its own email.
+  assertEquals(familyRequestIdempotencyKey({ noticeId: "n2" }) === familyRequestIdempotencyKey({ noticeId: "n1" }), false);
 });
 
 Deno.test("an email to an address that takes no mail is answered as sent, without asking Resend", async () => {

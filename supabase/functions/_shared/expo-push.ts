@@ -41,7 +41,9 @@ export type PushData =
   /** The group's Supper club page. */
   | { kind: "supper_club"; groupId: string }
   /** A request to join a team: the team's page. */
-  | { kind: "team_request"; groupId: string; teamId: string };
+  | { kind: "team_request"; groupId: string; teamId: string }
+  /** A family link someone asked for or accepted: the person's own profile, in no group. */
+  | { kind: "family_request" };
 
 /** The phone switch a kind of notification honours. The two event and announcement ones mirror the person's own choices. */
 export type PushSwitch = "event_reminders" | "announcements" | "messages";
