@@ -1,7 +1,7 @@
-import { rosterChanged } from "@/screens/groupSettings/peopleChanges";
+import { memberChanged, rosterChanged } from "@/screens/groupSettings/peopleChanges";
 import { displayName } from "@/shared/names";
 
-import { GroupMemberForm, leaveInDirectory } from "./GroupMemberForm";
+import { GroupMemberForm } from "./GroupMemberForm";
 import { INVITE_TITLE, InviteToTwo42 } from "./InviteToTwo42";
 
 /** Invite to two42 from a group's Edit member. */
@@ -12,7 +12,7 @@ export function GroupInvite() {
         <InviteToTwo42
           groupId={groupId}
           member={{ id: person.id, name: displayName(person), email: person.email ?? "" }}
-          onSent={leaveInDirectory}
+          onSent={(notice) => memberChanged(person.id, notice)}
           onRefused={rosterChanged}
         />
       )}

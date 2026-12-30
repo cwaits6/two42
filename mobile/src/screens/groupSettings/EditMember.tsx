@@ -285,8 +285,7 @@ function EditFields({
         setFailure(problems[0]);
         return;
       }
-      memberChanged.leave("Member updated.");
-      rosterChanged();
+      memberChanged(person.id, "Member updated.");
       changed = false;
       router.back();
     } catch {

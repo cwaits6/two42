@@ -17,7 +17,7 @@ import { LabelsList } from "./LabelsList";
 import { PersonMemberActions } from "./MemberMenu";
 import { Permissions } from "./Permissions";
 import { Privacy } from "./Privacy";
-import { memberAdded } from "./peopleChanges";
+import { memberAdded, memberChanged, rosterChanged } from "./peopleChanges";
 import { RequestsList } from "./RequestsList";
 
 const mockPush = jest.fn();
@@ -307,6 +307,24 @@ describe("a person's member actions", () => {
     expect(await screen.findByText("Removed Ann Lee from Group A.")).toBeTruthy();
   });
 
+  it("shows only what changed for this person, and not once Edit member is opened again", async () => {
+    b.memberAdmin.mockResolvedValue(admin("member"));
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(0));
+    await withGroup(<PersonMemberActions person={person} groupId="g1" orgName="Sample Organization" />);
+    await screen.findByLabelText("Member actions");
+    await act(async () => memberChanged("p9", "Invite sent to someone else."));
+    await act(async () => rosterChanged());
+    expect(screen.queryByText("Invite sent to someone else.")).toBeNull();
+    await act(async () => memberChanged("p2", "Invite sent to ann@example.test."));
+    expect(screen.getByText("Invite sent to ann@example.test.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Member actions"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/g1/directory/edit-member/p2", params: { group: "g1" } });
+    expect(screen.queryByText("Invite sent to ann@example.test.")).toBeNull();
+    // A send that fails has the group read again and leaves no message.
+    await act(async () => rosterChanged());
+    expect(screen.queryByText("Invite sent to ann@example.test.")).toBeNull();
+  });
+
   it("shows a member nothing", async () => {
     await withGroup(<PersonMemberActions person={person} groupId="g1" orgName="Sample Organization" />, plain);
     expect(b.memberAdmin).not.toHaveBeenCalled();
@@ -399,8 +417,9 @@ describe("Edit member's account actions", () => {
   const manager: GroupMembership = { ...plain, permissions: ["members"] };
   const off = (id: string) => screen.getByTestId(id).props.accessibilityState.disabled;
 
-  async function open(group = leader, noAccount = true) {
-    mockParams = { personId: "p2", group: "g1" };
+  /** `edited` is the group Edit member is for, when it isn't the open one. */
+  async function open(group = leader, noAccount = true, edited = group) {
+    mockParams = { personId: "p2", group: edited.groupId };
     b.memberAdmin.mockResolvedValue({
       memberships: [{ id: "m2", profileId: "p2", role: "member" }],
       labels: [{ id: "l1", name: "Men", color: null }],
@@ -409,7 +428,8 @@ describe("Edit member's account actions", () => {
     });
     b.directory.mockResolvedValue({ people: [person], orgName: "Sample Organization" } as never);
     b.groupDates.mockResolvedValue({ p2: { since: null, origin: null, changedBy: null, joined: null } });
-    await withGroup(<EditMember />, group);
+    mockGroups = [...new Set([group, edited])];
+    await render(<GroupContext.Provider value={{ viewer, group }}><EditMember /></GroupContext.Provider>);
     await screen.findByLabelText("Men");
   }
 
@@ -422,6 +442,16 @@ describe("Edit member's account actions", () => {
     expect(mockReplace).toHaveBeenLastCalledWith({ pathname: "/g/g1/directory/link-account/p2", params: { group: "g1" } });
     expect(screen.queryByText("On the web")).toBeNull();
     expect(openWeb).not.toHaveBeenCalled();
+  });
+
+  it("opens each form for the group being edited, not the one that is open", async () => {
+    b.convertibleMembers.mockResolvedValue(["p2"]);
+    const other: GroupMembership = { ...leader, groupId: "g2", name: "Group B" };
+    await open(leader, true, other);
+    await fireEvent.press(await screen.findByTestId("member-account-invite"));
+    expect(mockReplace).toHaveBeenLastCalledWith({ pathname: "/g/g1/directory/invite-member/p2", params: { group: "g2" } });
+    await fireEvent.press(screen.getByTestId("member-account-link"));
+    expect(mockReplace).toHaveBeenLastCalledWith({ pathname: "/g/g1/directory/link-account/p2", params: { group: "g2" } });
   });
 
   it("offers Link to account to a leader alone", async () => {

@@ -20,6 +20,7 @@ import { Requests } from "./Requests";
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockViewer: Viewer;
+const mockFocusEffects = new Set<() => void>();
 let mockScreenOptions: { headerSearchBarOptions?: { onChangeText: (e: { nativeEvent: { text: string } }) => void } } = {};
 
 jest.mock("expo-router", () => {
@@ -48,7 +49,13 @@ jest.mock("expo-router", () => {
     },
     Redirect: ({ href }: { href: string }) => <Text>{`Redirect to ${href}`}</Text>,
     useRouter: () => ({ push: mockPush, back: mockBack }),
-    useFocusEffect: () => {},
+    useFocusEffect: (effect: () => void) => {
+      const { useEffect } = jest.requireActual("react");
+      useEffect(() => {
+        mockFocusEffects.add(effect);
+        return () => mockFocusEffects.delete(effect);
+      }, [effect]);
+    },
     useIsFocused: () => true,
   };
 });
@@ -119,6 +126,9 @@ const people = (): ChurchPeople => ({
   ],
   invited: [{ id: "i1", name: "Quinn Invitedson", email: "quinn@example.test" }],
 });
+
+/** Brings the page to the front, which first happens as it opens. */
+const focusPage = () => act(async () => mockFocusEffects.forEach((effect) => effect()));
 
 /** Answers each menu by picking the choice with one of these labels. */
 const pickFrom = (...labels: string[]) =>
@@ -452,6 +462,28 @@ describe("a member's page", () => {
       expect(screen.getByLabelText("Edit member")).toBeTruthy();
       await fireEvent.press(screen.getByLabelText("Try again"));
       expect(await screen.findByLabelText("Invite to two42")).toBeTruthy();
+    });
+
+    it("reads their groups again when a page above it closes", async () => {
+      await render(<MemberDetail memberId="p1" />);
+      await screen.findByLabelText("Invite to two42");
+      await focusPage();
+      expect(b.memberGroups).toHaveBeenCalledTimes(1);
+      b.memberGroups.mockResolvedValue([{ id: "g2", name: "Group B" }]);
+      await focusPage();
+      expect(b.memberGroups).toHaveBeenCalledTimes(2);
+      await fireEvent.press(screen.getByLabelText("Invite to two42"));
+      expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/profile/admin/members/invite/p1", params: { group: "g2" } });
+    });
+
+    it.each(["Invite to two42", "Link to account", "Edit member"])("clears the last message when %s opens", async (button) => {
+      await render(<MemberDetail memberId="p1" />);
+      await screen.findByLabelText("Invite to two42");
+      await act(async () => memberAccountNotice.leave("p1", "Invite sent to ann@example.test."));
+      expect(screen.getByText("Invite sent to ann@example.test.")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText(button));
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Invite sent to ann@example.test.")).toBeNull();
     });
 
     it("shows what a form ended with, and reads the member again", async () => {

@@ -29,6 +29,17 @@ export const MEMBER_ROUTE = "/profile/admin/members/[id]";
 export const memberHref = (id: string) => `/profile/admin/members/${id}` as Href;
 export const editMemberHref = (id: string) => `/profile/admin/members/edit/${id}` as Href;
 
+/** Reads again each time the page is back in front, after a page above it closed. */
+function useRefreshOnReturn(refresh: () => void) {
+  const shown = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (shown.current) refresh();
+      shown.current = true;
+    }, [refresh]),
+  );
+}
+
 /**
  * One person as a church admin sees them: their role, changed only after the web's question, a
  * person waiting for approval approved by choosing one, and Edit member. `reread` reads again when it changes.
@@ -39,18 +50,7 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
   const { state, reload, refresh } = useLoad(() => backend.churchMember(viewer, memberId), [memberId, reread], MEMBER_ROUTE);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
-  // Edit member saves on its own page, which this one is beneath.
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
-  const shown = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current) again.current();
-      shown.current = true;
-    }, []),
-  );
+  useRefreshOnReturn(refresh);
   // Told rather than read on focus: Android's Back can bring this page to the front before the send ends.
   useEffect(
     () =>
@@ -58,9 +58,9 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
         const message = memberAccountNotice.take(memberId);
         if (!message) return;
         setNotice({ ok: true, message });
-        again.current();
+        refresh();
       }),
-    [memberId],
+    [memberId, refresh],
   );
 
   if (state.status === "loading") return <Loading rows={2} label="Loading this member" />;
@@ -70,6 +70,12 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
   const name = displayName(member.profile);
   const lockReason = roleLockReason(member.profile.id, viewer.userId, member.adminCount);
   const status = member.role === "pending" ? STATUS_LABELS.pending : member.hasLogin ? null : STATUS_LABELS.noAccount;
+
+  /** Opens a page above this one. A failed send there leaves no message, and the last one would read as its answer. */
+  function open(href: Href) {
+    setNotice(null);
+    router.push(href);
+  }
 
   function change(to: UserRole) {
     if (!member) return;
@@ -140,10 +146,10 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
           <Text variant="body" color={colors.muted}>
             A leader added this member. They cannot sign in, so they have no church role here.
           </Text>
-          <AccountOptions memberId={memberId} reread={reread} />
+          <AccountOptions memberId={memberId} reread={reread} onOpen={open} />
         </Card>
       )}
-      <Button kind="secondary" label="Edit member" onPress={() => router.push(editMemberHref(memberId))} testID="member-edit" />
+      <Button kind="secondary" label="Edit member" onPress={() => open(editMemberHref(memberId))} testID="member-edit" />
       {member.profile.id !== viewer.userId ? (
         <Button
           kind="danger"
@@ -157,10 +163,10 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
 }
 
 /** Invite to two42 and Link to account, with the group their email names when the member is in several. */
-function AccountOptions({ memberId, reread }: { memberId: string; reread: number }) {
+function AccountOptions({ memberId, reread, onOpen }: { memberId: string; reread: number; onOpen: (href: Href) => void }) {
   const viewer = useViewer();
-  const router = useRouter();
-  const { state, reload } = useLoad(() => backend.memberGroups(viewer, memberId), [memberId, reread], MEMBER_ROUTE);
+  const { state, reload, refresh } = useLoad(() => backend.memberGroups(viewer, memberId), [memberId, reread], MEMBER_ROUTE);
+  useRefreshOnReturn(refresh);
   const [chosen, setChosen] = useState<string | null>(null);
   if (state.status === "loading") return <Loading rows={1} label="Loading this member’s groups" />;
   if (state.status === "failed") return <Failed what="this member’s groups" reference={state.reference} onRetry={reload} />;
@@ -174,7 +180,7 @@ function AccountOptions({ memberId, reread }: { memberId: string; reread: number
     );
   }
   const open = (form: "invite" | "link") =>
-    router.push({ pathname: `/profile/admin/members/${form}/${memberId}`, params: { group: group.id } } as Href);
+    onOpen({ pathname: `/profile/admin/members/${form}/${memberId}`, params: { group: group.id } } as Href);
   return (
     <>
       {groups.length > 1 ? (

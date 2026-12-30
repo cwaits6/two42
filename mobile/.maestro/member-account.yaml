@@ -2,7 +2,8 @@
 # the member in the Directory first. A leader then opens Edit member from their entry, where an
 # address that already has an account is refused, sends the invite, and asks someone to link their
 # account. The church admin does the same from the member's page under Church admin.
-# ROLE is "leader" or "admin". SHOT names the screenshots.
+# ROLE is "leader" or "admin". SHOT names the screenshots, and "largest-text" in it says the run is
+# at the largest text size, where a form is taller than the screen and takes more scrolling.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -12,16 +13,37 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-directory
+- runFlow:
+    when:
+      true: ${SHOT.includes('largest-text')}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "Caleb Dummyfield.*|Ava Sampleton.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 50
+          centerElement: true
 - extendedWaitUntil:
     visible: "Caleb Dummyfield.*|Ava Sampleton.*"
     timeout: 60000
 - tapOn: "Add member"
+- runFlow:
+    file: steps/reach-at-largest-text.yaml
+    env:
+      SHOT: ${SHOT}
+      ID: add-without-account
 - extendedWaitUntil:
     visible:
       id: "add-without-account"
     timeout: 30000
 - tapOn:
     id: "add-without-account"
+- runFlow:
+    file: steps/reach-at-largest-text.yaml
+    env:
+      SHOT: ${SHOT}
+      ID: without-account-first
 - extendedWaitUntil:
     visible:
       id: "without-account-first"
@@ -29,6 +51,11 @@ appId: app.two42.mobile
 - tapOn:
     id: "without-account-first"
 - inputText: "Ann"
+- runFlow:
+    file: steps/reach-at-largest-text.yaml
+    env:
+      SHOT: ${SHOT}
+      ID: without-account-last
 - tapOn:
     id: "without-account-last"
 - inputText: "Lee"
@@ -37,6 +64,17 @@ appId: app.two42.mobile
     visible: "Added Ann Lee."
     timeout: 30000
 - tapOn: "Done"
+- runFlow:
+    when:
+      true: ${SHOT.includes('largest-text')}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "Caleb Dummyfield.*|Ava Sampleton.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 50
+          centerElement: true
 - extendedWaitUntil:
     visible: "Caleb Dummyfield.*|Ava Sampleton.*"
     timeout: 30000
@@ -62,6 +100,11 @@ appId: app.two42.mobile
           visible: "Edit member"
           timeout: 30000
       - tapOn: "Edit member"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: without-account-first
       - extendedWaitUntil:
           visible:
             id: "without-account-first"
@@ -78,7 +121,7 @@ appId: app.two42.mobile
       - scrollUntilVisible:
           element:
             id: "without-account-last"
-          direction: DOWN
+          direction: UP
           timeout: 60000
           visibilityPercentage: 100
           centerElement: true
@@ -106,6 +149,11 @@ appId: app.two42.mobile
           visible: "Edit member"
           timeout: 30000
       - tapOn: "Edit member"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: without-account-first
       - extendedWaitUntil:
           visible:
             id: "without-account-first"
@@ -120,15 +168,30 @@ appId: app.two42.mobile
       - tapOn:
           id: "member-account-invite"
       - extendedWaitUntil:
-          visible:
-            id: "member-invite-email"
+          visible: "Ann Lee gets an email with a link.*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-leader-1-invite
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: member-invite-email
       - tapOn:
           id: "member-invite-email"
       # Short, so a tap on the field lands after the text and erasing takes it all.
       - inputText: "admin@local.dev"
       # A tap on the help line closes the keyboard, which can cover the button.
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "If they already have a two42 account.*"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - tapOn: "If they already have a two42 account, use Link to account instead."
       - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
@@ -140,15 +203,48 @@ appId: app.two42.mobile
           centerElement: true
       - tapOn:
           id: "member-invite-send"
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "That email already has a two42 account.*"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - extendedWaitUntil:
           visible: "That email already has a two42 account. Use Link to account instead."
           timeout: 30000
       - takeScreenshot: ${SHOT}-leader-2-invite-refused
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "member-invite-email"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - tapOn:
           id: "member-invite-email"
       - eraseText: 30
       - inputText: "ann.lee@example.test"
       # A tap on the help line closes the keyboard, which can cover the button.
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "If they already have a two42 account.*"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - tapOn: "If they already have a two42 account, use Link to account instead."
       - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
@@ -174,6 +270,11 @@ appId: app.two42.mobile
           visible: "Edit member"
           timeout: 30000
       - tapOn: "Edit member"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: without-account-first
       - extendedWaitUntil:
           visible:
             id: "without-account-first"
@@ -188,19 +289,39 @@ appId: app.two42.mobile
       - tapOn:
           id: "member-account-link"
       - extendedWaitUntil:
-          visible:
-            id: "link-account-search"
+          visible: "For when Ann Lee already has a two42 account.*"
           timeout: 30000
       - assertNotVisible: "Henry Mockingham"
       - takeScreenshot: ${SHOT}-leader-4-link
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: link-account-search
       - tapOn:
           id: "link-account-search"
       - inputText: "Henry"
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "Henry Mockingham"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - extendedWaitUntil:
           visible: "Henry Mockingham"
           timeout: 30000
       - takeScreenshot: ${SHOT}-leader-5-link-results
       - tapOn: "Henry Mockingham"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: link-account-change
       - extendedWaitUntil:
           visible:
             id: "link-account-change"
@@ -244,6 +365,11 @@ appId: app.two42.mobile
           visibilityPercentage: 100
       - tapOn:
           id: "profile-church-admin"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: admin-members
       - extendedWaitUntil:
           visible:
             id: "admin-members"
@@ -272,15 +398,30 @@ appId: app.two42.mobile
       - tapOn:
           id: "member-account-invite"
       - extendedWaitUntil:
-          visible:
-            id: "member-invite-email"
+          visible: "Ann Lee gets an email with a link.*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-admin-1-invite
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: member-invite-email
       - tapOn:
           id: "member-invite-email"
       # Short, so a tap on the field lands after the text and erasing takes it all.
       - inputText: "admin@local.dev"
       # A tap on the help line closes the keyboard, which can cover the button.
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "If they already have a two42 account.*"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - tapOn: "If they already have a two42 account, use Link to account instead."
       - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
@@ -292,15 +433,48 @@ appId: app.two42.mobile
           centerElement: true
       - tapOn:
           id: "member-invite-send"
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "That email already has a two42 account.*"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - extendedWaitUntil:
           visible: "That email already has a two42 account. Use Link to account instead."
           timeout: 30000
       - takeScreenshot: ${SHOT}-admin-2-invite-refused
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "member-invite-email"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - tapOn:
           id: "member-invite-email"
       - eraseText: 30
       - inputText: "ann.lee@example.test"
       # A tap on the help line closes the keyboard, which can cover the button.
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "If they already have a two42 account.*"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - tapOn: "If they already have a two42 account, use Link to account instead."
       - runFlow: steps/keyboard-closed.yaml
       - scrollUntilVisible:
@@ -328,19 +502,39 @@ appId: app.two42.mobile
       - tapOn:
           id: "member-account-link"
       - extendedWaitUntil:
-          visible:
-            id: "link-account-search"
+          visible: "For when Ann Lee already has a two42 account.*"
           timeout: 30000
       - assertNotVisible: "Henry Mockingham"
       - takeScreenshot: ${SHOT}-admin-4-link
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: link-account-search
       - tapOn:
           id: "link-account-search"
       - inputText: "Henry"
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "Henry Mockingham"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
       - extendedWaitUntil:
           visible: "Henry Mockingham"
           timeout: 30000
       - takeScreenshot: ${SHOT}-admin-5-link-results
       - tapOn: "Henry Mockingham"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: link-account-change
       - extendedWaitUntil:
           visible:
             id: "link-account-change"

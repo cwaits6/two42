@@ -5,7 +5,6 @@ import type { DirectoryPerson } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { managedGroup } from "@/screens/groupSettings/MemberMenu";
-import { memberChanged, rosterChanged } from "@/screens/groupSettings/peopleChanges";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import type { LinkAccountCandidate } from "@/shared/linkToAccount";
@@ -74,10 +73,4 @@ export function GroupMemberForm({
       {group && loaded ? <Empty message={loaded.person ? OTHER_GROUPS : "This person isn’t in the group anymore."} /> : null}
     </FormFrame>
   );
-}
-
-/** Leaves the notice for the member's entry, which reads the group again. */
-export function leaveInDirectory(notice: string) {
-  memberChanged.leave(notice);
-  rosterChanged();
 }

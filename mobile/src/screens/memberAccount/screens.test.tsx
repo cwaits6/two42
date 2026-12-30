@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { TextInput } from "react-native";
 
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { memberAccountNotice } from "@/screens/churchAdmin/memberNotice";
-import { memberChanged, rosterChanges } from "@/screens/groupSettings/peopleChanges";
+import { memberChangedMessage, rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { backend } from "@/services";
 import { INVITE_HAS_ACCOUNT, INVITE_NOT_SENT } from "@/shared/memberAccountResponse";
 
@@ -77,11 +78,17 @@ function pending<T>() {
   return { promise, answer };
 }
 
+/** What each member's entry was told, as an entry listens for it. */
+let told: { p2: string | null; other: string | null }[] = [];
+let stopListening = () => {};
+afterEach(() => stopListening());
+
 beforeEach(() => {
   jest.clearAllMocks();
+  told = [];
+  stopListening = rosterChanges.subscribe(() => told.push({ p2: memberChangedMessage("p2"), other: memberChangedMessage("p9") }));
   mockViewer = { ...viewer, role: "admin" };
   mockParams = { personId: "p2", id: "p2", group: "g1" };
-  memberChanged.take();
   memberAccountNotice.take("");
   b.memberAdmin.mockResolvedValue({ memberships: [{ id: "m2", profileId: "p2", role: "member" }], labels: [], applied: {}, noAccount: ["p2"] });
   b.directory.mockResolvedValue({ people: [ann, dir("a1", "Dana"), dir("p5", "Dora", { has_login: false })] } as never);
@@ -97,13 +104,11 @@ describe("Invite to two42 in a group", () => {
     await inGroup(<GroupInvite />, manager);
     expect((await screen.findByTestId("member-invite-email")).props.value).toBe("ann@example.test");
     expect(screen.getByText("Ann Lee gets an email with a link to set up their account. Their groups, teams and serving dates stay with them.")).toBeTruthy();
-    const before = rosterChanges.get();
     await fireEvent.changeText(screen.getByTestId("member-invite-email"), " ann.new@example.test ");
     await fireEvent.press(screen.getByTestId("member-invite-send"));
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(b.inviteMember).toHaveBeenCalledWith("g1", "p2", "ann.new@example.test");
-    expect(memberChanged.take()).toBe("Invite sent to ann.new@example.test.");
-    expect(rosterChanges.get()).toBe(before + 1);
+    expect(told).toEqual([{ p2: "Invite sent to ann.new@example.test.", other: null }]);
   });
 
   it("checks the address before sending", async () => {
@@ -120,8 +125,28 @@ describe("Invite to two42 in a group", () => {
     await fireEvent.press(await screen.findByTestId("member-invite-send"));
     expect(await screen.findByText(error)).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
+    // The address may be saved although the send failed, so the Directory reads it again.
+    expect(told).toEqual([{ p2: null, other: null }]);
     await fireEvent.changeText(screen.getByTestId("member-invite-email"), "other@example.test");
     expect(screen.queryByText(error)).toBeNull();
+  });
+
+  it("puts the cursor back in the field for a refused address alone", async () => {
+    const focus = jest.mocked((TextInput as unknown as { prototype: { focus: () => void } }).prototype.focus);
+    await inGroup(<GroupInvite />);
+    await screen.findByTestId("member-invite-send");
+    // Answered once the page shows Sending…, as a real answer is: the field is off until then.
+    const refuse = async (refusal: { sent: false; error: string; field?: "email" }) => {
+      const send = pending<typeof refusal>();
+      b.inviteMember.mockReturnValueOnce(send.promise);
+      await fireEvent.press(screen.getByTestId("member-invite-send"));
+      await act(async () => send.answer(refusal));
+      expect(screen.getByText(refusal.error)).toBeTruthy();
+    };
+    await refuse({ sent: false, error: "Too many invites." });
+    expect(focus).not.toHaveBeenCalled();
+    await refuse({ sent: false, error: INVITE_HAS_ACCOUNT, field: "email" });
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 
   it("sends once for two taps, and can't be left while it sends", async () => {
@@ -148,7 +173,16 @@ describe("Invite to two42 in a group", () => {
     await page.unmount();
     await act(async () => send.answer({ sent: true }));
     expect(mockBack).not.toHaveBeenCalled();
-    expect(memberChanged.take()).toBe("Invite sent to ann@example.test.");
+    expect(told).toEqual([{ p2: "Invite sent to ann@example.test.", other: null }]);
+    // Not kept for whoever is opened next.
+    expect(memberChangedMessage("p2")).toBeNull();
+  });
+
+  it("refuses someone still in the group who has an account now", async () => {
+    b.memberAdmin.mockResolvedValue({ memberships: [{ id: "m2", profileId: "p2", role: "member" }], labels: [], applied: {}, noAccount: [] });
+    await inGroup(<GroupInvite />);
+    expect(await screen.findByText(GONE)).toBeTruthy();
+    expect(screen.queryByTestId("member-invite-send")).toBeNull();
   });
 
   it("refuses someone the viewer can't invite, someone gone, and a viewer who can't manage the group", async () => {
@@ -167,6 +201,24 @@ describe("Invite to two42 in a group", () => {
 });
 
 describe("Link to account in a group", () => {
+  it("sends once for two taps, and can't be left while it sends", async () => {
+    const send = pending<{ ok: true }>();
+    b.requestLink.mockReturnValue(send.promise);
+    await inGroup(<GroupLink />);
+    await fireEvent.changeText(await screen.findByTestId("link-account-search"), "dana");
+    await fireEvent.press(screen.getByText("Dana Lee"));
+    expect(mockOptions.gestureEnabled).toBe(true);
+    const button = screen.getByTestId("link-account-send");
+    await fireEvent.press(button);
+    await fireEvent.press(button);
+    expect(b.requestLink).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Sending…")).toBeTruthy();
+    expect(mockOptions.gestureEnabled).toBe(false);
+    expect(screen.getByLabelText("Cancel").props.accessibilityState.disabled).toBe(true);
+    await act(async () => send.answer({ ok: true }));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
   it("lists nobody until something is typed, then only people with an account", async () => {
     b.requestLink.mockResolvedValue({ ok: true });
     await inGroup(<GroupLink />);
@@ -181,7 +233,7 @@ describe("Link to account in a group", () => {
     await fireEvent.press(screen.getByTestId("link-account-send"));
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(b.requestLink).toHaveBeenCalledWith("g1", "p2", "a1");
-    expect(memberChanged.take()).toBe("Request sent. Dana Lee confirms by email before anything moves.");
+    expect(told).toEqual([{ p2: "Request sent. Dana Lee confirms by email before anything moves.", other: null }]);
   });
 
   it("shows eight matches, then more, and says when there are none", async () => {
@@ -242,7 +294,22 @@ describe("a church admin's forms", () => {
     await fireEvent.press(screen.getByTestId("link-account-send"));
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(2));
     expect(b.requestLink).toHaveBeenCalledWith("g2", "p2", "a1");
+    expect(memberAccountNotice.take("p2")).toBe("Request sent. Dana Lee confirms by email before anything moves.");
+  });
+
+  it("leave no notice for another member's page", async () => {
+    b.inviteMember.mockResolvedValue({ sent: true });
+    await render(<AdminInvite />);
+    await fireEvent.press(await screen.findByTestId("member-invite-send"));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(memberAccountNotice.take("another")).toBeNull();
+  });
+
+  it("don't open for a member who has an account now", async () => {
+    b.churchMember.mockResolvedValue({ profile: ann, email: "ann@example.test", hasLogin: true, role: "member" } as never);
+    await render(<AdminInvite />);
+    expect(await screen.findByText(GONE)).toBeTruthy();
+    expect(screen.queryByTestId("member-invite-send")).toBeNull();
   });
 
   it("redirect anyone else and read nothing", async () => {

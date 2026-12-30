@@ -3,3 +3,4 @@
 # under Church admin, which only a church admin sees.
 pr|member-account-leader|member-account.yaml|leader
 pr|member-account-church-admin|member-account.yaml|admin
+dark
