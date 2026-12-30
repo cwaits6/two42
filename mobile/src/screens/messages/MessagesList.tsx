@@ -58,7 +58,7 @@ export function MessagesList() {
   const now = new Date();
 
   if (backup.prompt !== "none" && backup.prompt !== "checking") {
-    return <BackupFlow viewer={viewer} prompt={backup.prompt} onDone={backup.done} />;
+    return <BackupFlow key={backup.prompt} viewer={viewer} prompt={backup.prompt} onDone={backup.done} onHold={backup.hold} />;
   }
 
   return (

@@ -124,6 +124,41 @@ describe("the offer", () => {
     expect(screen.getByText("Backup is on.")).toBeTruthy();
   });
 
+  it.each([
+    [true, "Backup is on.", "It was already on, so nothing was changed. You can get a key to keep in Settings, under Messages backup."],
+    [false, "Backup isn't on yet", NOT_CONFIRMED],
+  ])("says so when backup was already turned on (stored: %s), and claims no passkey", async (confirmed, title, body) => {
+    turnOn.mockResolvedValueOnce({ ok: false, why: "already", stored: confirmed });
+    const onDone = await open("offer");
+    await tap("Turn on backup");
+    expect(turnOn).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.getByText(body)).toBeTruthy();
+    expect(mainButtons()).toEqual(["Done"]);
+    await tap("Done");
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds its place from the tap until it is left, and not after a cancel", async () => {
+    const onHold = jest.fn();
+    let finish: (value: BackupMade) => void = () => {};
+    turnOn.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    await open("offer", { onHold });
+    expect(onHold).toHaveBeenLastCalledWith(false);
+    await act(async () => jest.advanceTimersByTime(ARRIVING_MS));
+    const making = fireEvent.press(screen.getByTestId("backup-turn-on"));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(onHold).toHaveBeenLastCalledWith(true);
+    finish({ ok: false, why: "declined" });
+    await making;
+    expect(onHold).toHaveBeenLastCalledWith(false);
+    await tap("Turn on backup");
+    expect(screen.getByText("Backup is on.")).toBeTruthy();
+    expect(onHold).toHaveBeenLastCalledWith(true);
+    await screen.unmount();
+    expect(onHold).toHaveBeenLastCalledWith(false);
+  });
+
   it("opens the key page by itself when a passkey can't do it, with no error", async () => {
     turnOn.mockResolvedValueOnce({ ok: false, why: "needs_key" });
     await open("offer");
@@ -457,6 +492,16 @@ describe("turning on while a backup this phone hasn't restored is stored", () =>
     await tap("Replace the older backup");
     expect(turnOn).toHaveBeenLastCalledWith(viewer, how, "k1");
     expect(screen.getByTestId(next)).toBeTruthy();
+  });
+
+  it("a cancel on the Replace page names the button that tries again", async () => {
+    turnOn.mockResolvedValueOnce(stored("passkey", true)).mockResolvedValueOnce({ ok: false, why: "declined" });
+    await open("offer");
+    await tap("Turn on backup");
+    await tap("Replace the older backup");
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was replaced. Tap Replace the older backup to try again.");
+    await tap("Replace the older backup");
+    expect(screen.getByText("Backup is on.")).toBeTruthy();
   });
 
   it("keeps the yes when the passkey can't do it and a key is made instead", async () => {

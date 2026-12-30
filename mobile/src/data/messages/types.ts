@@ -221,7 +221,8 @@ export type { BackupPrompt };
  * Every other answer changed nothing on the server: `needs_key` when no passkey could do it here,
  * `try_again` when the passkey failed in a way that may pass, `declined` when the person cancelled,
  * `stored` when a backup this phone hasn't restored is there, and `changed` when another phone
- * replaced or removed the one this phone kept, which turns backup off here.
+ * replaced or removed the one this phone kept, which turns backup off here. `already` when this phone
+ * has a backup of its own: turning on makes no new key, since the one the person kept would stop working.
  */
 export type BackupMade =
   | { ok: true; key: string; stored: boolean }
@@ -230,6 +231,7 @@ export type BackupMade =
   | { ok: false; why: "try_again" }
   | { ok: false; why: "stored"; stored: UnrestoredBackup }
   | { ok: false; why: "changed" }
+  | { ok: false; why: "already"; stored: boolean }
   | { ok: false; why: "failed"; message: string };
 
 /** A stored backup this phone hasn't restored. `fresh` once the person chose Start fresh here, so it may be replaced if they say so. */
@@ -264,6 +266,7 @@ export type BackupBackend = {
    * with it. With `passkey`, the person's passkey opens the backup too.
    * A stored backup this phone hasn't restored is never replaced, except after
    * Start fresh and only the one `replacing` names, once the person agreed to that.
+   * While this phone's own backup is on or waiting, nothing changes: `makeNewKey` replaces its key.
    */
   turnOnBackup(viewer: Viewer, how: "passkey" | "key", replacing?: string): Promise<BackupMade>;
   /** As turning on, in place of the key this backup has. A passkey that opened the old backup is asked for, and opens the new one. */

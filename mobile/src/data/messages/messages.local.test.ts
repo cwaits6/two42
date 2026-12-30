@@ -249,7 +249,7 @@ describe("Messages against a local stack", () => {
 
     // The stand-in's random bytes are fixed; a real phone's never repeat.
     mia.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
-    const next = await mia.messages.turnOnBackup(mia.viewer, "key");
+    const next = await mia.messages.makeNewKey(mia.viewer);
     if (!next.ok) throw new Error(next.why);
     const third = mia.newPhone();
     await expect(third.setUpMessages(mia.viewer)).resolves.toEqual({ ok: true });

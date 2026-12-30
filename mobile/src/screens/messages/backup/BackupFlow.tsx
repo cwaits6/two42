@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { BackupMade, Restored, UnrestoredBackup } from "@/data/messages/types";
@@ -15,7 +15,7 @@ import { KeyPage } from "./KeyPage";
 import { Failure, Page } from "./Page";
 
 type Step =
-  | { at: "offer" | "newKey" | "on" | "waiting" | "startFresh" | "unseenKey" }
+  | { at: "offer" | "newKey" | "on" | "already" | "waiting" | "startFresh" | "unseenKey" }
   /** `alone`: opened by itself, since a passkey couldn't do it. */
   | { at: "key"; key: string; stored: boolean; alone: boolean }
   /** `found`: opened by itself, since turning on backup found one stored. */
@@ -33,6 +33,9 @@ function firstStep(prompt: Prompt): Step {
   return { at: prompt === "remind" ? "offer" : prompt };
 }
 
+/** Pages that say what was just done: the person leaves them with Done, and nothing else takes their place. */
+const DONE_PAGES: Step["at"][] = ["key", "on", "already", "waiting"];
+
 type Prompt = "restore" | "restoreKey" | "offer" | "remind" | "newKey" | "unseenKey";
 
 /**
@@ -46,6 +49,7 @@ export function BackupFlow({
   passkey = false,
   onDone,
   onCancel,
+  onHold,
 }: {
   viewer: Viewer;
   prompt: Prompt;
@@ -54,6 +58,8 @@ export function BackupFlow({
   onDone: () => void;
   /** From Settings: Cancel in place of Not now, which leaves everything as it was. */
   onCancel?: () => void;
+  /** Whether a choice is running or its outcome shows, so another page may not take this one's place. */
+  onHold?: (held: boolean) => void;
 }) {
   // `moved` once a step has changed: the first page's focus is the screen's own.
   const [{ step, moved }, setPage] = useState<{ step: Step; moved: boolean }>({
@@ -68,6 +74,11 @@ export function BackupFlow({
   const [failure, setFailure] = useState<string | null>(null);
   // Set before the first await, so a second tap can't start while the first is still running.
   const running = useRef(false);
+  const held = busy !== null || DONE_PAGES.includes(step.at);
+  useEffect(() => {
+    onHold?.(held);
+    return () => onHold?.(false);
+  }, [held, onHold]);
 
   function setStep(next: Step) {
     setFailure(null);
@@ -92,7 +103,9 @@ export function BackupFlow({
   /** Why backup isn't on. A stored backup this phone hasn't restored is offered first, or asked about after Start fresh. */
   function notOn(made: Exclude<BackupMade, { ok: true }>, how: "passkey" | "key") {
     if (made.why === "stored") toStored(made.stored, how);
-    else setFailure(made.why === "failed" ? made.message : COPY.stillOff);
+    else if (made.why === "already") setStep({ at: made.stored ? "already" : "waiting" });
+    else if (made.why === "failed") setFailure(made.message);
+    else setFailure(step.at === "replace" ? COPY.notReplaced : COPY.stillOff);
   }
 
   function toStored(stored: UnrestoredBackup, how: "passkey" | "key") {
@@ -204,6 +217,13 @@ export function BackupFlow({
     case "on":
       return (
         <Page key="on" testID="backup-on" title={COPY.onTitle} body={COPY.onBody} focus={moved}>
+          <Button label={COPY.done} onPress={onDone} testID="backup-done" />
+        </Page>
+      );
+
+    case "already":
+      return (
+        <Page key="already" testID="backup-already-on" title={COPY.onTitle} body={COPY.alreadyBody} focus={moved}>
           <Button label={COPY.done} onPress={onDone} testID="backup-done" />
         </Page>
       );

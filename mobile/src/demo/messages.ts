@@ -850,6 +850,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       return { state: now() < b.waitingUntil ? "waiting" : "on", passkey: b.stored === "passkey" };
     },
     async turnOnBackup(viewer, how, replacing) {
+      const mine = backupOf(viewer.userId);
+      if (mine.record.on) return { ok: false, why: "already", stored: now() >= mine.waitingUntil };
       const stored = unrestored(viewer.userId);
       if (stored && !(stored.fresh && replacing === stored.keyId)) return { ok: false, why: "stored", stored };
       if (how === "passkey" && demoBackup.passkey !== "works") {

@@ -1204,6 +1204,10 @@ backup it leads to is still counted. A changed app could read it once and guess
 offline; the key's 120 bits are what stop that, and Argon2id makes each guess
 cost 19 MiB and two passes.
 
+**Turning on backup while it is on** changes nothing. A phone whose own backup is
+stored or waiting makes no key, by passkey or by key, because the one its person
+saved would stop working without a word. Only **Make a new key** replaces it.
+
 **Making a new key** seals a new backup with it in place of the last one, with a
 new `key_id`, so the old key opens nothing. When a passkey opened the old
 backup, the phone asks for it first and seals the new key for it, in the same

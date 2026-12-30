@@ -81,7 +81,7 @@ describe("what Messages shows first", () => {
   });
 
   it("offers nothing while it can't tell whether a backup is stored", () => {
-    expect(backupPrompt(NO_BACKUP_RECORD, null, NOW)).toBe("none");
+    expect(backupPrompt(NO_BACKUP_RECORD, null, NOW)).toBe("unknown");
   });
 
   it("offers once, reminds once a week later, then leaves it to Settings", () => {

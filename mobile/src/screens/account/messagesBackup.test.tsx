@@ -125,6 +125,15 @@ describe("Messages backup", () => {
     expect(await screen.findByText("Backup is on.")).toBeTruthy();
   });
 
+  it("says beside the key that its backup isn't stored yet", async () => {
+    status.mockResolvedValue({ state: "waiting", passkey: true });
+    jest.mocked(backend.backupKey).mockResolvedValue({ ok: true, key: KEY, stored: false });
+    await render(<MessagesBackup />);
+    await fireEvent.press(await screen.findByText("Get a key to keep"));
+    expect(screen.getByTestId("messages-key")).toBeTruthy();
+    expect(screen.getByText("two42 couldn't confirm that your backup was stored. It tries again while the app is open.")).toBeTruthy();
+  });
+
   it("shows no key, and backup off, once another phone changed the backup", async () => {
     status.mockResolvedValue({ state: "on", passkey: true });
     jest.mocked(backend.backupKey).mockResolvedValue({ ok: false, why: "changed" });

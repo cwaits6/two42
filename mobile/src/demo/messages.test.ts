@@ -596,6 +596,13 @@ describe("the demo backup", () => {
     await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "off", passkey: false });
   });
 
+  it("changes nothing when backup is already on", async () => {
+    const { backend } = setup();
+    await backend.turnOnBackup(viewer, "key");
+    await expect(backend.turnOnBackup(viewer, "passkey")).resolves.toEqual({ ok: false, why: "already", stored: true });
+    await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "on", passkey: false });
+  });
+
   it("opens with the passkey or the key once turned on with a passkey", async () => {
     const { backend } = setup();
     await backend.turnOnBackup(viewer, "passkey");

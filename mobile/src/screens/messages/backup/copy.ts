@@ -10,6 +10,8 @@ export const BACKUP_COPY = {
   onTitle: "Backup is on.",
   onBody:
     "On a new phone, sign in and use your passkey to bring your messages back. Without your passkey or a key, your messages can't be opened. You can get a key to keep in Settings, under Messages backup.",
+  alreadyBody:
+    "It was already on, so nothing was changed. You can get a key to keep in Settings, under Messages backup.",
   waitingTitle: "Backup isn't on yet",
   waitingBody: "two42 couldn't confirm that your backup was stored. It tries again while the app is open.",
   done: "Done",
@@ -49,6 +51,7 @@ export const BACKUP_COPY = {
   replaceBody:
     "two42 has an older backup of your messages, and this phone hasn't restored it. If you turn on backup here, that backup is deleted and can't be recovered.",
   replace: "Replace the older backup",
+  notReplaced: "Nothing was replaced. Tap Replace the older backup to try again.",
   back: "Back",
   settingsTitle: "Messages backup",
   settingsHelp: "Saved on two42, encrypted. Only your passkey or your Messages key can open it.",

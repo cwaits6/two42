@@ -154,10 +154,10 @@ export const REMIND_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
  * What Messages shows before the list. `restore` while a backup a passkey opens is stored and
  * this phone hasn't made, restored or passed on one, `restoreKey` when only the key opens it;
  * `offer` the first time; `remind` once, a week after Not now; `unseenKey` when the app was closed
- * before it showed the person the key it made. `stored` is how the stored backup opens, null when
- * it couldn't be read.
+ * before it showed the person the key it made; `unknown` when it can't be told now, so nothing new
+ * is offered. `stored` is how the stored backup opens, null when it couldn't be read.
  */
-export type BackupPrompt = "restore" | "restoreKey" | "offer" | "remind" | "unseenKey" | "none";
+export type BackupPrompt = "restore" | "restoreKey" | "offer" | "remind" | "unseenKey" | "none" | "unknown";
 
 export function backupPrompt(record: BackupRecord, stored: "passkey" | "key" | "none" | null, now: Date): BackupPrompt {
   if (record.on) return "none";
@@ -165,7 +165,7 @@ export function backupPrompt(record: BackupRecord, stored: "passkey" | "key" | "
     if (stored === "passkey") return "restore";
     if (stored === "key") return "restoreKey";
     // Unknown: nothing is offered, so a key made here never writes over a backup that is stored.
-    if (stored === null) return "none";
+    if (stored === null) return "unknown";
   }
   if (!record.offeredAt) return "offer";
   if (!record.remindedAt && now.getTime() - Date.parse(record.offeredAt) >= REMIND_AFTER_MS) return "remind";

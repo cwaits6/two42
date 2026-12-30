@@ -526,9 +526,11 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
   type Making = { what: "on"; replacing?: string } | { what: "new" };
 
-  /** Why no backup may be made now, or null: it would take the place of one this phone can't open. */
+  /** Why no backup may be made now, or null: it would take the place of one this phone can't open, or of its own. */
   function mayNot(now: Awaited<ReturnType<typeof beside>>, making: Making): Exclude<BackupMade, { ok: true }> | null {
     if (!now) return failed(making.what === "on" ? NOT_TURNED_ON : NO_NEW_KEY);
+    // Backup is already on here, so a new key would only stop the one the person may have kept.
+    if (now.ours && making.what === "on" && (now.held || now.record?.on)) return { ok: false, why: "already", stored: !now.waiting };
     if (now.ours) return null;
     if (making.what === "new") return { ok: false, why: "changed" };
     if (now.stored === "none") return null;
@@ -1293,7 +1295,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
     async backupPrompt(viewer) {
       const s = await setUp(viewer);
-      if (!s) return "none";
+      if (!s) return "unknown";
       try {
         const record = await backupRecordOf(s);
         const held = mls ? await heldKeyId(s, mls) : null;
@@ -1302,7 +1304,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         const stored = record.on || record.decided ? "none" : await server.storedBackup(s.orgId, s.profileId);
         return backupPrompt(record, stored === null || stored === "none" ? stored : stored.passkey ? "passkey" : "key", now());
       } catch {
-        return "none";
+        return "unknown";
       }
     },
 
