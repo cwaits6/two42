@@ -299,8 +299,11 @@ export type BackupBackend = {
    * backup on and hasn't started fresh. Never rejects, and shows no failure: the restore page still comes.
    */
   restoreAfterSignIn(viewer: Viewer): Promise<void>;
-  /** Whether this phone keeps a backup, one still waiting to be stored included. Opens nothing. Throws ReadError. */
-  backupOnHere(viewer: Viewer): Promise<boolean>;
+  /**
+   * Whether this phone keeps a backup, one still waiting to be stored included. `locked` when one is stored
+   * and it can't be told, because the person's messages are locked here. Opens nothing. Throws ReadError.
+   */
+  backupOnHere(viewer: Viewer): Promise<boolean | "locked">;
   /** Lets one more passkey open the backup this phone keeps. False when it doesn't, with the backup as it was. */
   openBackupWith(viewer: Viewer, passkey: { id: string; secret: Uint8Array }): Promise<boolean>;
   /** Start fresh: Messages won't ask to restore again. Settings still can, while the backup is stored. */

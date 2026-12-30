@@ -20,7 +20,7 @@ function world({ here = false, opens = true }: { here?: boolean; opens?: boolean
     auth: { passkey: { delete: jest.fn(async (_: { passkeyId: string }): Promise<{ error: { code?: string; status?: number } | null }> => ({ error: null })) } },
     rpc: jest.fn(async (_fn: string, _args?: Record<string, unknown>): Promise<{ data: unknown; error: { code?: string } | null }> => ({ data: true, error: null })),
   };
-  const messages = { backupOnHere: jest.fn(async () => here), openBackupWith: jest.fn(async () => opens) };
+  const messages = { backupOnHere: jest.fn(async (): Promise<boolean | "locked"> => here), openBackupWith: jest.fn(async () => opens) };
   return { f, db, messages, backend: createPasskeyBackend(db as PasskeyDb, f.passkeys(), messages, SETTINGS) };
 }
 
@@ -93,6 +93,13 @@ describe("the one offer", () => {
     expect(db.rpc).toHaveBeenCalledWith("passkey_offer_claim", { _backup_on_here: here });
   });
 
+  it("isn't used up while the person's messages are locked here", async () => {
+    const { db, messages, backend } = world();
+    messages.backupOnHere.mockResolvedValueOnce("locked");
+    await expect(backend.claimOffer(viewer)).resolves.toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
   it("isn't shown when it can't be claimed", async () => {
     const { db, messages, backend } = world();
     db.rpc.mockResolvedValueOnce({ data: false, error: null });
@@ -150,6 +157,16 @@ describe("adding a passkey", () => {
     await expect(backend.add(viewer)).resolves.toEqual({ ok: true, opensBackup: true });
     expect(f.native.usePasskey).toHaveBeenCalledTimes(1);
     expect(f.native.usePasskey.mock.calls[0][3]).toEqual(f.registered);
+  });
+
+  it("says it doesn't open the backup, and asks for it no second time, while the person's messages are locked here", async () => {
+    const { f, messages, backend } = world();
+    f.behaves.secret = "on_use";
+    messages.backupOnHere.mockResolvedValueOnce("locked");
+    await expect(backend.add(viewer)).resolves.toEqual({ ok: true, opensBackup: false });
+    expect(f.registered).toHaveLength(1);
+    expect(f.native.usePasskey).not.toHaveBeenCalled();
+    expect(messages.openBackupWith).not.toHaveBeenCalled();
   });
 
   it("tries the backup when it can't tell whether one is here", async () => {

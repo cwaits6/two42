@@ -101,7 +101,8 @@ export function createPasskeyBackend(
     async claimOffer(viewer) {
       try {
         const here = viewer ? await within(PASSKEYS_WAIT_MS, messages.backupOnHere(viewer), null) : false;
-        if (here === null) return false;
+        // Not used up while their messages are locked: a passkey added now couldn't open the backup.
+        if (here === null || here === "locked") return false;
         const claim = db.rpc("passkey_offer_claim", { _backup_on_here: here });
         const { data, error } = await within(PASSKEYS_WAIT_MS, claim, { data: null, error: { code: "timeout" } });
         if (error) logWarn("Passkey offer not claimed", error, { route: "/" });
@@ -120,6 +121,7 @@ export function createPasskeyBackend(
       // One that can't be told is tried, so the person is never left thinking it opens a backup it doesn't.
       const here = viewer ? await messages.backupOnHere(viewer).catch(() => true) : false;
       if (!viewer || !here) return { ok: true, opensBackup: null };
+      if (here === "locked") return { ok: true, opensBackup: false };
       let { secret } = added;
       if (!secret && added.onUse) {
         const used = await passkeys.use([id]);

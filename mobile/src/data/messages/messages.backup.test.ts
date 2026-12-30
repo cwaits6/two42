@@ -6,6 +6,7 @@ import { BACKUP_AFTER_MS } from "./index";
 import type { Passkeys } from "./passkey";
 import { fakePasskeys } from "./testPasskeys";
 import { fakeChurch, phone, settled } from "./testWorld";
+import type { MessagesBackend } from "./types";
 
 jest.mock("@/log", () => ({ logError: jest.fn(() => "ref"), logWarn: jest.fn(), logInfo: jest.fn() }));
 
@@ -989,6 +990,27 @@ describe("signing in with a passkey on a new phone", () => {
     expect(next.passkeys.value!.takeSignIn()).toBeNull();
   });
 
+  it("is waited for by Home too, which then has nothing to offer", async () => {
+    const { f, next, n } = await signedIn();
+    await expect(n.offerRestoreOnHome(next.viewer)).resolves.toBe(false);
+    await expect(n.backupStatus(next.viewer)).resolves.toMatchObject({ state: "on" });
+    expect(f.native.usePasskey).not.toHaveBeenCalled();
+  });
+
+  it("isn't skipped while the last person's try is still ending", async () => {
+    const { ben, next, n } = await signedIn();
+    const enabled = next.server.enabled;
+    let answer = () => undefined as void;
+    next.server.enabled = () => new Promise((resolve) => (answer = () => resolve(false)));
+    const last = n.restoreAfterSignIn(ben.viewer);
+    await next.passkeys.value!.signIn();
+    next.server.enabled = enabled;
+    await n.restoreAfterSignIn(next.viewer);
+    await expect(n.backupStatus(next.viewer)).resolves.toMatchObject({ state: "on" });
+    answer();
+    await last;
+  });
+
   it("tries once: after a failure the restore page asks, as before", async () => {
     const { f, next, n } = await signedIn();
     const fetch = next.server.fetchBackup;
@@ -1017,6 +1039,15 @@ describe("signing in with a passkey on a new phone", () => {
       expect(next.passkeys.value!.takeSignIn()).toBeNull();
     },
   );
+
+  it.each([
+    ["signs out", (n: MessagesBackend) => n.leaveMessages(ANN, "keep")],
+    ["deletes their account", (n: MessagesBackend) => n.forgetMessages(ANN)],
+  ])("forgets the passkey's secret as the person %s, with no restore tried", async (_, leaves) => {
+    const { next, n } = await signedIn();
+    await leaves(n);
+    expect(next.passkeys.value!.takeSignIn()).toBeNull();
+  });
 
   it("leaves a phone that started fresh as it is", async () => {
     const { next, n } = await signedIn();

@@ -24,7 +24,7 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
   // Read together: a backup that is on here needs no warning.
   const account = async () => {
     const [found, backupHere] = await Promise.all([backend.passkeys.state(), backend.backupOnHere(viewer)]);
-    return { ...found, backupHere };
+    return { ...found, backupHere: backupHere === true };
   };
   const { state, reload, refresh, refreshing, updateData } = useLoad(
     async () => {

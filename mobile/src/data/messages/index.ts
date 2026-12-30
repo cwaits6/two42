@@ -747,7 +747,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     if (!restored.ok) logWarn("Backup not restored at sign-in", { code: restored.why }, { route: MESSAGES_ROUTE, step: "restore_signed_in" });
   }
 
-  let signedInRestore: Promise<void> | null = null;
+  let signedInRestore: { profileId: string; promise: Promise<void> } | null = null;
 
   /** Joins the try already running, so Messages waits for it before it says what to show. */
   function restoreAfterSignIn(viewer: Viewer): Promise<void> {
@@ -755,14 +755,17 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       deps.passkeys?.forgetSignIn();
       return Promise.resolve();
     }
-    signedInRestore ??= restoreSignedIn(viewer, mls)
+    // The last person's can still be ending when the next one signs in, whose own must not be skipped for it.
+    if (signedInRestore?.profileId === viewer.userId) return signedInRestore.promise;
+    const promise = restoreSignedIn(viewer, mls)
       .catch((error) => {
         logWarn("Backup not restored at sign-in", { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step: "restore_signed_in" });
       })
       .finally(() => {
-        signedInRestore = null;
+        if (signedInRestore?.promise === promise) signedInRestore = null;
       });
-    return signedInRestore;
+    signedInRestore = { profileId: viewer.userId, promise };
+    return promise;
   }
 
   async function need(viewer: Viewer, step: string): Promise<Session> {
@@ -1485,6 +1488,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     async offerRestoreOnHome(viewer) {
       try {
         if (!keeper || !mls || !(await server.enabled(viewer.orgId))) return false;
+        // A passkey just signed in with may be bringing them back already.
+        await restoreAfterSignIn(viewer);
         const s = await setUp(viewer);
         if (!s) return false;
         const record = await backupRecordOf(s);
@@ -1696,6 +1701,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     async backupOnHere(viewer) {
       if (!mls || !folder) return false;
       try {
+        // What tells whose backup is stored is locked too, so only no backup at all is an answer.
+        if ((await keeper?.state(viewer.userId)) === "locked") {
+          return (await server.storedBackup(viewer.orgId, viewer.userId)) === "none" ? false : "locked";
+        }
         const s = session?.profileId === viewer.userId ? session : null;
         const held = parseHeldKeyId(await mls.loadState(backupKeyIdName(viewer.userId)));
         const files = s?.files ?? createMessageFiles(folder, viewer.userId);

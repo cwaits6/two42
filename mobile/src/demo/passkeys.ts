@@ -13,7 +13,7 @@ export const demoPasskeys: { on: boolean; can: boolean } = { on: true, can: true
 export function createDemoPasskeys(world: {
   me: () => string | null;
   signInAs: (id: string) => boolean;
-  backupOnHere: () => Promise<boolean>;
+  backupOnHere: () => Promise<boolean | "locked">;
   now?: () => number;
 }): PasskeyBackend {
   const now = world.now ?? Date.now;
@@ -46,10 +46,11 @@ export function createDemoPasskeys(world: {
     async add() {
       const me = world.me();
       if (!me) return { ok: false, why: "failed" };
-      const opensBackup = await world.backupOnHere();
+      const here = await world.backupOnHere();
+      const opensBackup = here === true;
       made += 1;
       kept.push({ of: me, id: `demo-passkey-${made}`, name: "Password app", createdAt: new Date(now()).toISOString(), lastUsedAt: null, opensBackup });
-      return { ok: true, opensBackup: opensBackup || null };
+      return { ok: true, opensBackup: here === false ? null : opensBackup };
     },
     async delete(ids) {
       for (const passkey of mine().filter((p) => ids.includes(p.id))) kept.splice(kept.indexOf(passkey), 1);

@@ -1055,6 +1055,16 @@ encrypted to it. Canceling deletes nothing: Messages shows a locked line with
 **Try again**, and the lock's first day stays. While the messages are locked
 nothing opens a session, so no second device is made.
 
+**With a passkey.** Signing in with one and opening the lock are two prompts, the
+passkey's first. The passkey's secret doesn't open the lock, and deleting the
+passkey doesn't touch it. The restore that follows a passkey sign-in ("The
+passkey's secret" below) waits for the lock's prompt and does nothing while the
+messages are locked or once backup is on. After a password sign-in the lock's
+prompt comes before the offer of a passkey. While the messages stay locked the
+phone can't tell whether the stored backup is its own, so the offer isn't made
+or used up, and a passkey added in Settings only signs the person in, which the
+page says.
+
 **When a lock ends for good.** After 90 days by the phone's clock; when the
 passcode was removed; or when the server says the account is gone. Each run of
 the app adds the time since the last one to a total it keeps, so setting the

@@ -946,7 +946,10 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     },
     // Signing in with the demo's passkey gives no secret, so a stored backup is always restored from its page.
     async restoreAfterSignIn() {},
-    backupOnHere: async (viewer) => backupOf(viewer.userId).record.on,
+    async backupOnHere(viewer) {
+      const { record, stored } = backupOf(viewer.userId);
+      return locked.has(viewer.userId) && stored ? "locked" : record.on;
+    },
     openBackupWith: async (viewer) => backupOf(viewer.userId).record.on,
     async exportMessages(viewer) {
       const me = viewer.userId;

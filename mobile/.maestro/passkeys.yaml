@@ -1,6 +1,7 @@
 # Signs in with a password as Ivy Stubbins, the one member the demo offers a
 # passkey to, adds one from the offer, then on Settings › Passkeys deletes it
-# and adds another, signs out, and signs back in with it.
+# and adds another, signs out, and signs back in with it. Her messages were
+# locked by the sign-out, so Messages asks for them once more.
 # The demo's passkey shows no system sheet: a simulator has no password app to
 # make a real one in. It lives in memory, so nothing here restarts the app
 # after the sign-in.
@@ -78,13 +79,19 @@ appId: app.two42.mobile
     timeout: 30000
     visibilityPercentage: 100
 - tapOn: "Sign out"
+# Her messages are on the phone, so signing out has its own page.
 - extendedWaitUntil:
-    visible: "Sign out of two42\\?"
-    timeout: 10000
-# The row behind the alert has the same words; the alert's button is beside Cancel.
+    visible:
+      id: "sign-out-lock"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "sign-out-confirm"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - tapOn:
-    text: "Sign out"
-    rightOf: "Cancel"
+    id: "sign-out-confirm"
 - extendedWaitUntil:
     visible:
       id: "sign-in-passkey"
@@ -97,3 +104,19 @@ appId: app.two42.mobile
 - assertNotVisible:
     id: "passkey-offer"
 - takeScreenshot: ${SHOT}-8-signed-in
+# Her messages stayed locked. The demo's prompt reads as canceled at sign-in, and Try again opens them.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "messages-unlock"
+    timeout: 60000
+- takeScreenshot: ${SHOT}-9-locked
+- tapOn:
+    id: "messages-unlock"
+- extendedWaitUntil:
+    notVisible:
+      id: "messages-unlock"
+    timeout: 30000

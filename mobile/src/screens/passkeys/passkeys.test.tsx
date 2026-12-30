@@ -10,6 +10,7 @@ import UpdatePassword from "../../app/update-password";
 import Settings from "../../app/(member)/profile/settings";
 
 import { ARRIVING_MS } from "@/screens/messages/backup/Page";
+import { forgetLockAnswer } from "@/screens/messages/lock/lockState";
 
 import { PasskeyList } from "./PasskeyList";
 import { PasskeyOffer } from "./PasskeyOffer";
@@ -32,6 +33,7 @@ jest.mock("@/services", () => ({
   backend: {
     passkeys: { ready: jest.fn(), state: jest.fn(), claimOffer: jest.fn(), add: jest.fn(), delete: jest.fn(), signIn: jest.fn() },
     backupOnHere: jest.fn(),
+    unlockMessages: jest.fn(),
     backupKey: jest.fn(),
     keySeen: jest.fn(async () => undefined),
   },
@@ -44,7 +46,7 @@ jest.mock("@/screens/account/shareDataFile", () => ({ shareDataFile: jest.fn() }
 jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
 
 const passkeys = jest.mocked(backend.passkeys);
-const viewer = { userId: "u1", role: "member", timeZone: "America/New_York" } as Viewer;
+const viewer = { userId: "u1", role: "member", setupCompleted: true, timeZone: "America/New_York" } as Viewer;
 const PASSKEY: Passkey = { id: "p1", name: "Apple Passwords", createdAt: "2027-01-02T15:00:00Z", lastUsedAt: "2027-01-03T15:00:00Z", opensBackup: false };
 const OPENS = "This passkey also opens your Messages backup. Get a key in the phone app first, or keep the passkey in your password app.";
 
@@ -62,6 +64,8 @@ beforeEach(() => {
   passkeys.add.mockResolvedValue({ ok: true, opensBackup: null });
   passkeys.delete.mockResolvedValue(true);
   jest.mocked(backend.backupOnHere).mockResolvedValue(false);
+  forgetLockAnswer();
+  jest.mocked(backend.unlockMessages).mockResolvedValue("open");
   jest.mocked(session.takePasswordSignIn).mockReturnValue(true);
   jest.mocked(session.updatePassword).mockResolvedValue({ ok: true });
   has();
@@ -104,12 +108,37 @@ describe("the sign-in page", () => {
 });
 
 describe("the offer after a password sign-in", () => {
-  const open = () =>
+  const open = (who: Viewer = viewer) =>
     render(
-      <PasskeyOffer viewer={viewer}>
+      <PasskeyOffer viewer={who}>
         <Text>Home</Text>
       </PasskeyOffer>,
     );
+
+  it("waits for the prompt that opens locked messages, and shows nothing else beside it", async () => {
+    let answer = (_state: "open" | "locked") => undefined as void;
+    jest.mocked(backend.unlockMessages).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    await act(async () => undefined);
+    expect(backend.unlockMessages).toHaveBeenCalledWith(viewer, false);
+    expect(passkeys.claimOffer).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("passkey-offer")).toBeNull();
+    expect(screen.queryByText("Home")).toBeNull();
+    await act(async () => answer("open"));
+    expect(await screen.findByTestId("passkey-offer")).toBeTruthy();
+    expect(screen.queryByText("Home")).toBeNull();
+  });
+
+  it.each([
+    ["a person waiting for approval", { ...viewer, role: "pending" } as Viewer, { on: true, can: true }],
+    ["first-time setup", { ...viewer, setupCompleted: false } as Viewer, { on: true, can: true }],
+    ["passkeys that are off", viewer, { on: false, can: true }],
+  ])("leaves that prompt to the member area for %s", async (_, who, ready) => {
+    passkeys.ready.mockResolvedValue(ready);
+    await open(who);
+    await act(async () => undefined);
+    expect(backend.unlockMessages).not.toHaveBeenCalled();
+  });
 
   it("comes before anything else, and Not now goes on", async () => {
     await open();
@@ -259,6 +288,29 @@ describe("the Passkeys page", () => {
     await press("Done");
     expect(backend.keySeen).toHaveBeenCalledWith(viewer, "ABCDEFGHJKMNPQRSTVWXYZ23");
     expect(await screen.findByText("You have no passkeys.")).toBeTruthy();
+  });
+
+  it("still lists and deletes while messages are locked here, warns before adding, and opens them before showing a key", async () => {
+    jest.mocked(backend.backupOnHere).mockResolvedValue("locked");
+    passkeys.state.mockResolvedValue({ passkeys: [PASSKEY], deletedOpensBackup: true, offerDue: false });
+    passkeys.add.mockResolvedValue({ ok: true, opensBackup: false });
+    jest.mocked(backend.unlockMessages).mockResolvedValue("locked");
+    await render(<PasskeyList viewer={viewer} />);
+    await screen.findByText("Apple Passwords");
+    await press(/^Delete Apple Passwords/);
+    await answer("Delete passkey");
+    expect(passkeys.delete).toHaveBeenCalledWith(["p1"]);
+    expect(backend.unlockMessages).not.toHaveBeenCalled();
+
+    await press("Add a passkey");
+    expect(alerted()[0]).toBe("Restore your messages first?");
+    await answer("Add a passkey");
+    await screen.findByTestId("passkey-closed");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, ARRIVING_MS + 50))));
+    await press("Get a key to keep");
+    expect(backend.unlockMessages).toHaveBeenCalledWith(viewer, true);
+    expect(await screen.findByText("Your messages are locked on this phone.")).toBeTruthy();
+    expect(backend.backupKey).not.toHaveBeenCalled();
   });
 
   it("offers no Add when the list or the backup here can't be read, and goes back to Settings when passkeys are off", async () => {

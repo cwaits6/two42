@@ -3,7 +3,9 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { Viewer } from "@/data/types";
+import { needsSetup } from "@/member/needsSetup";
 import { Failure } from "@/screens/messages/backup/Page";
+import { unlockFirst } from "@/screens/messages/lock/useMessagesLock";
 import { backend, session } from "@/services";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -28,6 +30,9 @@ export function PasskeyOffer({ viewer, children }: { viewer: Viewer | null; chil
     asked.current = true;
     void (async () => {
       const { on, can } = await backend.passkeys.ready();
+      // Before the offer, so a passkey added from it can open the backup kept here too. Those the member area
+      // doesn't ask yet aren't asked here either.
+      if (on && can && viewer && viewer.role !== "pending" && !needsSetup(viewer)) await unlockFirst(viewer);
       // Asked first, so a phone that can't make one doesn't use the offer up.
       setAt(on && can && (await backend.passkeys.claimOffer(viewer)) ? "offer" : "done");
     })();

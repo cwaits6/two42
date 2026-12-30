@@ -5,6 +5,8 @@ import type { Viewer } from "@/data/types";
 import { BACKUP_COPY } from "@/screens/messages/backup/copy";
 import { KeyPage } from "@/screens/messages/backup/KeyPage";
 import { Failure, Page } from "@/screens/messages/backup/Page";
+import { LOCK_COPY } from "@/screens/messages/lock/copy";
+import { unlockForKey } from "@/screens/messages/lock/useMessagesLock";
 import { backend } from "@/services";
 import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -20,6 +22,10 @@ export function PasskeyClosed({ viewer, onDone }: { viewer: Viewer; onDone: () =
   async function getKey() {
     setBusy(true);
     setFailure(null);
+    if (!(await unlockForKey(viewer))) {
+      setBusy(false);
+      return setFailure(LOCK_COPY.locked);
+    }
     const answer = await backend.backupKey(viewer);
     setBusy(false);
     if (answer.ok) setHeld(answer);

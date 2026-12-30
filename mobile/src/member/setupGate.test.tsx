@@ -178,6 +178,27 @@ describe("after a sign-in", () => {
     expect(await screen.findByText("Setup screens")).toBeTruthy();
   });
 
+  it("opens locked messages first, then offers the passkey, then Home, one at a time", async () => {
+    jest.mocked(session.takePasswordSignIn).mockReturnValueOnce(true);
+    let answer = (_state: "open" | "locked") => undefined as void;
+    unlock.mockClear();
+    unlock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    mocked.viewer.mockResolvedValue(viewer("member", true));
+    await open("/");
+    await act(async () => undefined);
+    expect(unlock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("passkey-offer")).toBeNull();
+    expect(screen.queryByText("Group tabs")).toBeNull();
+    await act(async () => answer("open"));
+    expect(await screen.findByTestId("passkey-offer")).toBeTruthy();
+    expect(screen.queryByText("Group tabs")).toBeNull();
+    await fireEvent.press(screen.getByText("Not now"));
+    expect(await screen.findByText("Group tabs")).toBeTruthy();
+    expect(screen.queryByTestId("passkey-offer")).toBeNull();
+    // Asked again as the member area opens, by itself both times: the phone shows one prompt for a sign-in.
+    expect(unlock.mock.calls.every(([, tryAgain]) => tryAgain === false)).toBe(true);
+  });
+
   it("tries what a passkey brought on the Messages backup, once", async () => {
     mocked.viewer.mockResolvedValue(viewer("member", true));
     await open("/");
