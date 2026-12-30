@@ -87,7 +87,13 @@ export default function DeleteAccount() {
     ROUTE,
   );
   const failedAs = state.status === "failed" ? state.reference : stale;
-  const again = () => (state.status === "failed" ? reload() : void readNow());
+  // readNow() clears `stale` as it starts, so Delete is held off until the retry has answered.
+  const [retrying, setRetrying] = useState(false);
+  const again = () => {
+    if (state.status === "failed") return reload();
+    setRetrying(true);
+    void readNow().then(() => setRetrying(false));
+  };
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const deleting = useRef(false);
@@ -188,7 +194,7 @@ export default function DeleteAccount() {
               label={busy ? review.copy.pendingLabel : review.copy.confirmLabel}
               busy={busy}
               // Agreed to only over the lists as they are now.
-              disabled={!confirmed}
+              disabled={!confirmed || failedAs !== null || retrying}
               testID="delete-account-confirm"
               onPress={confirm}
             />

@@ -63,7 +63,13 @@ function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean 
     ROUTE,
   );
   const failedAs = state.status === "failed" ? state.reference : stale;
-  const again = () => (state.status === "failed" ? reload() : void readNow());
+  // readNow() clears `stale` as it starts, so Delete is held off until the retry has answered.
+  const [retrying, setRetrying] = useState(false);
+  const again = () => {
+    if (state.status === "failed") return reload();
+    setRetrying(true);
+    void readNow().then(() => setRetrying(false));
+  };
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   // One request at a time. A retry is only ever a fresh tap and alert: if the failed one landed after
@@ -161,7 +167,7 @@ function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean 
               label={busy ? review.copy.pendingLabel : noAccount ? "Delete member" : review.copy.confirmLabel}
               busy={busy}
               // Agreed to only over the lists as they are now.
-              disabled={!confirmed}
+              disabled={!confirmed || failedAs !== null || retrying}
               testID="delete-member-confirm"
               onPress={() =>
                 confirm(review.copy.title, review.copy.description, noAccount ? "Delete member" : review.copy.confirmLabel)

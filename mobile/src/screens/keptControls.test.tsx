@@ -260,6 +260,26 @@ describe("a review before an account is deleted", () => {
     expect(disabled(button)).toBe(false);
   });
 
+  it.each([
+    ["Delete my account", () => DeleteAccount, "deletionReview", "delete-account-confirm", () => backend.deletionReview()],
+    ["a church admin's delete", () => Review, "memberDeletionReview", "delete-member-confirm", () => backend.memberDeletionReview(HENRY)],
+  ])("%s keeps Delete off when a return's read fails, until another one lands", async (_name, page, name, button, read) => {
+    if (name === "deletionReview") await signIn(backend, "henry.mockingham@example.test");
+    const Page = page();
+    const review = await read();
+    await show(Page);
+    await settle();
+    const held = holdRead(name);
+    await comeBack();
+    await held.fail();
+    expect(screen.getByText("What goes")).toBeTruthy();
+    expect(disabled(button)).toBe(true);
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(disabled(button)).toBe(true);
+    await held.land(review);
+    expect(disabled(button)).toBe(false);
+  });
+
   it("signs nobody out over an answer kept from an earlier opening", async () => {
     const { signOutHere } = jest.requireMock("@/auth/signOutHere") as { signOutHere: jest.Mock };
     const { Alert } = jest.requireActual("react-native");
