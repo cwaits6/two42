@@ -1054,9 +1054,12 @@ encrypted to it. Canceling deletes nothing: Messages shows a locked line with
 **Try again**, and the lock's first day stays. While the messages are locked
 nothing opens a session, so no second device is made.
 
-**When a lock ends for good.** After 90 days, counted by the phone against the
-latest time it has seen, so a clock set back adds nothing; when the passcode was
-removed; or when the server says the account is gone. The app then deletes the
+**When a lock ends for good.** After 90 days by the phone's clock; when the
+passcode was removed; or when the server says the account is gone. Each run of
+the app adds the time since the last one to a total it keeps, so setting the
+clock back doesn't take off days already counted. Days that pass between two
+runs with the clock set back in between can be missed, and a clock set forward
+counts the days it skipped. The app then deletes the
 sealed files, says why once, and sets the phone up as new. A nightly job deletes
 the `devices` row of a phone signed out by hand 90 days ago, which queues its
 removal from each conversation. A sign-in that ended on its own reports no date,

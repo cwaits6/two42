@@ -126,13 +126,15 @@ describe("signing out and back in", () => {
     expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
   });
 
-  it("leaves no message, name, conversation id or key where an ordinary read of the files and the keychain finds it", async () => {
+  it("leaves no message, sender, conversation id or key where an ordinary read of the files and the keychain finds it", async () => {
     const { ann, a, id, chat } = await talking();
     await a.turnOnBackup(ann.viewer, "key");
     const keys = [...ann.keychain.values()].map((bytes) => Buffer.from(bytes));
+    const everything = () => [...ann.folder.files].map(([name, text]) => `${name}\n${text}`).join("\n");
+    for (const there of ["Hello Ann", "Hello group", BEN, id, chat]) expect(everything()).toContain(there);
     await signOut(ann, a);
-    const all = [...ann.folder.files].map(([name, text]) => `${name}\n${text}`).join("\n");
-    for (const secret of ["Hello Ann", "Hello group", "Ben", id, chat, ...keys.flatMap((k) => [k.toString("base64"), k.toString("utf8")])]) {
+    const all = everything();
+    for (const secret of ["Hello Ann", "Hello group", BEN, id, chat, ...keys.flatMap((k) => [k.toString("base64"), k.toString("utf8")])]) {
       expect(all).not.toContain(secret);
     }
     expect([...ann.keychain.keys()]).toEqual([]);
@@ -657,19 +659,60 @@ describe("what can no longer be opened", () => {
     expect([...c.devices.values()].filter((d) => d.profileId === ANN)).toHaveLength(1);
   });
 
-  it("deletes a lock after 90 days when the app next runs, not before, and a clock set back doesn't extend it", async () => {
+  it("deletes a lock after 90 days when the app next runs, not before", async () => {
     const { ann, a } = await talking();
     await signOut(ann, a);
     ann.advance(LOCK_DAYS_MS - 1);
     await a.sweepMessages();
     expect(isLocked(ann)).toBe(true);
-    ann.advance(-30 * DAY);
-    await a.sweepMessages();
-    expect(isLocked(ann)).toBe(true);
-    ann.advance(30 * DAY + 1);
+    ann.advance(1);
     await a.sweepMessages();
     expect(isLocked(ann)).toBe(false);
     expect(readable(ann)).toEqual([]);
+  });
+
+  it("keeps the days already counted when the clock is set back, also after a restart", async () => {
+    const { ann, a } = await talking();
+    await signOut(ann, a);
+    ann.advance(80 * DAY);
+    await a.sweepMessages();
+    ann.advance(-60 * DAY);
+    await a.sweepMessages();
+    const next = ann.restart();
+    ann.advance(10 * DAY - 1);
+    await next.sweepMessages();
+    expect(isLocked(ann)).toBe(true);
+    ann.advance(1);
+    ann.signsIn();
+    await expect(next.unlockMessages(ann.viewer, true)).resolves.toBe("open");
+    expect(ann.lock.prompts).toEqual([]);
+    expect(isLocked(ann)).toBe(false);
+    await expect(next.messagesNotices(ann.viewer)).resolves.toMatchObject({ notice: "expired" });
+  });
+
+  it("counts each lock from its own first day", async () => {
+    const { ann, a, id } = await talking();
+    for (let n = 0; n < 2; n++) {
+      await signOut(ann, a);
+      ann.advance(80 * DAY);
+      await a.sweepMessages();
+      expect(isLocked(ann)).toBe(true);
+      ann.signsIn();
+      await expect(a.unlockMessages(ann.viewer, false)).resolves.toBe("open");
+    }
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+  });
+
+  it("counts from the day of the lock when the phone's own record of it is lost", async () => {
+    const { ann, a } = await talking();
+    await signOut(ann, a);
+    ann.folder.files.delete(`locks/${ANN}.json`);
+    ann.advance(LOCK_DAYS_MS - 1);
+    await a.sweepMessages();
+    expect(isLocked(ann)).toBe(true);
+    ann.advance(1);
+    await a.sweepMessages();
+    expect(isLocked(ann)).toBe(false);
   });
 
   it("doesn't open a lock older than 90 days even when no sweep ran, says so once and offers the backup", async () => {

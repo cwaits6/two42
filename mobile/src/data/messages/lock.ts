@@ -23,8 +23,9 @@ export type SavedSession = { userId: string; sessionId: string | null } | "none"
 
 /**
  * What the phone keeps about one person's messages outside the lock, so nothing in it is secret.
- * `url`: the server the ids are from. `latest`: the latest time seen while locked, so a clock set
- * back doesn't add days. `asked`: the sign-in that already answered the prompt. `deleting`: a
+ * `url`: the server the ids are from. `seen`: the clock when the lock was last looked at, null before
+ * the first look. `passed`: the time counted between looks, so a clock set back doesn't take off
+ * what was already counted. `asked`: the sign-in that already answered the prompt. `deleting`: a
  * delete that must finish. `held`: whether what is locked, or is being deleted, had messages.
  * `stale`: devices the server may still hold and this phone no longer is.
  */
@@ -33,7 +34,8 @@ type LockRecord = {
   deviceId: string | null;
   sessionId: string | null;
   held: boolean;
-  latest: number;
+  seen: number | null;
+  passed: number;
   asked: string | null;
   deleting: boolean;
   notice: MessagesNotice | null;
@@ -59,7 +61,8 @@ function parseRecord(raw: string | null, url: string): LockRecord {
     deviceId: isUuid(r.deviceId) ? r.deviceId : null,
     sessionId: isUuid(r.sessionId) ? r.sessionId : null,
     held: r.held === true,
-    latest: typeof r.latest === "number" ? r.latest : 0,
+    seen: typeof r.seen === "number" ? r.seen : null,
+    passed: typeof r.passed === "number" ? r.passed : 0,
     asked: text(r.asked),
     deleting: r.deleting === true,
     notice: r.notice === "noPasscode" || r.notice === "passcodeRemoved" || r.notice === "expired" ? r.notice : null,
@@ -200,7 +203,7 @@ export function createKeeper(deps: KeeperDeps) {
       await after(writes, id, () => folder.remove(recordFile(id)));
       return;
     }
-    await update(id, () => ({ deleting: false, held: false, latest: 0, asked: null, stale }));
+    await update(id, () => ({ deleting: false, held: false, seen: null, passed: 0, asked: null, stale }));
   }
 
   /** Removes the devices from the server while this person is signed in, and returns those it may still hold. */
@@ -225,7 +228,7 @@ export function createKeeper(deps: KeeperDeps) {
       const held = await hasMessages(id);
       const device = await files(id).device();
       const at = deps.now();
-      await update(id, (r) => ({ held, deviceId: device?.deviceId ?? r.deviceId, latest: at.getTime(), asked: null }));
+      await update(id, (r) => ({ held, deviceId: device?.deviceId ?? r.deviceId, seen: at.getTime(), passed: 0, asked: null }));
       await native.lock(id, at.toISOString(), keys);
     } catch (error) {
       warn("Messages not locked", error, "lock");
@@ -251,8 +254,9 @@ export function createKeeper(deps: KeeperDeps) {
     }
     const since = Date.parse(lockedAt ?? "");
     if (state !== "locked" || !lockedAt || Number.isNaN(since)) return { state: "unknown" };
-    const { latest, held } = await update(id, (r) => ({ latest: Math.max(r.latest, deps.now().getTime()) }));
-    if (latest - since >= LOCK_DAYS_MS) {
+    const now = deps.now().getTime();
+    const { passed, held } = await update(id, (r) => ({ seen: now, passed: r.passed + Math.max(0, now - (r.seen ?? since)) }));
+    if (Math.max(passed, now - since) >= LOCK_DAYS_MS) {
       await erase(id, { notice: "expired", held });
       return { state: "open" };
     }
@@ -476,7 +480,7 @@ export function createKeeper(deps: KeeperDeps) {
             return locked;
           }
         }
-        const { deviceId } = await update(id, () => ({ held: false, latest: 0, asked: null }));
+        const { deviceId } = await update(id, () => ({ held: false, seen: null, passed: 0, asked: null }));
         if (deviceId) await server.setSignedOut(deviceId, null).catch(() => false);
         return { state: "open", opened: true };
       }),
