@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 
 import { SUPABASE_URL } from "@/config";
 import { createSignedOutClient, savedSession } from "@/data/supabaseClient";
+import { dismissDelivered } from "@/push/delivered";
 import { createMessageShare } from "@/push/messageShare";
 import { keyHost } from "@/shared/keyHost";
 
@@ -42,6 +43,7 @@ export function createSupabaseMessages(client: SupabaseClient): MessagesBackend 
     foreground,
     newId: randomUUID,
     share: createMessageShare(messagesFolder),
+    dismissNotifications: dismissDelivered,
     lock: nativeLock,
     saved: savedSession,
     signInState: createSignInState(() => (signedOutClient ??= createSignedOutClient())),

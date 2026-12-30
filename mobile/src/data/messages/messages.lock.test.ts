@@ -339,6 +339,172 @@ describe("a sign-in that ends on its own", () => {
   });
 });
 
+describe("when something goes wrong", () => {
+  const lockFiles = (ann: Phone) => [...ann.folder.files].filter(([name]) => name.startsWith(`locks/${ANN}/`));
+
+  it.each([["set", true], ["none", false]] as const)("deletes a deleted account's messages even when they can't be locked (passcode %s)", async (passcode, signedOutByHand) => {
+    const { ann, a } = await talking();
+    ann.lock.passcode.value = passcode;
+    ann.lock.fails.lock = true;
+    ann.signIn.answer = "unclear";
+    if (signedOutByHand) await a.leaveMessages(ANN, "keep");
+    ann.signedOut();
+    await a.sweepMessages();
+    expect(readable(ann)).not.toEqual([]);
+    ann.signIn.answer = "no_account";
+    ann.signIn.asked.push = () => {
+      // A passcode set while the server is asked changes nothing about an account that is gone.
+      ann.lock.passcode.value = "set";
+      return 1;
+    };
+    await a.sweepMessages();
+    expect([...ann.folder.files.keys()]).toEqual([]);
+    expect(ann.keychain.size).toBe(0);
+  });
+
+  it("deletes nothing of a deleted account's when the same person's sign-in is back by the time the server answers", async () => {
+    const { ann, a, id } = await talking();
+    ann.lock.fails.lock = true;
+    ann.signIn.answer = "no_account";
+    ann.signIn.asked.push = () => {
+      ann.signsIn();
+      return 1;
+    };
+    ann.signedOut();
+    await a.sweepMessages();
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+  });
+
+  it.each([
+    ["the passcode was removed", (ann: Phone) => void (ann.lock.passcode.value = "none")],
+    ["the phone can't say whether it has a passcode", (ann: Phone) => void (ann.lock.passcode.value = "unknown")],
+    ["there is no space to lock them", (ann: Phone) => void (ann.lock.fails.lock = true)],
+  ])("keeps the messages at a sign-out that didn't ask to delete them, and tells the server the day, when %s", async (_, breaks) => {
+    const { c, ann, a, id } = await talking();
+    const keys = [...ann.keychain.keys()];
+    breaks(ann);
+    await a.leaveMessages(ANN, "keep");
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+    expect([...ann.keychain.keys()]).toEqual(keys);
+    expect(c.devices.get(annsDevice(c)!)?.signedOutAt).toBe(ann.clock.now.toISOString());
+
+    ann.signedOut();
+    ann.lock.passcode.value = "set";
+    ann.lock.fails.lock = false;
+    await a.sweepMessages();
+    expect(isLocked(ann)).toBe(true);
+    expect(readable(ann)).toEqual([]);
+    ann.signsIn();
+    await expect(a.unlockMessages(ann.viewer, false)).resolves.toBe("open");
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+    expect(c.devices.get(annsDevice(c)!)?.signedOutAt).toBeNull();
+  });
+
+  it("tells the server the phone is in use again when it was never locked", async () => {
+    const { c, ann, a } = await talking();
+    ann.lock.fails.lock = true;
+    await a.leaveMessages(ANN, "keep");
+    ann.signedOut();
+    expect(c.devices.get(annsDevice(c)!)?.signedOutAt).toEqual(expect.any(String));
+    ann.signsIn();
+    await expect(a.setUpMessages(ann.viewer)).resolves.toEqual({ ok: true });
+    expect(c.devices.get(annsDevice(c)!)?.signedOutAt).toBeNull();
+  });
+
+  it("deletes nothing while the phone can't tell whether the lock's key is there, and opens it once it can", async () => {
+    const { c, ann, a, id } = await talking();
+    await signOut(ann, a);
+    const sealed = lockFiles(ann);
+    const devices = [...c.devices.keys()];
+    const unchanged = () => expect(lockFiles(ann)).toEqual(sealed);
+    ann.lock.unclear.value = true;
+
+    await a.sweepMessages();
+    unchanged();
+    ann.signsIn();
+    await a.sweepMessages();
+    await expect(a.signOutChoice(ANN)).resolves.toBe("lock");
+    await expect(a.unlockMessages(ann.viewer, false)).resolves.toBe("locked");
+    await expect(a.setUpMessages(ann.viewer)).resolves.toMatchObject({ ok: false });
+    await expect(a.messagesNotices(ann.viewer)).resolves.toMatchObject({ notice: null });
+    unchanged();
+    await signOut(ann, a);
+    unchanged();
+    expect([...c.devices.keys()]).toEqual(devices);
+    expect(ann.lock.prompts).toEqual([]);
+
+    ann.lock.unclear.value = false;
+    ann.signsIn();
+    await expect(a.unlockMessages(ann.viewer, false)).resolves.toBe("open");
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+  });
+
+  it.each(["is damaged", "can't be read"])("counts a conversation file that %s as messages, and never deletes it unasked", async (how) => {
+    const c = fakeChurch({ [ANN]: { first: "Ann", last: "Lee" } });
+    const ann = phone(c, ANN, 1);
+    const a = ann.start();
+    await a.setUpMessages(ann.viewer);
+    await expect(a.signOutChoice(ANN)).resolves.toBe("none");
+    const file = `${ANN}/c0000000-0000-4000-8000-000000000003.json`;
+    ann.folder.files.set(file, "{");
+    const read = ann.folder.read;
+    if (how === "can't be read") {
+      ann.folder.read = async (name) => {
+        if (name === file) throw new Error("disk");
+        return read(name);
+      };
+    }
+    await expect(a.signOutChoice(ANN)).resolves.toBe("lock");
+    ann.lock.passcode.value = "none";
+    await expect(a.signOutChoice(ANN)).resolves.toBe("delete");
+    ann.lock.passcode.value = "set";
+    await a.leaveMessages(ANN, "keep");
+    expect(isLocked(ann)).toBe(true);
+    ann.signedOut();
+    ann.signsIn();
+    await expect(a.unlockMessages(ann.viewer, false)).resolves.toBe("open");
+    expect(ann.folder.files.get(file)).toBe("{");
+  });
+
+  it("deletes in a later run the readable messages and keys that were left when locking was cut short", async () => {
+    const { ann, a, id } = await talking();
+    const { remove } = ann.folder;
+    const { deleteState } = ann.mls;
+    const busy = async () => {
+      throw new Error("busy");
+    };
+    ann.folder.remove = busy;
+    ann.mls.deleteState = busy;
+    ann.signedOut();
+    await a.sweepMessages();
+    expect(isLocked(ann)).toBe(true);
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+    expect(ann.keychain.size).toBeGreaterThan(0);
+
+    ann.folder.remove = remove;
+    ann.mls.deleteState = deleteState;
+    const next = ann.restart();
+    await next.sweepMessages();
+    expect(readable(ann)).toEqual([]);
+    expect(ann.keychain.size).toBe(0);
+    ann.signsIn();
+    await expect(next.unlockMessages(ann.viewer, false)).resolves.toBe("open");
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+  });
+
+  it("keeps the messages it put back when the last step fails once the lock has gone", async () => {
+    const { ann, a, id } = await talking();
+    const keys = [...ann.keychain.keys()].sort();
+    await signOut(ann, a);
+    ann.signsIn();
+    ann.lock.fails.finished = true;
+    await expect(a.unlockMessages(ann.viewer, false)).resolves.toBe("open");
+    expect(isLocked(ann)).toBe(false);
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+    expect([...ann.keychain.keys()].sort()).toEqual(keys);
+  });
+});
+
 describe("a phone with no passcode", () => {
   async function without() {
     const world = await talking();
@@ -591,6 +757,7 @@ describe("someone else on the same phone", () => {
       lock: on.lock.native,
       saved: async () => on.saved.value,
       signInState: async () => "ended",
+      dismissNotifications: async () => void (on.shown.value = []),
       url: "https://two42.test",
       foreground: { active: () => true, listen: () => () => undefined },
       newId: () => `00000007-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`,
@@ -665,9 +832,54 @@ describe("notifications while signed out", () => {
       foreground: { active: () => true, listen: () => () => undefined },
       newId: () => ANN,
       share,
+      dismissNotifications: async () => void steps.push("dismiss"),
     };
     await createMessages(deps).sweepMessages();
-    expect(steps).toEqual(["clear", "forget", "lock"]);
+    expect(steps).toEqual(["clear", "dismiss", "forget", "dismiss", "lock"]);
+  });
+
+  const shows = (on: Phone) => void (on.shown.value = ["Ben: Hello Ann"]);
+
+  it.each(["keep", "delete"] as const)("clears the ones already on the phone at a sign-out by hand (%s)", async (how) => {
+    const { ann, a } = await talking();
+    shows(ann);
+    await a.leaveMessages(ANN, how);
+    expect(ann.shown.value).toEqual([]);
+  });
+
+  it("clears them with a deleted account", async () => {
+    const { ann, a } = await talking();
+    shows(ann);
+    await a.forgetMessages(ANN);
+    expect(ann.shown.value).toEqual([]);
+  });
+
+  it("clears them when the app runs and finds nobody signed in, with the messages already locked too", async () => {
+    const { ann } = await talking();
+    shows(ann);
+    ann.signedOut();
+    const next = ann.restart();
+    await next.sweepMessages();
+    expect(ann.shown.value).toEqual([]);
+    shows(ann);
+    await next.sweepMessages();
+    expect(ann.shown.value).toEqual([]);
+  });
+
+  it("leaves them for the person signed in, and for the next one once the first one's messages are locked", async () => {
+    const { ann, a } = await talking();
+    shows(ann);
+    await a.sweepMessages();
+    expect(ann.shown.value).toEqual(["Ben: Hello Ann"]);
+    // Someone else signs in before any run saw the first sign-in gone.
+    ann.signsIn(BEN);
+    const next = ann.restart();
+    await next.sweepMessages();
+    expect(isLocked(ann)).toBe(true);
+    expect(ann.shown.value).toEqual([]);
+    ann.shown.value = ["Ann: Hello Ben"];
+    await next.sweepMessages();
+    expect(ann.shown.value).toEqual(["Ann: Hello Ben"]);
   });
 });
 
@@ -710,6 +922,7 @@ it("doesn't open Messages where the lock isn't built in", async () => {
     folder: ann.folder,
     passkeys: null,
     lock: null,
+    dismissNotifications: async () => undefined,
     saved: async () => ann.saved.value,
     signInState: async () => "unclear",
     url: "https://two42.test",

@@ -9,7 +9,8 @@ import SetupLayout from "@/app/(member)/setup/_layout";
 import type { GroupMembership, OwnProfile, Viewer } from "@/data/types";
 import { syncRegistration } from "@/push/notifications";
 import { useSetup } from "@/screens/setup/SetupContext";
-import { backend } from "@/services";
+import { forgetLockAnswer } from "@/screens/messages/lock/lockState";
+import { backend, signInId } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 
 import { useMember } from "./MemberContext";
@@ -45,6 +46,7 @@ jest.mock("@/services", () => {
 });
 
 const mocked = jest.mocked(backend);
+const unlock = jest.spyOn(backend, "unlockMessages");
 
 const viewer = (role: Viewer["role"], setupCompleted: boolean): Viewer => ({
   userId: "u1",
@@ -101,6 +103,8 @@ const open = (initialUrl: string) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  forgetLockAnswer();
+  signInId.set(null);
   mocked.memberships.mockResolvedValue([group]);
   mocked.ownProfile.mockResolvedValue({
     profile: { id: "u1", first_name: "Riley", last_name: "Sampleton", family_id: "h1", avatar_url: null } as OwnProfile,
@@ -175,11 +179,42 @@ describe("this phone's notification setting", () => {
     expect(syncRegistration).toHaveBeenCalledTimes(2);
   });
 
+  it("is told again under the new sign-in after a password change", async () => {
+    mocked.viewer.mockResolvedValue(viewer("member", true));
+    signInId.set("s1");
+    await open("/");
+    await screen.findByText("Group tabs");
+    expect(syncRegistration).toHaveBeenCalledTimes(1);
+    await act(async () => signInId.set("s2"));
+    expect(syncRegistration).toHaveBeenCalledTimes(2);
+  });
+
   it("waits until first-time setup is finished", async () => {
     mocked.viewer.mockResolvedValue(viewer("member", false));
     await open("/");
     await screen.findByText("Setup screens");
     expect(syncRegistration).not.toHaveBeenCalled();
+  });
+});
+
+describe("messages locked on this phone", () => {
+  it("are opened as an approved member signs in, before any Messages screen", async () => {
+    unlock.mockClear();
+    mocked.viewer.mockResolvedValue(viewer("member", true));
+    await open("/");
+    await screen.findByText("Group tabs");
+    expect(unlock.mock.calls).toEqual([[viewer("member", true), false]]);
+  });
+
+  it.each([
+    ["for a person waiting for approval", viewer("pending", false), "My profile"],
+    ["during first-time setup", viewer("member", false), "Setup screens"],
+  ])("ask for nothing %s", async (_, who, text) => {
+    mocked.viewer.mockResolvedValue(who);
+    if (who.role === "pending") mocked.memberships.mockResolvedValue([]);
+    await open("/");
+    await screen.findByText(text);
+    expect(unlock).not.toHaveBeenCalled();
   });
 });
 

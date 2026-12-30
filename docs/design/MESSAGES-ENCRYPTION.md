@@ -1041,7 +1041,8 @@ when the passcode is removed, and a new passcode doesn't bring it back. two42
 holds no part of the key, and the server has nothing that helps open the lock.
 
 **When it happens.** Signing out by hand locks at once, then tells the server
-the time (`devices.signed_out_at`). A sign-in that ended on its own is found the
+the time (`devices.signed_out_at`), also when the lock failed, since a later run
+that locks has no sign-in to tell it with. A sign-in that ended on its own is found the
 next time the app runs, by the saved sign-in being gone from the keychain. An
 offline start with an expired token is not that: auth-js reports nobody signed in
 but keeps the saved sign-in, and a keychain that can't be read decides nothing.
@@ -1161,8 +1162,9 @@ app's store:
   conversation list is built), and the store's key, in a keychain item of the
   app group (`mls.push.<profile>`), with the same
   `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` protection as the key itself.
-  Signing out deletes all three first, before anything slower. After a sign-in
-  that ended on its own, the app does that when it next runs.
+  Signing out deletes all three first, before anything slower, and then clears
+  the notifications already on the phone. After a sign-in that ended on its own,
+  the app does that when it next runs.
 - The extension copies the store file to its own temporary folder, opens the
   copy with the shared key, opens the one row, and deletes the copy. The
   copy is taken only while no journal is beside the store, and thrown away if

@@ -74,6 +74,8 @@ export type KeeperDeps = {
   folder: Folder;
   server: Pick<MessagesServer, "removeDevice" | "setSignedOut" | "signedInAs">;
   share: MessageShare | null;
+  /** Takes the notifications already showing off the phone: they can hold a message and who sent it. Never fails. */
+  dismissNotifications: () => Promise<void>;
   /** The sign-in saved on this phone, read again each time. */
   saved: () => Promise<SavedSession>;
   /** Asks the server, without a sign-in, whether this one still exists. */
@@ -273,8 +275,10 @@ export function createKeeper(deps: KeeperDeps) {
   /** Someone with messages here who isn't signed in: locks them, or on a phone with no passcode deletes them once the server says the sign-in ended. */
   async function away(id: string, before: Promise<unknown> | null): Promise<void> {
     if (!(await stillAway(id))) return;
-    // Hidden from notifications before anything slow.
+    // Hidden from notifications before anything slow. Only while there is something to take away: the
+    // notifications of whoever signed in after them stay on later runs.
     await share?.forget(id);
+    if (await hasFiles(id)) await deps.dismissNotifications();
     await deps.close(id, before, false);
     const now = await settle(id);
     if (now.state === "unknown") return;
@@ -283,17 +287,17 @@ export function createKeeper(deps: KeeperDeps) {
       if (passcode === "unknown" || !(await stillAway(id))) return;
       if (passcode === "none") {
         const answer = await ask(id);
-        if ((answer !== "ended" && answer !== "no_account") || !(await stillAway(id))) return;
+        if (!(await stillAway(id))) return;
+        if (answer === "no_account") return erase(id, { gone: true });
+        if (answer !== "ended") return;
         // A passcode set while the server was asked locks the messages instead.
         const last = await native.passcode();
-        if (last === "unknown") return;
-        if (last === "none") {
-          return erase(id, answer === "no_account" ? { gone: true } : { notice: "noPasscode", held: await hasMessages(id) });
-        }
-        if (!(await lockNow(id)) || answer !== "no_account") return;
-        return erase(id, { gone: true });
+        if (last === "none") await erase(id, { notice: "noPasscode", held: await hasMessages(id) });
+        else if (last === "set") await lockNow(id);
+        return;
       }
-      if (!(await lockNow(id))) return;
+      // Even when it couldn't be locked, the account may be gone, and deleting needs no lock.
+      await lockNow(id);
     }
     if ((await ask(id)) === "no_account" && (await stillAway(id))) await erase(id, { gone: true });
   }
@@ -308,7 +312,10 @@ export function createKeeper(deps: KeeperDeps) {
     const now = await deps.saved();
     if (now === "unreadable") return;
     const current = now === "none" ? null : now;
-    if (!current) await share?.clear();
+    if (!current) {
+      await share?.clear();
+      await deps.dismissNotifications();
+    }
     // The person signed in goes last: their turn may be waiting for a prompt.
     for (const id of await people()) {
       if (id !== current?.userId) await leave(id, (before) => away(id, before)).catch((error) => warn("Messages left as they were", error, "sweep"));
@@ -399,6 +406,7 @@ export function createKeeper(deps: KeeperDeps) {
     end: (id: string, how: "keep" | "delete") =>
       leave(id, async (before) => {
         await share?.forget(id);
+        await deps.dismissNotifications();
         ended.set(id, await sessionOf(id));
         await deps.close(id, before, true);
         const now = await settle(id);
@@ -408,17 +416,18 @@ export function createKeeper(deps: KeeperDeps) {
           await update(id, () => ({ notice: null }));
           return erase(id);
         }
-        if (now.state === "unknown") return;
-        if (now.state === "open" && ((await native.passcode()) !== "set" || !(await lockNow(id)))) return;
-        const { lockedAt } = await native.state(id);
+        if (now.state === "open" && (await native.passcode()) === "set") await lockNow(id);
+        // Told even when nothing could be locked: a later sweep locks with no sign-in left to tell the server with.
+        const lockedAt = await native.state(id).then((s) => s.lockedAt, () => undefined);
         const { deviceId } = await read(id);
-        if (deviceId && lockedAt) await server.setSignedOut(deviceId, lockedAt).catch(() => false);
+        if (deviceId) await server.setSignedOut(deviceId, lockedAt ?? deps.now().toISOString()).catch(() => false);
       }),
 
     /** Deletes everything, with the account. */
     forget: (id: string) =>
       leave(id, async (before) => {
         await share?.forget(id);
+        await deps.dismissNotifications();
         ended.set(id, await sessionOf(id));
         await update(id, () => ({ deleting: true, notice: null }));
         await deps.close(id, before, false);

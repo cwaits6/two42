@@ -10,6 +10,7 @@ const mockPhone: { current: ReturnType<typeof phone> | null; passkeys: ReturnTyp
 
 jest.mock("@/log", () => ({ logError: jest.fn(() => "ref"), logWarn: jest.fn(), logInfo: jest.fn() }));
 jest.mock("@/config", () => ({ ...jest.requireActual("@/config"), API_URL: "https://app.two42.io" }));
+jest.mock("@/push/delivered", () => ({ dismissDelivered: jest.fn(async () => {}) }));
 jest.mock("@/push/messageShare", () => ({ createMessageShare: () => null }));
 jest.mock("expo-crypto", () => ({
   getRandomBytes: (count: number) => new Uint8Array(count).fill(5),

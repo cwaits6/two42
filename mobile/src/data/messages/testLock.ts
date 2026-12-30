@@ -18,8 +18,10 @@ export function fakeLock<Store extends { open: boolean }>(folder: ReturnType<typ
   const prompts: { profileId: string; reason: string }[] = [];
   /** While set, the prompt stays up until it settles. */
   const hold: { value: Promise<void> | null } = { value: null };
-  /** While set, `lock` or `finish` fails as it would with no space left. */
-  const fails: { lock: boolean; finish: boolean } = { lock: false, finish: false };
+  /** While set, `lock` or `finish` fails as it would with no space left, or `finish` once the lock has gone. */
+  const fails: { lock: boolean; finish: boolean; finished: boolean } = { lock: false, finish: false, finished: false };
+  /** While true, the phone can't tell whether a lock's key is still there. */
+  const unclear: { value: boolean } = { value: false };
   const enclave = new Map<string, Buffer>();
   const sealedStores = new Map<string, Map<string, Store>>();
   const staged = new Map<string, Record<string, string>>();
@@ -47,6 +49,7 @@ export function fakeLock<Store extends { open: boolean }>(folder: ReturnType<typ
     },
     async state(id) {
       if (!folder.files.has(sealedAt(id))) return { state: "none" };
+      if (unclear.value) return { state: "unknown", lockedAt: lockedAtOf(id) };
       return { state: keyGone(id) ? "keyGone" : "locked", lockedAt: lockedAtOf(id) };
     },
     async open(id, reason): Promise<LockOpened> {
@@ -76,6 +79,7 @@ export function fakeLock<Store extends { open: boolean }>(folder: ReturnType<typ
       for (const [name, text] of Object.entries(staged.get(id) ?? {})) folder.files.set(name, text);
       for (const [path, store] of sealedStores.get(id) ?? []) stores.set(path, store);
       await native.forget(id);
+      if (fails.finished) throw Object.assign(new Error("late"), { code: "test" });
     },
     async tidy(id) {
       staged.delete(id);
@@ -95,6 +99,7 @@ export function fakeLock<Store extends { open: boolean }>(folder: ReturnType<typ
     prompts,
     hold,
     fails,
+    unclear,
     /** iOS deletes every key it guards with the passcode when the passcode is removed. */
     removePasscode() {
       passcode.value = "none";

@@ -11,9 +11,9 @@ export async function needsSignOutPage(): Promise<boolean> {
   try {
     return (await backend.signOutChoice(state.userId)) !== "none";
   } catch (error) {
-    // Signing out without the page never deletes messages: they are locked, or kept for the next look.
+    // The page tries again. Without it, a phone with no passcode would delete messages the person was never told about.
     logWarn("Messages on this phone not checked before sign-out", error, { route: "/sign-out" });
-    return false;
+    return true;
   }
 }
 

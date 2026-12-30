@@ -115,6 +115,8 @@ export type MessagesDeps = {
   later?: (run: () => void, ms: number) => () => void;
   /** Hands the notification service extension what it opens pushes with; null in a build without it. */
   share?: MessageShare | null;
+  /** Takes the notifications already showing off the phone, once nobody or someone else is signed in. */
+  dismissNotifications: () => Promise<void>;
   /** Null where the lock isn't built in; Messages then doesn't open, since signing out couldn't lock it. */
   lock: NativeLock | null;
   /** The sign-in saved on this phone, read again each time. */
@@ -250,6 +252,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           folder,
           server,
           share: deps.share ?? null,
+          dismissNotifications: deps.dismissNotifications,
           saved: deps.saved,
           signInState: deps.signInState,
           url: deps.url,

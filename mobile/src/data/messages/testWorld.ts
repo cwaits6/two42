@@ -882,6 +882,8 @@ export function phone(church: Church, profileId: string, seed: number) {
   const passkeys: { value: Passkeys | null } = { value: null };
   /** What the notification extension is told; null in a build without it. */
   const share: { value: MessageShare | null } = { value: null };
+  /** What the phone shows, as its Notification Center does. */
+  const shown: { value: string[] } = { value: [] };
   const storage = church.storageFor(profileId, viewer.orgId, online);
   const start = () =>
     createMessages({
@@ -891,6 +893,7 @@ export function phone(church: Church, profileId: string, seed: number) {
       photos: { crypto: nodePhotoCrypto, disk, storage },
       passkeys: passkeys.value,
       ...(share.value && { share: share.value }),
+      dismissNotifications: async () => void (shown.value = []),
       lock: lock.native,
       saved: async () => saved.value,
       signInState: async (...about) => {
@@ -929,6 +932,7 @@ export function phone(church: Church, profileId: string, seed: number) {
     loseBackups,
     passkeys,
     share,
+    shown,
     signedInAs,
     lock,
     saved,
@@ -974,7 +978,7 @@ export function phone(church: Church, profileId: string, seed: number) {
 
 /** The parts of a phone's lock a `createMessages` made by hand needs, for someone who stays signed in. */
 export function lockDeps(folder: ReturnType<typeof memoryFolder>, stores: Map<string, { open: boolean }>, saved: () => SavedSession) {
-  return { lock: fakeLock(folder, stores).native, saved: async () => saved(), signInState: async () => "unclear" as const, url: "https://two42.test" };
+  return { lock: fakeLock(folder, stores).native, saved: async () => saved(), signInState: async () => "unclear" as const, dismissNotifications: async () => {}, url: "https://two42.test" };
 }
 
 /** Lets every queued step of every phone finish. */
