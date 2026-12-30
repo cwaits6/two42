@@ -82,6 +82,7 @@ import { buildContactList, printedDate } from "@/shared/contactList";
 import { buildNameCards } from "@/shared/nameCards";
 import { createDemoAccount, demoDeletionSummary, type DemoWorld } from "./account";
 import { createDemoDeletions } from "./deletion";
+import { createDemoMemberAccounts } from "./memberAccounts";
 import { createDemoPeople, demoGroupLabels } from "./people";
 import { createDemoChurchAdmin } from "./churchAdmin";
 import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
@@ -1850,6 +1851,25 @@ export function createDemoBackend(): Backend {
         profileEdits.set(profileId, { ...profileEdits.get(profileId), phone_mobile: phone });
       },
     })),
+    ...createDemoMemberAccounts({
+      isAdmin: () => churchAdmin.roleOf(me().id) === "admin",
+      manages: (groupId) => managesWith(groupId, "members"),
+      roster: (groupId) => inGroup(groupId).map((p) => p.id),
+      hasLogin: memberSignsIn,
+      groupsOf: (id) => {
+        // The church admin's own people are on no roster until a group takes them in.
+        const known = everyone().find((p) => p.id === id);
+        return known ? groupsOf(known).map((g) => ({ id: g.id, name: savedGroups.get(g.id)?.name ?? allGroups().find((group) => group.id === g.id)!.name })) : [];
+      },
+      accounts: () =>
+        [...new Set([...everyone().filter(signsIn).map((p) => p.id), ...churchAdmin.ownAccounts()])]
+          .filter((id) => churchAdmin.roleOf(id) !== "pending")
+          .map((id) => ({ id, name: displayName(named(id)) })),
+      emails: () =>
+        [...everyone().map((p) => ({ id: p.id, email: emailOf(p) })), ...churchAdmin.ownMembers().map((id) => ({ id, email: churchAdmin.ownAccount(id)?.email ?? null }))]
+          .flatMap(({ id, email }) => (email ? [{ id, email: email.toLowerCase() }] : [])),
+      saveEmail: (id, email) => emailEdits.set(id, email),
+    }),
     ...groupSettings.backend,
     ...createDemoChurchGroups({
       groups: () =>

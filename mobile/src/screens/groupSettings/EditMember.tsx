@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { Icon } from "@/ui/Icon";
 import { useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
@@ -9,6 +9,7 @@ import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
+import { OTHER_GROUPS } from "@/shared/memberAccountCopy";
 import {
   validateWithoutAccountDraft,
   withoutFieldError,
@@ -27,7 +28,6 @@ import {
   type MemberSinceParts,
 } from "@/shared/memberSince";
 import { displayName } from "@/shared/names";
-import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { todayIn } from "@/shared/servingDates";
 import { useLoad } from "@/shared/useLoad";
@@ -37,6 +37,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { AccountActions } from "../memberAccount/AccountActions";
 import { MemberSinceFields } from "../MemberSinceFields";
 import { ChoiceRows } from "./ChoiceRows";
 import { editChanges, hasChanges } from "./editChanges";
@@ -151,8 +152,15 @@ function EditFields({
   noAccount: boolean;
   isSelf: boolean;
 }) {
-  const { viewer } = useGroup();
+  const { viewer, group: active } = useGroup();
   const router = useRouter();
+  // Read apart from the form: until it is known, and when it can't be read, the rest still works.
+  const { state: account } = useLoad(
+    async () => (noAccount ? backend.convertibleMembers(group.groupId) : null),
+    [group.groupId, noAccount],
+    "/g/[groupId]/directory",
+  );
+  const convertible = account.status === "ready" ? account.data?.includes(person.id) : undefined;
   // A hidden person's row carries no email or phone, so this form shows and saves the name alone.
   const initialDetails: WithoutAccountDraft | null = noAccount
     ? { firstName: person.first_name ?? "", lastName: person.last_name ?? "", email: person.email ?? "", phone: formatPhone(person.phone_mobile) }
@@ -291,9 +299,10 @@ function EditFields({
     }
   }
 
-  const accountHelp = group.isLeader
-    ? "Invite them to set up an account, or link them to the account they already have. Either way they keep their groups, teams and serving dates."
-    : "Invite them to set up an account. They keep their groups, teams and serving dates.";
+  /** The form takes this page's place, so no address kept here can be saved over the one it sends to. */
+  function open(form: "invite-member" | "link-account") {
+    router.replace({ pathname: `/g/${active.groupId}/directory/${form}/${person.id}`, params: { group: group.groupId } } as Href);
+  }
 
   return (
     <>
@@ -328,17 +337,23 @@ function EditFields({
             }}
           />
         ) : null}
-        {details ? (
-          <RowGroup title="two42 account">
-            <Row label={accountHelp} />
-            <Row
-              icon="personCircleAdd"
-              label={group.isLeader ? "Invite to two42 or Link to account" : "Invite to two42"}
-              detail="On the web"
-              onPress={() => void openWeb(`/g/${group.groupId}/directory?person=${person.id}`)}
-            />
-          </RowGroup>
-        ) : null}
+        {convertible === undefined ? null : (
+          <View style={styles.section}>
+            <Text variant="heading">two42 account</Text>
+            {convertible ? (
+              <AccountActions
+                disabled={busy}
+                unsaved={dirty}
+                onInvite={() => open("invite-member")}
+                onLink={group.isLeader ? () => open("link-account") : undefined}
+              />
+            ) : (
+              <Text variant="body" color={colors.muted}>
+                {OTHER_GROUPS}
+              </Text>
+            )}
+          </View>
+        )}
         {changesRole(group, noAccount) ? (
           <View style={styles.section}>
             <ChoiceRows title="Role" options={ROLE_OPTIONS} value={draftRole} onChange={setDraftRole} disabled={busy || isSelf} testID="member-role" />

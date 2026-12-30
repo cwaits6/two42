@@ -1,0 +1,5 @@
+# Invite to two42 and Link to account for a member without an account: a leader
+# from Edit member in the group, and the church admin from the member's page
+# under Church admin, which only a church admin sees.
+pr|member-account-leader|member-account.yaml|leader
+pr|member-account-church-admin|member-account.yaml|admin

@@ -5,12 +5,13 @@ import { StyleSheet, View } from "react-native";
 import type { WriteResult } from "@/data/backend";
 import type { UserRole } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
+import { ChoiceRows } from "@/screens/groupSettings/ChoiceRows";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
+import { AccountActions } from "@/screens/memberAccount/AccountActions";
 import { backend } from "@/services";
 import { ROLE_LABELS, roleLockReason } from "@/shared/memberRoles";
 import { STATUS_LABELS } from "@/shared/memberRows";
 import { displayName } from "@/shared/names";
-import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -21,7 +22,7 @@ import { Text } from "@/ui/Text";
 
 import { deleteMemberHref } from "./DeleteAccountReview";
 import { chooseRole, confirmRoleChange } from "./memberActions";
-import {  } from "@/ui/Icon";
+import { memberAccountChanges, memberAccountNotice } from "./memberNotice";
 
 export const MEMBER_ROUTE = "/profile/admin/members/[id]";
 
@@ -49,6 +50,17 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
       if (shown.current) again.current();
       shown.current = true;
     }, []),
+  );
+  // Told rather than read on focus: Android's Back can bring this page to the front before the send ends.
+  useEffect(
+    () =>
+      memberAccountChanges.subscribe(() => {
+        const message = memberAccountNotice.take(memberId);
+        if (!message) return;
+        setNotice({ ok: true, message });
+        again.current();
+      }),
+    [memberId],
   );
 
   if (state.status === "loading") return <Loading rows={2} label="Loading this member" />;
@@ -128,14 +140,7 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
           <Text variant="body" color={colors.muted}>
             A leader added this member. They cannot sign in, so they have no church role here.
           </Text>
-          <RowGroup>
-            <Row
-              icon="personAdd"
-              label="Invite to two42 or link an account"
-              detail="On the web"
-              onPress={() => void openWeb(`/admin/members/${memberId}`).then(() => refresh())}
-            />
-          </RowGroup>
+          <AccountOptions memberId={memberId} reread={reread} />
         </Card>
       )}
       <Button kind="secondary" label="Edit member" onPress={() => router.push(editMemberHref(memberId))} testID="member-edit" />
@@ -148,6 +153,41 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
         />
       ) : null}
     </View>
+  );
+}
+
+/** Invite to two42 and Link to account, with the group their email names when the member is in several. */
+function AccountOptions({ memberId, reread }: { memberId: string; reread: number }) {
+  const viewer = useViewer();
+  const router = useRouter();
+  const { state, reload } = useLoad(() => backend.memberGroups(viewer, memberId), [memberId, reread], MEMBER_ROUTE);
+  const [chosen, setChosen] = useState<string | null>(null);
+  if (state.status === "loading") return <Loading rows={1} label="Loading this member’s groups" />;
+  if (state.status === "failed") return <Failed what="this member’s groups" reference={state.reference} onRetry={reload} />;
+  const groups = state.data;
+  const group = groups.find((g) => g.id === chosen) ?? groups[0];
+  if (!group) {
+    return (
+      <Text variant="body" color={colors.muted}>
+        Add them to a group to invite them to two42 or link them to an account.
+      </Text>
+    );
+  }
+  const open = (form: "invite" | "link") =>
+    router.push({ pathname: `/profile/admin/members/${form}/${memberId}`, params: { group: group.id } } as Href);
+  return (
+    <>
+      {groups.length > 1 ? (
+        <ChoiceRows
+          title="Group named in the email"
+          options={groups.map((g) => ({ value: g.id, label: g.name }))}
+          value={group.id}
+          onChange={setChosen}
+          testID="member-account-group"
+        />
+      ) : null}
+      <AccountActions onInvite={() => open("invite")} onLink={() => open("link")} />
+    </>
   );
 }
 
