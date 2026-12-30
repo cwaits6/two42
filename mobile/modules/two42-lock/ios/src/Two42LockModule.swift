@@ -3,15 +3,10 @@ import ExpoModulesCore
 import LocalAuthentication
 import Security
 
-internal final class LockException: Exception {
-  private let code: String
-
+internal final class LockException: Exception, @unchecked Sendable {
   init(_ code: String) {
-    self.code = code
-    super.init()
+    super.init(name: "LockException", description: "The messages could not be locked: \(code).", code: code)
   }
-
-  override var reason: String { "The messages could not be locked: \(code)." }
 }
 
 // Seals a signed-out person's messages with a key the Secure Enclave guards.
