@@ -505,8 +505,10 @@ appId: app.two42.mobile
     file: messages-backup.yaml
     env:
       SHOT: ${SHOT}
-# Sign out from Profile, whose first page has no back button. Cancel stays signed in.
-- runFlow: steps/back-to-tab.yaml
+# Two pages back, to Profile, to sign out there. steps/back-to-tab.yaml would close
+# Profile on Android, whose first page has a back button too. Cancel stays signed in.
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
 - scrollUntilVisible:
     element:
       id: "profile-sign-out"
