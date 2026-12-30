@@ -1,12 +1,14 @@
 # Workflow: from idea to release
 
+This is how the maintainer plans and builds two42 with coding agents. **To contribute, you don't need to follow it:** see [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
+
 How a piece of work moves from an idea to a release. It applies to tickets written by people and by agents. Ticket format, labels and PR templates are in [`issues-and-prs.md`](issues-and-prs.md); what a release does once it is merged is in [`releasing.md`](releasing.md).
 
 ---
 
 ## Statuses
 
-Linear (team `T42`) holds every ticket. Its status says how far the ticket has come.
+Linear (team `T42`), a private planning tool, holds every ticket. Its status says how far the ticket has come. Statuses don't show on GitHub.
 
 | Status | Means | Who moves it here |
 |---|---|---|
@@ -114,18 +116,16 @@ Anything else follows the normal path.
 
 ## Contributions from outside
 
-People outside the project work in GitHub. They don't need a Linear account: a GitHub issue is copied into Linear and arrives in **Triage**. Tickets made in Linear are not copied to GitHub, so planned work isn't listed there.
+People outside the project work in GitHub, and [`CONTRIBUTING.md`](../../CONTRIBUTING.md) is all they need. This is what the maintainer does with what they send.
 
-**Nobody outside waits for permission to start.** The statuses above are how the maintainer's own work is planned. Anyone can open an issue, a pull request, or both together, at any time. The pull request starts with `Closes #NNN` for its issue, or `No ticket`. Asking in an issue first is optional, and most useful for a large change or one that touches the database.
+**An issue** is copied into Linear and arrives in **Triage**. If the maintainer wants to build it, or doesn't want it, they say so on the issue.
 
-**The maintainer decides on the pull request:**
+**A pull request** needs no ticket. The maintainer decides:
 
-- **Wanted:** it is reviewed and merged. It needs no Linear ticket of its own.
-- **Wanted, but not this way:** the idea becomes an issue in Triage, with what would need to change, and goes through the normal path.
-- **Not wanted:** the pull request is closed with a short reason and a link to this page.
+- **Wanted:** it is reviewed like any other. For a new or changed screen, the screenshots are approved as the design before the code is reviewed.
+- **Wanted, but not this way:** the maintainer says what would need to change, on the pull request.
+- **Not wanted:** it is closed with a short reason.
 
-A pull request that adds or changes a screen shows screenshots. The maintainer approves them there, as the design, before the code is reviewed.
+**The maintainer merges it.** The rule that lets a Todo ticket merge without asking doesn't cover work that started outside Todo. Pull requests from forks run CI without the repository's secrets, so the jobs that need them skip.
 
-Outside pull requests are reviewed like any other, and **the maintainer merges them**: the rule that lets a Todo ticket merge without asking doesn't cover work that started outside Todo. Pull requests from forks run CI without the repository's secrets, so the jobs that need them skip.
-
-When it merges, its issue closes, the Linear ticket copied from that issue goes to Done, and the change appears in the next release's changelog under the contributor's commit.
+When it merges, its issue closes, the ticket copied from that issue goes to Done, and the change appears in the next release's changelog under the contributor's commit.

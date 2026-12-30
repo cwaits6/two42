@@ -1,6 +1,9 @@
-Closes T42-
+Closes #
 
-<!-- Title: fix(<scope>): <ticket title, first letter lowercased> -->
+<!-- The number of the GitHub issue this finishes, or replace the line with "No ticket".
+     For a ticket in Linear, use "Closes T42-N". -->
+
+<!-- Title: fix(<scope>): <issue title, first letter lowercased> -->
 
 ## What was wrong
 
@@ -36,7 +39,7 @@ What changed, and why this is the right place to fix it.
 ## Checklist
 
 - [ ] `npm run lint` and `npm run guard:tenancy` pass locally
-- [ ] Docs: the matching `docs-site/content/docs/` page is updated in this PR, or the PR carries the `docs-not-needed` label
+- [ ] Docs: the matching `docs-site/content/docs/` page is updated in this PR, or no page needs a change (the maintainer adds the `docs-not-needed` label)
 - [ ] User-visible error and empty states still distinguish "failed" from "nothing here"
 
 <!-- Schema change — delete this block if the PR adds no migration and removes or renames nothing an installed app version uses. -->

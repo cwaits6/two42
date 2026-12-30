@@ -1,6 +1,8 @@
 # Issues, projects, and pull requests
 
-Linear (team **two42**, key `T42`) is the source of truth for planned work. A GitHub issue is copied into Linear as a ticket, but a ticket made in Linear is not copied to GitHub. A ticket and an issue that are already linked stay in step both ways, so an edit to that ticket, or a reply in its synced comment thread, is public. Everything here applies equally to tickets written by people and by agents.
+**Contributing from outside the project?** Start with [`CONTRIBUTING.md`](../../CONTRIBUTING.md). From this page you need only [Pull requests](#pull-requests): the title format and the templates. Where it says "ticket", read "GitHub issue". The maintainer adds the labels.
+
+The rest is how the maintainer and their agents write tickets. Tickets live in Linear (team **two42**, key `T42`), a private planning tool. A GitHub issue is copied into Linear as a ticket, but a ticket made in Linear is not copied to GitHub. A ticket and an issue that are already linked stay in step both ways, so an edit to that ticket, or a reply in its synced comment thread, is public.
 
 How a ticket moves from Triage to Todo, and how a release is planned: [`workflow.md`](workflow.md).
 
@@ -170,9 +172,9 @@ PR       fix(directory): keep member rows on one line on phones
   | `members` (retired) | `directory` or `profile` |
 - Breaking changes add `!` after the scope and a `BREAKING CHANGE:` footer.
 
-**Body** starts with `Closes T42-NN`, one line per ticket. The merge moves each ticket to Done. When the ticket has a GitHub issue, add `Closes #NNN` as well. A pull request from outside the project has no ticket number to give: it starts with `Closes #NNN`, or `No ticket`.
+**Body** starts with `Closes T42-NN`, one line per ticket. The merge moves each ticket to Done. When the ticket has a GitHub issue, add `Closes #NNN` as well. A pull request from outside the project starts with `Closes #NNN`, or `No ticket`.
 
-**Docs** ship in the same PR: a change to anything a member, leader, church admin or operator sees, or to a setup step, updates the matching page under `docs-site/content/docs/`, using the app's own copy. A change nobody can see gets the `docs-not-needed` label instead. The `Docs freshness` check names each page whose `sources` the change touched; [`docs-site/README.md`](../../docs-site/README.md) explains it.
+**Docs** ship in the same PR: a change to anything a member, leader, church admin or operator sees, or to a setup step, updates the matching page under `docs-site/content/docs/`, using the app's own copy. A change nobody can see gets the `docs-not-needed` label instead; only the maintainer can add it, so say in the pull request that no page needs a change. The `Docs freshness` check names each page whose `sources` the change touched; [`docs-site/README.md`](../../docs-site/README.md) explains it.
 
 **Removals** follow add → move → remove: a PR that removes or renames something an installed phone app version uses says in its Schema change section whether it raises the minimum supported app version. [`database-changes.md`](database-changes.md) has the rule and an example.
 

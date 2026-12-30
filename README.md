@@ -32,7 +32,7 @@ person who will.
 ## How it is built
 
 Next.js 16 (App Router) with TypeScript and Tailwind CSS 4, on Supabase:
-Postgres with row-level security, Auth, Storage, and three Edge Functions that
+Postgres with row-level security, Auth, Storage, and Edge Functions that
 `pg_cron` runs on a schedule. Email goes out through Resend. The hosted service
 runs on Vercel; any host that runs a Next.js server will do.
 
@@ -160,7 +160,7 @@ described in [`scripts/README.md`](./scripts/README.md).
 ### Edge function secrets
 
 Set once per Supabase project with `npx supabase secrets set NAME=value`, or
-under Edge Functions → Secrets in the dashboard. The three functions read
+under Edge Functions → Secrets in the dashboard. The functions read
 these:
 
 | Secret | Required | What it is |
@@ -358,7 +358,7 @@ the server, and the server asks Google with a second key. Without it, the app's
 - `components/` — UI. `components/ui/` is the shadcn and Base UI set, `components/landing/` the public page
 - `lib/` — shared logic. `lib/supabase/` holds the clients and generated types, `lib/email/` the Resend senders
 - `supabase/migrations/` — schema, policies, functions and the cron schedules. `supabase/schema.sql` is the dump CI commits after each push
-- `supabase/functions/` — the three scheduled edge functions; `_shared/` is the unit-tested part
+- `supabase/functions/` — the scheduled edge functions; `_shared/` is the unit-tested part
 - `supabase/tests/` — pgTAP suites for tenancy and policies
 - `supabase/seed.sql` — local sample data and logins
 - `e2e/` — Playwright specs for what a signed-in member can see
@@ -369,10 +369,8 @@ the server, and the server asks Google with a second key. Without it, the app's
 
 ## Contributing
 
-Open an issue first for anything beyond a small fix. How to write issues and
-pull requests, and which labels and templates to use, is in
-[`docs/contributing/issues-and-prs.md`](./docs/contributing/issues-and-prs.md);
-the rest is in [`CONTRIBUTING.md`](./CONTRIBUTING.md). Security problems go
+Bug reports, ideas and pull requests are welcome.
+[`CONTRIBUTING.md`](./CONTRIBUTING.md) has the steps. Security problems go
 to the address in [`SECURITY.md`](./SECURITY.md), not to a public issue.
 
 ## License

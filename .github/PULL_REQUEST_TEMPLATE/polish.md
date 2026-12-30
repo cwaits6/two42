@@ -1,6 +1,9 @@
-Closes T42-
+Closes #
 
-<!-- Title: fix(<scope>): <ticket title, first letter lowercased> -->
+<!-- The number of the GitHub issue this finishes, or replace the line with "No ticket".
+     For a ticket in Linear, use "Closes T42-N". -->
+
+<!-- Title: fix(<scope>): <issue title, first letter lowercased> -->
 
 ## What changes for the person using it
 
@@ -31,7 +34,7 @@ What changed in code. Name any shared component or token introduced or reused.
 - [ ] Meaning never carried by color alone
 - [ ] Empty, loading, and error states read differently from each other
 - [ ] `npm run lint` passes locally
-- [ ] Docs: the matching `docs-site/content/docs/` page is updated in this PR, or the PR carries the `docs-not-needed` label
+- [ ] Docs: the matching `docs-site/content/docs/` page is updated in this PR, or no page needs a change (the maintainer adds the `docs-not-needed` label)
 
 <!-- Schema change — delete this block if the PR adds no migration and removes or renames nothing an installed app version uses. -->
 ## Schema change
