@@ -17,6 +17,9 @@ export interface ApprovalQueueRow {
   /** The requester's own words. */
   quote?: string;
   meta?: string;
+  /** What a screen reader calls the row's buttons, where the label alone would not say whose request it is. */
+  approveName?: string;
+  declineName?: string;
 }
 
 interface ApprovalQueueProps {
@@ -76,6 +79,7 @@ export function ApprovalQueue({
                   className="text-lg"
                   disabled={busyId !== null}
                   onClick={() => onApprove(row.id)}
+                  aria-label={row.approveName}
                 >
                   <Check className="mr-1 h-5 w-5" aria-hidden="true" />
                   {approveLabel}
@@ -86,6 +90,7 @@ export function ApprovalQueue({
                   className="text-lg"
                   disabled={busyId !== null}
                   onClick={() => onDecline(row.id)}
+                  aria-label={row.declineName}
                 >
                   <X className="mr-1 h-5 w-5" aria-hidden="true" />
                   {declineLabel}

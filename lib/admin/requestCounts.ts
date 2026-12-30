@@ -11,7 +11,8 @@ const REQUEST_TABLES = {
 /**
  * The number of requests waiting across the church, for a church admin: the
  * admin arm of each table's SELECT policy returns the whole church's rows, so
- * anyone else gets a count of only what they may see. Null when any count
+ * anyone else gets a count of only what they may see. Family requests are
+ * counted by a function that answers only a church admin. Null when any count
  * fails; show no number then, never a short one.
  */
 export async function getWaitingRequestCount(): Promise<number | null> {
@@ -29,6 +30,19 @@ export async function getWaitingRequestCount(): Promise<number | null> {
     }
     return count;
   };
-  const [access, group, join] = await Promise.all([count("access"), count("group"), count("join")]);
-  return totalWaiting({ access, group, join });
+  const countFamily = async (): Promise<number | null> => {
+    const { data, error, status } = await supabase.rpc("admin_family_requests_count");
+    if (error || typeof data !== "number") {
+      logError("Failed to count requests", error, { step: "family_link_requests", ids: { status } });
+      return null;
+    }
+    return data;
+  };
+  const [access, group, join, family] = await Promise.all([
+    count("access"),
+    count("group"),
+    count("join"),
+    countFamily(),
+  ]);
+  return totalWaiting({ access, group, join, family });
 }

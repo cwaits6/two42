@@ -42,6 +42,7 @@ function GroupsTabInner() {
     groupRosters,
     profileMap,
     familyMap,
+    relativesOf,
     orgName,
     currentUserId,
     reload: reloadDirectory,
@@ -165,6 +166,11 @@ function GroupsTabInner() {
                       ? groupDates[panel.profile.id]
                       : undefined
                   }
+                  relatives={relativesOf(panel.profile.id)}
+                  relativeOpener={(id) => {
+                    const profile = profileMap[id];
+                    return profile && (() => openPanel({ kind: "person", profile, fromGroup: panel.fromGroup }));
+                  }}
                 />
               </>
             )

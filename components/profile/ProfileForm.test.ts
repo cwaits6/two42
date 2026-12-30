@@ -320,10 +320,10 @@ describe("ProfileForm inline errors", () => {
       .filter((id) => id.startsWith("hide_"));
     expect(hideBoxes).toEqual(["hide_email"]);
     expect(document.body.textContent).toContain(
-      "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don't want shown.",
+      "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household or under Family. Leave out anything you don't want shown.",
     );
     expect(document.body.textContent).toContain(
-      "Lets people filter the directory by Male or Female. Someone listed as a child in a household shows as Son or Daughter.",
+      "Lets people filter the directory by Male or Female. Someone listed as a child in a household or under Family shows as Son or Daughter.",
     );
   });
 
@@ -366,6 +366,21 @@ describe("ProfileForm inline errors", () => {
     await mount({}, { editingOther: true });
     expect(document.body.textContent).toContain("Hide details from the directory");
     expect(document.body.textContent).toContain("People in their groups still see their name and photo");
+  });
+
+  it("says that family links stop showing with it, in the words for whose profile it is", async () => {
+    const own = "Your family links don't show while you are hidden.";
+    const other = "Their family links don't show while they are hidden.";
+    await mount();
+    expect(document.body.textContent).toContain(own);
+    expect(document.body.textContent).not.toContain(other);
+    for (const props of [{ editingOther: true }, { isAdmin: true }]) {
+      await act(async () => root.unmount());
+      document.body.innerHTML = "";
+      await mount({}, props);
+      expect(document.body.textContent).toContain(other);
+      expect(document.body.textContent).not.toContain(own);
+    }
   });
 
   it("words the email setting for whoever the profile belongs to", async () => {

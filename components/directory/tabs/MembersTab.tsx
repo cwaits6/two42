@@ -79,6 +79,7 @@ function MembersTabInner() {
     memberships,
     profileMap,
     familyMap,
+    relativesOf,
     scope,
     currentUserId,
     orgName,
@@ -570,6 +571,8 @@ function MembersTabInner() {
                 family={selected.family_id ? (familyMap[selected.family_id] ?? null) : null}
                 groupId={contactGroupId}
                 dates={groupDates[selected.id]}
+                relatives={relativesOf(selected.id)}
+                relativeOpener={(id) => (profileMap[id] ? () => openPerson(profileMap[id]) : undefined)}
               />
             </>
           ) : null

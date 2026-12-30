@@ -56,6 +56,7 @@ const directory = {
   profileMap: Object.fromEntries(members.map((m) => [m.id, m])),
   memberships: [group],
   familyMap: {},
+  relativesOf: () => [],
   groupsByProfile: {},
   groupRosters: {},
   scope: { kind: "group", groupId: "g1" },

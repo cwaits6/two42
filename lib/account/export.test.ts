@@ -6,7 +6,9 @@ import { fakeService, type Tables } from "./fakeServiceTestHelpers";
 
 const createServiceClient = vi.fn();
 let sentNotes: { data: unknown[] | null; error: unknown };
-const rpc = vi.fn<(name: string) => unknown>(() => {
+let familyLinks: { data: unknown[] | null; error: unknown };
+const rpc = vi.fn<(name: string) => unknown>((name) => {
+  if (name === "family_links_export") return Promise.resolve(familyLinks);
   const range = async (from: number, to: number) => ({ ...sentNotes, data: sentNotes.data?.slice(from, to + 1) ?? null });
   return { order: () => ({ range }) };
 });
@@ -310,6 +312,7 @@ beforeEach(() => {
   createServiceClient.mockReset();
   rpc.mockClear();
   sentNotes = { data: [], error: null };
+  familyLinks = { data: [], error: null };
 });
 
 describe("buildAccountExport", () => {
@@ -388,6 +391,25 @@ describe("buildAccountExport", () => {
       { event: "Hike", sent_with: "cancel", date: "2026-11-15", note: "Rained out", sent_at: "t2" },
     ]);
     sentNotes = { data: null, error: { code: "500" } };
+    await expect(buildAccountExport(ORG, "ada")).rejects.toThrow();
+  });
+
+  it("includes their family links and requests, read as the person", async () => {
+    setup();
+    const person = (first: string) => ({ first_name: first, last_name: "Rowe", preferred_name: null, suffix: null });
+    familyLinks.data = [
+      { kind: "link", person_is: "parent", ...person("Cal"), status: "accepted", created_at: "t1" },
+      { kind: "sent", person_is: "child", ...person("Dee"), status: "waiting", created_at: "t2" },
+      { kind: "got", person_is: "child", ...person("Eli"), status: "declined", created_at: "t3" },
+    ];
+    const data = await buildAccountExport(ORG, "ada");
+    expect(rpc).toHaveBeenCalledWith("family_links_export");
+    expect(data?.family).toEqual([
+      { name: "Cal Rowe", they_are_your: "parent", asked_by: null, status: "accepted", since: "t1" },
+      { name: "Dee Rowe", they_are_your: "child", asked_by: "you", status: "waiting", since: "t2" },
+      { name: "Eli Rowe", they_are_your: "child", asked_by: "them", status: "declined", since: "t3" },
+    ]);
+    familyLinks = { data: null, error: { code: "500" } };
     await expect(buildAccountExport(ORG, "ada")).rejects.toThrow();
   });
 

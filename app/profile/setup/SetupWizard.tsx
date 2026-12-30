@@ -58,12 +58,9 @@ import {
 import { logError, logWarn } from "@/lib/log";
 import { EmailChangeHint } from "@/components/profile/EmailChangeHint";
 import { forgetSetupRedirects } from "./actions";
-
-interface HouseholdMatch {
-  id: string;
-  family_name: string;
-  members: { name: string; relationship: string }[];
-}
+import { FamilyQuestion } from "./FamilyQuestion";
+import { questionHouseholds, SETUP_FAILED, type FamilyChoices, type FoundHousehold } from "@/lib/family/links";
+import { askFamilyInSetup } from "@/lib/family/reads";
 
 interface PendingPerson extends PersonDraft {
   tempId: string;
@@ -315,7 +312,10 @@ export function SetupWizard({
 
   // Household
   const [searchDone, setSearchDone] = useState(false);
-  const [matches, setMatches] = useState<HouseholdMatch[]>([]);
+  const [matches, setMatches] = useState<FoundHousehold[]>([]);
+  // The last name the households were found by, which the server checks each family choice against.
+  const [searchedName, setSearchedName] = useState("");
+  const [familyChoices, setFamilyChoices] = useState<FamilyChoices>({});
   const [householdId, setHouseholdId] = useState<string | null>(profile.family_id ?? null);
   const [householdName, setHouseholdName] = useState<string | null>(initialHouseholdName);
   const [householdAdded, setHouseholdAdded] = useState(false);
@@ -349,6 +349,10 @@ export function SetupWizard({
   const canAddPeople =
     householdId !== null &&
     (joined ? relationship === "spouse" : householdAdded || canChangeHousehold(profile));
+
+  // Only beside households two42 found, and never after joining one: a household
+  // is added here only with "I have my own household" or when none was found.
+  const asksAboutFamily = householdAdded && matches.length > 0;
 
   // Focus waits for the render that ties the message to the field, so a
   // screen reader reads the message when focus lands.
@@ -447,6 +451,7 @@ export function SetupWizard({
       }
       const json = await res.json();
       setMatches(json.matches ?? []);
+      setSearchedName(surname);
       setSearchDone(true);
       clearError("household");
     } catch {
@@ -454,7 +459,7 @@ export function SetupWizard({
     }
   };
 
-  const joinHousehold = (match: HouseholdMatch) => {
+  const joinHousehold = (match: FoundHousehold) => {
     setHouseholdId(match.id);
     setHouseholdName(match.family_name);
     setHouseholdAdded(false);
@@ -653,8 +658,22 @@ export function SetupWizard({
         .eq("id", profile.id);
       if (setupError) throw setupError;
 
-      if (alreadySent) toast.info(`Profile set up. Your details may already be on their way to ${share?.churchName}'s office.`);
-      else if (claimed?.kept) toast.info(`Profile set up. ${CLAIMED_BIRTHDAY_KEPT}`);
+      const asked = asksAboutFamily ? Object.entries(familyChoices) : [];
+      const answers = await Promise.all(
+        asked.map(([personId, side]) => askFamilyInSetup(personId, side, searchedName)),
+      );
+      const refused = answers.filter((answer) => !answer.ok);
+      for (const answer of refused) {
+        logError("Failed to send a family request from setup", answer.ok ? null : answer.error, { route: "/profile/setup" });
+      }
+
+      const also = [
+        alreadySent
+          ? `Your details may already be on their way to ${share?.churchName}'s office.`
+          : claimed?.kept && CLAIMED_BIRTHDAY_KEPT,
+        refused.length > 0 && SETUP_FAILED,
+      ].filter(Boolean);
+      if (also.length > 0) toast.info(["Profile set up.", ...also].join(" "));
       else toast.success("Profile set up.");
       await forgetSetupRedirects();
       router.push("/dashboard");
@@ -706,7 +725,10 @@ export function SetupWizard({
 
       <Card className="py-6">
         <CardContent className="space-y-6">
-          <DirectoryNotice also="Gender shows there only as Son or Daughter, for someone listed as a child in a household." />
+          <DirectoryNotice
+            also="Gender shows there only as Son or Daughter, for someone listed as a child in a household or under Family."
+            short={current === "Household"}
+          />
 
           <div ref={headingRef} tabIndex={-1} className="outline-none">
             {current === "About you" && (
@@ -715,7 +737,7 @@ export function SetupWizard({
             {current === "Gender" && (
               <StepHeading
                 name={current}
-                intro="Lets people filter the directory by Male or Female. If your household lists you as a child, your entry says Son or Daughter."
+                intro="Lets people filter the directory by Male or Female. If a household or a Family section lists you as a child, your entry says Son or Daughter."
               />
             )}
             {current === "Gender" && (
@@ -1049,6 +1071,15 @@ export function SetupWizard({
                     )}
                   </div>
                 </div>
+              )}
+
+              {asksAboutFamily && (
+                <FamilyQuestion
+                  households={questionHouseholds(matches)}
+                  choices={familyChoices}
+                  onChange={setFamilyChoices}
+                  gender={gender}
+                />
               )}
 
               {joined && (

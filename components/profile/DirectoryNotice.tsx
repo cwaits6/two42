@@ -1,10 +1,13 @@
+import { SETUP_NOTICE } from "@/lib/family/links";
 import { CHILD_INVITE_REFUSED } from "@/lib/household";
 
 /**
  * Above the optional fields of a form whose answers reach the directory.
  * `also` says how the form's other fields reach it, so the notice stays true.
+ * `short` is one line, for a step that has much else to say.
  */
-export function DirectoryNotice({ also }: { also?: string }) {
+export function DirectoryNotice({ also, short = false }: { also?: string; short?: boolean }) {
+  if (short) return <p className="text-base text-muted-foreground">{SETUP_NOTICE}</p>;
   return (
     <p className="text-base text-muted-foreground">
       Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves.{" "}

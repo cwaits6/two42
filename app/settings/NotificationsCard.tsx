@@ -11,6 +11,7 @@ import {
   ANNOUNCEMENT_NOTICES,
   EVENT_NOTICES,
   EVENT_NOTICES_HELP,
+  FAMILY_NOTICES,
   isOnProfile,
   NOTICE_SAVE_ACTION,
   SERVING_NOTICES,
@@ -105,7 +106,7 @@ export function NotificationsCard({ userId, initial }: NotificationsCardProps) {
         <p className="max-w-prose text-base text-muted-foreground">{EVENT_NOTICES_HELP}</p>
         {section("event-notices", "Events", EVENT_NOTICES)}
         {section("serving-notices", SERVING_NOTICES_HEADING, SERVING_NOTICES)}
-        <ul className="mt-6 divide-y divide-border border-t-2 border-border pt-2">{rows(ANNOUNCEMENT_NOTICES)}</ul>
+        <ul className="mt-6 divide-y divide-border border-t-2 border-border pt-2">{rows([...ANNOUNCEMENT_NOTICES, ...FAMILY_NOTICES])}</ul>
       </CardContent>
     </Card>
   );

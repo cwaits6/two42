@@ -33,6 +33,13 @@ describe("ApprovalQueue", () => {
     expect(disabledButtons(render("a"))).toBe(4);
   });
 
+  it("names each button after its row when the row says so, and keeps the label otherwise", () => {
+    const html = render(null, [{ id: "a", title: "Ada", approveName: "Accept Ada's request", declineName: "Decline Ada's request" }]);
+    expect(html).toContain('aria-label="Accept Ada&#x27;s request"');
+    expect(html).toContain('aria-label="Decline Ada&#x27;s request"');
+    expect(render(null)).not.toContain("aria-label");
+  });
+
   it("uses the empty state when the queue is empty", () => {
     const html = render(null, []);
     expect(html).toContain("No requests waiting.");

@@ -10,6 +10,7 @@ const db = vi.hoisted(() => ({
   failing: null as string | null,
   rpcError: null as Failure,
   rpcGroups: [] as string[],
+  family: { data: [] as object[] | null, error: null as { code: string } | null },
 }));
 
 // Rows carry a status and the mock applies the page's own filter, so a read
@@ -35,8 +36,9 @@ vi.mock("@/lib/supabase/server", () => ({
       };
       return chain;
     },
-    rpc: async (_name: string, { _group_id }: { _group_id: string }) => {
-      db.rpcGroups.push(_group_id);
+    rpc: async (name: string, args?: { _group_id: string }) => {
+      if (name === "admin_family_requests_waiting") return db.family;
+      db.rpcGroups.push(args!._group_id);
       return { data: [], error: db.rpcError };
     },
   }),
@@ -57,7 +59,7 @@ async function boardProps() {
       : [node.props.children ?? []].flat().map(find).find(Boolean);
   const requests = find(RequestsPage() as Element)!;
   const board = await (requests.type as () => Promise<Element>)();
-  return board.props as unknown as Record<"access" | "group" | "join", { id: string }[] | null> & {
+  return board.props as unknown as Record<"access" | "group" | "join" | "family", { id: string }[] | null> & {
     waiting: number | null;
   };
 }
@@ -66,6 +68,7 @@ beforeEach(() => {
   db.failing = null;
   db.rpcError = null;
   db.rpcGroups = [];
+  db.family = { data: [], error: null };
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -78,6 +81,28 @@ describe("RequestsPage", () => {
     expect(props.join).toEqual([]);
     expect(db.rpcGroups).toEqual(["grp1", "grp2"]);
     expect(props.waiting).toBe(1);
+  });
+
+  it("passes on the family requests with both people's names, and reports only them as unread when they fail", async () => {
+    const names = (who: string) =>
+      Object.fromEntries(
+        ["first_name", "last_name", "preferred_name", "suffix"].map((part) => [`${who}_${part}`, `${who} ${part}`]),
+      );
+    db.family.data = [{ id: "f1", created_at: "t", asked_is: "parent", ...names("asker"), ...names("asked") }];
+    const parts = (who: string) => ({
+      first_name: `${who} first_name`,
+      last_name: `${who} last_name`,
+      preferred_name: `${who} preferred_name`,
+      suffix: `${who} suffix`,
+    });
+    expect((await boardProps()).family).toEqual([
+      { id: "f1", created_at: "t", asked_is: "parent", asker: parts("asker"), asked: parts("asked") },
+    ]);
+
+    db.family = { data: null, error: { code: "XX000" } };
+    const props = await boardProps();
+    expect(props.family).toBeNull();
+    expect(props.access).toHaveLength(1);
   });
 
   it("names the group on a request made through an invite link", async () => {

@@ -1,20 +1,18 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
-import { isMemberRole } from "@/lib/roles";
+import type { FoundHousehold } from "@/lib/family/links";
 import { logError } from "@/lib/log";
 import { displayName, hasName } from "@/lib/names";
 
 /**
  * POST /api/profile/resolve-family
  *
- * Accepts { last_name: string } and returns up to 5 family_units whose
- * family_name matches "[LastName] Family" (case-insensitive) and have at
- * least one profiles row assigned.
+ * Accepts { last_name: string } and returns up to 5 households the caller may
+ * already see: those named "[LastName] Family", then those with a person of that
+ * last name, both without regard to case.
  *
- * Response: { matches: [{ id, family_name, members: [{ name, relationship }] }] }
- *
- * Called by the profile setup wizard Step 3 to offer auto-matching before
- * creating a new family unit.
+ * Response: { matches: [{ id, family_name, members: [{ name, relationship, id, can_link, in_family }] }] }.
+ * Installed app versions read only the name and the relationship.
  */
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -35,63 +33,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ matches: [] });
   }
 
-  const normalized = last_name.trim()
-    .replace(/\\/g, "\\\\")
-    .replace(/%/g, "\\%")
-    .replace(/_/g, "\\_");
-  const searchPattern = `${normalized} Family`;
-
-  // Query family_units with matching name that have at least one profile
-  const { data: families, error } = await supabase
-    .from("family_units")
-    .select(
-      `
-      id,
-      family_name,
-      profiles!profiles_family_id_fkey (
-        first_name,
-        last_name,
-        preferred_name,
-        suffix,
-        relationship,
-        role
-      )
-    `,
-    )
-    .ilike("family_name", searchPattern)
-    .limit(5);
+  const { data, error } = await supabase.rpc("setup_households", { _last_name: last_name });
 
   if (error) {
     logError("resolve-family error", error, { route: "/api/profile/resolve-family" });
     return NextResponse.json({ error: "Query failed" }, { status: 500 });
   }
 
-  // Filter to only families that have at least one active member profile
-  const matches = (families ?? [])
-    .map((f) => {
-      const activeMembers = (
-        (f.profiles as Array<{
-          first_name: string | null;
-          last_name: string | null;
-          preferred_name: string | null;
-          suffix: string | null;
-          relationship: string;
-          role: string;
-        }>) ?? []
-      ).filter((p) =>
-        isMemberRole(p.role),
-      );
-
-      return {
-        id: f.id,
-        family_name: f.family_name,
-        members: activeMembers.map((p) => ({
-          name: hasName(p) ? displayName(p) : "Unknown",
-          relationship: p.relationship,
-        })),
-      };
-    })
-    .filter((f) => f.members.length > 0);
+  // One row for each person, with a household's people together and in order.
+  const matches: FoundHousehold[] = [];
+  for (const row of data ?? []) {
+    let household = matches.find((m) => m.id === row.household_id);
+    if (!household) {
+      household = { id: row.household_id, family_name: row.family_name, members: [] };
+      matches.push(household);
+    }
+    const named = hasName(row);
+    household.members.push({
+      name: named ? displayName(row) : "Unknown",
+      relationship: row.relationship,
+      id: row.person_id,
+      can_link: named && row.can_link,
+      in_family: row.in_family,
+    });
+  }
 
   return NextResponse.json({ matches });
 }

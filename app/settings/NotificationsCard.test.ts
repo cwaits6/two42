@@ -84,13 +84,15 @@ const INITIAL: NoticeChoices = {
   push_supper_club: true,
   push_team_requests: true,
   email_team_requests: true,
+  push_family_requests: true,
+  email_family_requests: true,
   email_group_announcements: true,
   email_announcements: true,
   email_supper_club: true,
 };
 
 describe("NotificationsCard", () => {
-  it("names each switch by its row and column, with Announcements last", async () => {
+  it("names each switch by its row and column, with Family requests last", async () => {
     const { names, container } = await mount();
     expect(names).toEqual([
       "New events, Push",
@@ -115,6 +117,8 @@ describe("NotificationsCard", () => {
       "Supper club, Email",
       "Announcements, Push",
       "Announcements, Email",
+      "Family requests, Push",
+      "Family requests, Email",
     ]);
     expect(container.textContent).not.toContain("Messages,");
   });
@@ -146,7 +150,19 @@ describe("NotificationsCard", () => {
     expect(isOn("email_team_requests")).toBe(true);
   });
 
-  it.each(["push_serving", "push_supper_club", "push_team_requests", "email_team_requests"])("saves %s with the person's other choices", async (choice) => {
+  it("puts Family requests after Announcements, under no heading, with both switches on", async () => {
+    const { container, isOn } = await mount();
+    const last = [...container.querySelectorAll("ul")].at(-1)!;
+    expect(last.hasAttribute("aria-labelledby")).toBe(false);
+    expect([...last.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Announcements",
+      "Family requestsWhen someone adds you as a parent or a child, and when they accept your request.",
+    ]);
+    expect(isOn("push_family_requests")).toBe(true);
+    expect(isOn("email_family_requests")).toBe(true);
+  });
+
+  it.each(["push_serving", "push_supper_club", "push_team_requests", "email_team_requests", "push_family_requests", "email_family_requests"])("saves %s with the person's other choices", async (choice) => {
     update.mockResolvedValue({ data: [{ org_id: "o1" }], error: null });
     const { control, isOn } = await mount();
     await act(async () => control(choice).click());

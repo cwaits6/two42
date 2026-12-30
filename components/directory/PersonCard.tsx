@@ -27,6 +27,7 @@ import { formatPhone } from "@/lib/sanitize";
 import { mailtoHref, sayNameLine, websiteDomain, websiteLabel } from "@/lib/profile/socialProfiles";
 import { displayName, formalName, initials } from "@/lib/names";
 import { NoAccountBadge } from "@/components/people/NoAccountBadge";
+import { FamilySection } from "@/components/directory/FamilySection";
 import { GroupBadge } from "@/components/directory/GroupBadge";
 import { EDIT_MY_DETAILS_HREF, isOwnEntry } from "@/components/directory/ownEntry";
 import {
@@ -46,6 +47,7 @@ import { ReportDialog, type ReportTarget } from "@/components/moderation/ReportD
 import { useBlocked } from "@/components/moderation/blocks";
 import { blockedNotice, blockStateFailed, firstName, reportTitle, wherePosted } from "@/lib/reports/copy";
 import { formatMonthYear, JOINED_LABEL, MEMBER_SINCE_LABEL, type MemberDates } from "@/lib/directory/memberSince";
+import type { FamilyMemberLine } from "@/lib/family/links";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 import type { ComponentType, ReactNode } from "react";
 
@@ -85,14 +87,19 @@ interface PersonCardProps {
   groupId?: string | null;
   /** The person's dates in the one group the directory shows; omitted in every other scope and in the preview. */
   dates?: MemberDates;
+  /** Their parents and children in other households whom the viewer may see. */
+  relatives?: readonly FamilyMemberLine[];
+  /** Opens a relative's entry; answers undefined for one with none. */
+  relativeOpener?: (personId: string) => (() => void) | undefined;
 }
 
 /**
  * Person detail: contact info plus a save-to-contacts action. Rendered in
  * the directory detail panels and the profile page's directory preview. For
- * someone who hides their details it holds the name, the photo and the menu.
+ * someone who hides their details it holds the name, the photo and the menu,
+ * and their family for the few the server sends it to.
  */
-export function PersonCard({ profile, family, viewerId, groupId, dates }: PersonCardProps) {
+export function PersonCard({ profile, family, viewerId, groupId, dates, relatives, relativeOpener }: PersonCardProps) {
   const address = resolveAddress(profile, family);
   const hasBirthday = profile.birth_month && profile.birth_day;
   const live = useLiveControls()?.live;
@@ -356,6 +363,8 @@ export function PersonCard({ profile, family, viewerId, groupId, dates }: Person
           </div>
         </>
       )}
+
+      {relatives && <FamilySection people={relatives} openerFor={relativeOpener} />}
 
       {(ownEntry || !profile.hidden) && (
         <div className="flex flex-wrap gap-3 pt-3 border-t border-border">

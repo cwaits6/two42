@@ -751,7 +751,7 @@ export function ProfileForm({
     <form onSubmit={handleSubmit} noValidate>
       <Card>
         <CardContent className="space-y-5 pt-6">
-          {!isAdmin && <DirectoryNotice also="Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household." />}
+          {!isAdmin && <DirectoryNotice also="Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household or under Family." />}
 
           {(!nameLocked || isAdmin) && <RequiredLegend />}
 
@@ -1109,7 +1109,7 @@ export function ProfileForm({
             <RecordsNote records={records} field="gender" onUseChurchValue={useChurchValue} busy={restoring || saving} />
             <p className="text-base text-muted-foreground">
               Lets people filter the directory by Male or Female. Someone listed as a child in a
-              household shows as Son or Daughter.
+              household or under Family shows as Son or Daughter.
             </p>
           </div>
           )}
@@ -1297,6 +1297,11 @@ export function ProfileForm({
               {someoneElse
                 ? "People in their groups still see their name and photo, and that they're in the group. Nothing else from their profile shows in the directory. When everyone in the household who has an account and isn't pending is hidden, the household leaves the directory too."
                 : "People in your groups still see your name and photo, and that you're in the group. Nothing else from your profile shows in the directory. When everyone in your household who has an account and isn't pending is hidden, the household leaves the directory too."}
+            </p>
+            <p className="text-base text-muted-foreground">
+              {someoneElse
+                ? "Their family links don't show while they are hidden."
+                : "Your family links don't show while you are hidden."}
             </p>
           </div>
 

@@ -113,6 +113,59 @@ describe("PersonCard relationship", () => {
   });
 });
 
+describe("PersonCard's family", () => {
+  const relative = (id: string, first: string, label: string) => ({
+    id,
+    first_name: first,
+    last_name: "Sample",
+    preferred_name: null,
+    suffix: null,
+    label,
+  });
+  const relatives = [relative("p1", "Ann", "Parent"), relative("p2", "Bob", "Son")];
+  const opened = vi.fn();
+  const renderWith = (props: Partial<Parameters<typeof PersonCard>[0]>, overrides: Partial<DirectoryProfile> = {}) =>
+    act(async () => {
+      root.render(
+        createElement(PersonCard, {
+          profile: { ...profile, phone_mobile: "5555550100", ...overrides },
+          family: null,
+          viewerId: "other",
+          relativeOpener: (id) => (id === "p1" ? () => opened(id) : undefined),
+          ...props,
+        }),
+      );
+    });
+  const section = () => host.querySelector('section[aria-label="Family"]');
+
+  it("lists each one with its label, after the contact lines and before the buttons", async () => {
+    await renderWith({ relatives });
+    expect([...section()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Ann SampleParent", "Bob SampleSon"]);
+    const text = host.textContent!;
+    expect(text.indexOf("mobile")).toBeLessThan(text.indexOf("Family"));
+    expect(text.indexOf("Bob Sample")).toBeLessThan(text.indexOf("Save to my phone contacts"));
+  });
+
+  it("opens the person a name belongs to, and shows a name with no entry as plain text", async () => {
+    await renderWith({ relatives });
+    const names = [...section()!.querySelectorAll("button")];
+    expect(names.map((b) => b.textContent)).toEqual(["Ann Sample"]);
+    await act(async () => names[0].click());
+    expect(opened).toHaveBeenCalledWith("p1");
+  });
+
+  it("shows no section, heading or count when there is nobody to name", async () => {
+    await renderWith({ relatives: [] });
+    expect(section()).toBeNull();
+    expect(host.textContent).not.toContain("Family");
+  });
+
+  it("shows it on a name-and-photo entry too, for the few the server sends it to", async () => {
+    await renderWith({ relatives }, { hidden: true });
+    expect(section()?.textContent).toContain("Ann Sample");
+  });
+});
+
 describe("PersonCard's dates", () => {
   const since = { year: 2015, month: 9, day: 12 };
   async function renderWith(dates: MemberDates | undefined, overrides: Partial<DirectoryProfile> = {}) {

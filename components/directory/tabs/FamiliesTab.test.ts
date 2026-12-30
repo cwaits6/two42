@@ -72,6 +72,7 @@ const directory = {
   profileMap: { [solo.id]: solo, [inMiller.id]: inMiller },
   listedProfileMap: { [solo.id]: solo, [inMiller.id]: inMiller },
   familyMap: { [family.id]: family, [mockingham.id]: mockingham },
+  relativesOf: () => [],
   basePath: "/directory",
   loading: false,
   error: false,

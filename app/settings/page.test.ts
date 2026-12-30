@@ -130,6 +130,8 @@ describe("SettingsPage", () => {
         email_item_assignments: true,
         push_team_requests: true,
         email_team_requests: false,
+        push_family_requests: true,
+        email_family_requests: false,
       },
       error: null,
     };
@@ -144,7 +146,7 @@ describe("SettingsPage", () => {
     });
     expect(card.props.initial).toMatchObject({ push_new_events: false, email_new_events: true });
     expect(card.props.initial).toMatchObject({ push_item_assignments: false, email_item_assignments: true });
-    expect(card.props.initial).toMatchObject({ push_team_requests: true, email_team_requests: false });
+    expect(card.props.initial).toMatchObject({ push_team_requests: true, email_team_requests: false, push_family_requests: true, email_family_requests: false });
     expect(choicesColumns.split(", ")).toEqual(
       expect.arrayContaining([
         "push_new_events",
@@ -153,6 +155,8 @@ describe("SettingsPage", () => {
         "email_item_assignments",
         "push_team_requests",
         "email_team_requests",
+        "push_family_requests",
+        "email_family_requests",
       ]),
     );
   });

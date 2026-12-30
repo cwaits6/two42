@@ -17,7 +17,13 @@ const stored: { profile: { family_id: string | null } | null } = { profile: { fa
 const upserts: { table: string; rows: Record<string, unknown>[]; options: Record<string, unknown> }[] = [];
 // What the claimed household record still holds after the clear.
 const claimed: { kept: { id: string }[] } = { kept: [] };
-const rpc = vi.fn(async () => ({ data: "f-new", error: null }));
+/** People whose family request the server refuses. */
+const refused = new Set<string>();
+const rpc = vi.fn(async (name: string, args?: Record<string, unknown>) =>
+  name === "family_link_ask_in_setup"
+    ? { data: null, error: refused.has(args!._person_id as string) ? { code: "FL001" } : null }
+    : { data: "f-new", error: null },
+);
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     rpc,
@@ -51,7 +57,7 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
 vi.mock("./actions", () => ({ forgetSetupRedirects: async () => {} }));
-vi.mock("@/lib/storage/upload", () => ({ mintSignedUrl: vi.fn(), uploadImage: vi.fn() }));
+vi.mock("@/lib/storage/upload", () => ({ mintSignedUrl: vi.fn(), mintSignedUrls: vi.fn(), uploadImage: vi.fn() }));
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
 vi.mock("sonner", () => ({ toast }));
 
@@ -115,6 +121,7 @@ beforeEach(() => {
   noRow.profile = false;
   stored.profile = { family_id: null };
   claimed.kept = [];
+  refused.clear();
   vi.clearAllMocks();
   vi.stubGlobal("scrollTo", () => {});
 });
@@ -609,16 +616,203 @@ describe("the Gender step", () => {
   });
 });
 
+describe("the question about family", () => {
+  const found = (id: string, name: string, relationship: string, over = {}) => ({
+    id,
+    name,
+    relationship,
+    can_link: true,
+    in_family: false,
+    ...over,
+  });
+  const HOME = {
+    id: "h1",
+    family_name: "Hill House",
+    members: [found("ann", "Ann Lovelace", "primary"), found("bob", "Bob Lovelace", "spouse"), found("cy", "Cy Lovelace", "child")],
+  };
+  const LAKE = { id: "h2", family_name: "Lake House", members: [found("dee", "Dee Lovelace", "other")] };
+  const QUESTION = "Are you related to anyone here?";
+  const FAILED = "Couldn't send your family request. You can add family in My profile.";
+  const text = () => document.body.textContent!;
+
+  async function ask(matches: object[] = [HOME], profile: Partial<Profile> = {}) {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ matches })));
+    await mount({ ...PROFILE, family_id: null, ...profile });
+    for (let step = 0; step < 3; step++) await click("Continue");
+    await click("Find my household");
+    if (matches.length > 0) await click("I have my own household");
+  }
+  const group = (person: string) => document.querySelector(`[role="group"][aria-label="${person}"]`)!;
+  const side = (person: string, label: string) =>
+    [...group(person).querySelectorAll("button")].find((b) => b.textContent === label)!;
+  const pick = (person: string, label: string) => act(async () => side(person, label).click());
+  const pressed = () =>
+    [...document.querySelectorAll('[role="group"] [aria-pressed="true"]')].map(
+      (b) => `${b.closest('[role="group"]')!.getAttribute("aria-label")}: ${b.textContent}`,
+    );
+  const showsAs = () => [...document.querySelectorAll('p[aria-hidden="false"]')].map((p) => p.textContent);
+  const asked = () => rpc.mock.calls.filter(([name]) => name === "family_link_ask_in_setup").map(([, args]) => args);
+  async function finish() {
+    await click("Continue");
+    await click("Finish setup");
+  }
+
+  it("asks under Household added., above the people in the household, naming the Primary and Spouse only", async () => {
+    await ask();
+    expect(text().indexOf("Household added.")).toBeLessThan(text().indexOf(QUESTION));
+    expect(text().indexOf(QUESTION)).toBeLessThan(text().indexOf("People in your household"));
+    expect(text()).toContain(
+      "Optional. If your parent or grown child is in two42, choose them here. They show as family in the directory after they accept.",
+    );
+    expect([...document.querySelectorAll('[role="group"]')].map((g) => g.getAttribute("aria-label"))).toEqual([
+      "Ann Lovelace",
+      "Bob Lovelace",
+    ]);
+    expect(pressed()).toEqual([]);
+    expect(text()).not.toContain("Hill House");
+    expect([...document.querySelectorAll("button")].map((b) => b.textContent?.trim())).not.toContain("Skip");
+  });
+
+  it("names each household when it lists two", async () => {
+    await ask([HOME, LAKE]);
+    expect([...document.querySelectorAll("h4")].map((h) => h.textContent)).toEqual(["Hill House", "Lake House"]);
+  });
+
+  it("doesn't ask when no household was found, after joining one, or in a household already", async () => {
+    await ask([]);
+    await click("Add household");
+    expect(text()).not.toContain(QUESTION);
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ matches: [HOME] })));
+    await mount({ ...PROFILE, family_id: null });
+    for (let step = 0; step < 3; step++) await click("Continue");
+    await click("Find my household");
+    expect(text()).not.toContain(QUESTION);
+    await click("Join this household");
+    expect(text()).not.toContain(QUESTION);
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+
+    await mount();
+    for (let step = 0; step < 3; step++) await click("Continue");
+    expect(text()).not.toContain(QUESTION);
+  });
+
+  it("chooses with a tap, changes with the other and clears with a second", async () => {
+    await ask();
+    await pick("Ann Lovelace", "My parent");
+    expect(pressed()).toEqual(["Ann Lovelace: My parent"]);
+    await pick("Ann Lovelace", "My child");
+    expect(pressed()).toEqual(["Ann Lovelace: My child"]);
+    await pick("Ann Lovelace", "My child");
+    expect(pressed()).toEqual([]);
+  });
+
+  it("says once for each household how the person will show, in room the line always takes", async () => {
+    await ask([HOME, LAKE], { gender: "female" });
+    expect(document.querySelectorAll('p[aria-hidden="true"].invisible')).toHaveLength(2);
+    expect(showsAs()).toEqual([]);
+    await pick("Ann Lovelace", "My parent");
+    await pick("Bob Lovelace", "My parent");
+    expect(showsAs()).toEqual(["You'll show as their daughter."]);
+    await pick("Ann Lovelace", "My parent");
+    await pick("Bob Lovelace", "My child");
+    expect(showsAs()).toEqual([]);
+    expect(document.querySelectorAll('p[aria-hidden="true"].invisible')).toHaveLength(2);
+  });
+
+  it("follows a gender changed on the way back, and keeps the choices", async () => {
+    await ask([HOME], { gender: "male" });
+    await pick("Ann Lovelace", "My parent");
+    expect(showsAs()).toEqual(["You'll show as their son."]);
+    await click("Back");
+    await click("Back");
+    await click("Male");
+    await click("Continue");
+    await click("Continue");
+    expect(pressed()).toEqual(["Ann Lovelace: My parent"]);
+    expect(showsAs()).toEqual(["You'll show as their child."]);
+  });
+
+  it("sends nothing before Finish setup, then one request for each choice and none for a cleared one", async () => {
+    await ask([HOME, LAKE]);
+    await pick("Ann Lovelace", "My parent");
+    await pick("Bob Lovelace", "My parent");
+    await pick("Bob Lovelace", "My parent");
+    await pick("Dee Lovelace", "My child");
+    await click("Continue");
+    expect(asked()).toEqual([]);
+    await click("Finish setup");
+    expect(asked()).toEqual([
+      { _person_id: "ann", _asked_is: "parent", _last_name: "Lovelace" },
+      { _person_id: "dee", _asked_is: "child", _last_name: "Lovelace" },
+    ]);
+    expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("goes on with nothing chosen", async () => {
+    await ask();
+    await finish();
+    expect(asked()).toEqual([]);
+    expect(toast.success).toHaveBeenCalledWith("Profile set up.");
+  });
+
+  it("sends nothing when setup itself doesn't save", async () => {
+    failing.column = "setup_completed";
+    await ask();
+    await pick("Ann Lovelace", "My parent");
+    await finish();
+    expect(asked()).toEqual([]);
+  });
+
+  it("finishes when requests can't be saved, and says so once in the same message", async () => {
+    refused.add("ann").add("bob");
+    await ask();
+    await pick("Ann Lovelace", "My parent");
+    await pick("Bob Lovelace", "My parent");
+    await finish();
+    expect(toast.info.mock.calls).toEqual([[`Profile set up. ${FAILED}`]]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("puts that line after one that already follows Profile set up.", async () => {
+    refused.add("ann");
+    claimed.kept = [{ id: "fm1" }];
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ matches: [HOME] })));
+    await mount({ ...PROFILE, family_id: null });
+    await choose("birth_month", "No date");
+    for (let step = 0; step < 3; step++) await click("Continue");
+    await click("Find my household");
+    await click("I have my own household");
+    await pick("Ann Lovelace", "My parent");
+    await finish();
+    expect(toast.info).toHaveBeenCalledOnce();
+    expect(toast.info.mock.calls[0][0]).toMatch(new RegExp(`^Profile set up\\. .*birthday.* ${FAILED.replaceAll(".", "\\.")}$`));
+  });
+});
+
 describe("what setup says about gender", () => {
   it("says above the steps, and on the Gender step, how gender shows in the directory", async () => {
     await mount();
     expect(document.body.textContent).toContain(
-      "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don't want shown.",
+      "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household or under Family. Leave out anything you don't want shown.",
     );
     await click("Continue");
     expect(document.body.textContent).toContain(
-      "Lets people filter the directory by Male or Female. If your household lists you as a child, your entry says Son or Daughter.",
+      "Lets people filter the directory by Male or Female. If a household or a Family section lists you as a child, your entry says Son or Daughter.",
     );
+  });
+
+  it("says one line instead on the Household step, and the whole notice again on Work", async () => {
+    await mount();
+    for (let step = 0; step < 3; step++) await click("Continue");
+    expect(document.body.textContent).toContain("Everything you add here shows in the directory, except a birth year.");
+    expect(document.body.textContent).not.toContain("Leave out anything you don't want shown.");
+    await click("Continue");
+    expect(document.body.textContent).toContain("Leave out anything you don't want shown.");
   });
 
   it("keeps Child for a child just added on the Household step, whatever the gender of the person adding them", async () => {
