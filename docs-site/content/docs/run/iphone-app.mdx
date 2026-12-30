@@ -550,6 +550,8 @@ The next build turns on **Associated Domains** for the app on Apple's side by it
 
 The same file and the same **Associated Domains** entitlement let the app make and use a passkey for the web app's address, which Messages backup needs (see the next section). Until a phone has read the file, **Turn on backup** shows a key to keep instead.
 
+The Android app uses a file of its own for the same links, and opens them only once the key that signed the app is listed there. See [Android app links](/docs/run/environment#android-app-links).
+
 ## Turn on passkeys
 
 The app turns on Messages backup with a passkey, so most people never see a key (see [Back up your messages](/docs/use/messages-backup)). Passkeys are off in Supabase until the operator turns them on. While they are off, **Turn on backup** shows a key to keep instead, with no error, and a backup someone already turned on with a passkey still opens with it.
@@ -570,8 +572,6 @@ If you run your own copy, use your web app's own address for the ID, with no `ht
 **Never change the Relying Party ID once anyone has a passkey.** Every passkey stops working for good, and a backup then opens only with its Messages key. Any page on that address can ask for the same passkey, so host nothing there but two42, and don't add scripts from elsewhere. When the ID isn't the address the app talks to, the app makes no passkey and shows a key instead.
 
 `APPLE_TEAM_ID` and `EXPO_PUBLIC_API_URL`, above, have to be set too. Passkeys for backup need iOS 18 or later; an earlier iPhone gets the key.
-
-The Android app uses a file of its own for the same links, and opens them only once the key that signed the app is listed there. See [Android app links](/docs/run/environment#android-app-links).
 
 ## What a test build connects to
 
