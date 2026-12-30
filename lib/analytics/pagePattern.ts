@@ -97,7 +97,7 @@ const isDynamic = (segment: string) => segment.startsWith("[");
  * database has to accept a pattern before it can be counted, so a page waits
  * here until a migration adds it there; move it to PAGE_PATTERNS in that change.
  */
-export const UNMEASURED_PAGES: readonly string[] = ["/g/[groupId]/print", "/messages"];
+export const UNMEASURED_PAGES: readonly string[] = ["/add-passkey", "/g/[groupId]/print", "/messages", "/settings/passkeys"];
 
 const segmentsOf = (path: string) => (path === "/" ? [] : path.slice(1).split("/"));
 

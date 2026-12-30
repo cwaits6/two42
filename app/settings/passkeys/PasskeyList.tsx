@@ -42,7 +42,6 @@ export function PasskeyList() {
   useEffect(() => {
     if (isOn === undefined) return;
     if (isOn) {
-       
       void load();
     } else window.location.replace("/settings");
   }, [isOn, load]);

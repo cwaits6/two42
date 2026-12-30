@@ -62,16 +62,27 @@ data and the map as a picture.
 
 ## Allow a page to use a passkey
 
-No page may ask for a passkey today: `publickey-credentials-get=()` and
-`publickey-credentials-create=()` apply to every address.
+`PASSKEY_PAGES` in `lib/security/pageLimits.ts` names the pages that may ask for
+one, and what each may do:
 
-When a page starts to use one, give that address alone its own
+| Page | May |
+|---|---|
+| `/login` | Use a passkey |
+| `/add-passkey`, `/settings/passkeys` | Make one |
+
+`publickey-credentials-get=()` and `publickey-credentials-create=()` apply to
+every other address.
+
+When another page starts to use one, give that address alone its own
 `Permissions-Policy` in `next.config.ts`, after the one for every address, with
 `(self)` for the feature it uses. Then:
 
 - Open the page with a full page load, not a Next.js link. The limit belongs to
   the loaded document, so moving there from another page keeps the other page's
-  limit, and moving on from it carries its permission along.
+  limit, and moving on from it carries its permission along. A redirect that
+  Next.js follows without loading a document does the same, so
+  `components/layout/PasskeyPageBoundary.tsx` loads a page again when someone
+  got to or left a passkey page that way.
 - Leave the rest of the list as it is, and add the address to the test.
 
 A page may sign someone in with a passkey. It must not ask for the secret the

@@ -14,7 +14,6 @@ export default async function PasskeysPage() {
   return (
     <PageContainer>
       {/* A plain link: this page's leave to make a passkey ends with its document. */}
-      { }
       <a
         href="/settings"
         className="mb-3 inline-flex min-h-11 items-center gap-2 text-base font-semibold text-brand-primary-text underline underline-offset-4 hover:text-foreground"

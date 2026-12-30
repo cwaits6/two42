@@ -9,12 +9,6 @@ import { YourDataCard } from "./YourDataCard";
 const steps = vi.hoisted(() => [] as string[]);
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    push: (path: string) => steps.push(`push ${path}`),
-    refresh: () => steps.push("refresh"),
-  }),
-}));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut } }) }));
 
 let root: Root | null = null;
@@ -40,6 +34,7 @@ beforeEach(() => {
   });
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("location", { ...window.location, replace: (path: string) => steps.push(`load ${path}`) });
 });
 
 afterEach(async () => {
@@ -56,13 +51,13 @@ describe("YourDataCard: an account already gone", () => {
     fetchMock.mockResolvedValueOnce(new Response("{}", { status }));
     await clickDelete();
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
-    expect(steps).toEqual(["signOut", "push /login", "refresh"]);
+    expect(steps).toEqual(["signOut", "load /login"]);
   });
 
   it("still goes to the sign-in page when clearing the session fails", async () => {
     signOut.mockRejectedValueOnce(new Error("offline"));
     fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
     await clickDelete();
-    expect(steps).toEqual(["push /login", "refresh"]);
+    expect(steps).toEqual(["load /login"]);
   });
 });

@@ -804,6 +804,24 @@ The phone and the Mac must be on the same network.
 Saved state (the database config, prayer keys and logs) lives in the main
 checkout's `mobile/.phone-dev/`, shared by every worktree and git-ignored.
 
+## Passkeys
+
+`modules/two42-credentials/` makes and uses passkeys with each phone's own
+sheet: AuthenticationServices on iPhone, Credential Manager on Android. Its
+[README](modules/two42-credentials/README.md) says what each function gives back.
+
+A passkey belongs to the web app's host, so none can be made against a local
+stack: the phone asks that host whether it knows the app, which `localhost` and
+a Wi-Fi address can't answer. The button and the offer stay hidden there unless
+the stack has passkeys on. Trying a real one needs a signed build that talks to
+a host whose passkeys are on ("Turn on passkeys" on the
+[iPhone app](../docs-site/content/docs/run/iphone-app.mdx) page).
+
+The demo build has passkeys of its own, in memory, with no system sheet, since a
+simulator has no password app. It offers one to Ivy Stubbins only
+(`src/demo/passkeys.ts`), so every other flow signs in with a password and goes
+straight on. The `passkeys` flow group signs in as Ivy.
+
 ## Run it on the Android emulator
 
 Needs Android Studio, with one emulator made in its Device Manager and a JDK

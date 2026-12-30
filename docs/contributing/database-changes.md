@@ -66,3 +66,5 @@ The web app has no installed versions: a tab left open gets the "new version" no
 | `push_devices.event_reminders` | `notification_choices.push_reminders` | 0.42.0 | 0.42.0 |
 | `push_devices.announcements` | `notification_choices.push_announcements` | 0.42.0 | 0.42.0 |
 | `profiles.created_at` (every row holds null) | `account_dates`, read through `group_member_dates()` | 0.42.0 | 0.42.0 |
+| `messages_backups.passkey_id` | `messages_backup_passkeys.passkey_id` | 0.43.0 | 0.43.0 |
+| `messages_backups.passkey_sealed_key` | `messages_backup_passkeys.sealed_key` | 0.43.0 | 0.43.0 |

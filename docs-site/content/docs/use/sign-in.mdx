@@ -1,17 +1,21 @@
 ---
 title: Sign in
-description: Sign in with your email and password, reset a forgotten password, and set up your account from an invite.
+description: Sign in with your email and password or a passkey, reset a forgotten password, and set up your account from an invite.
 sources:
   - "app/(auth)/**"
   - "app/api/auth/**"
   - "app/api/admin/approve/**"
   - "app/profile/setup/**"
   - "app/dashboard/page.tsx"
+  - "lib/auth/passkeys.ts"
+  - "components/passkeys/**"
   - "lib/members/invite.ts"
   - "lib/auth/signOut.ts"
   - "mobile/src/app/sign-in.tsx"
   - "mobile/src/app/forgot-password.tsx"
   - "mobile/src/app/update-password.tsx"
+  - "mobile/src/auth/passkeys.ts"
+  - "mobile/src/screens/passkeys/**"
   - "mobile/src/app/(member)/setup/**"
   - "mobile/src/app/(member)/pending.tsx"
   - "mobile/src/screens/links/SetupAccount.tsx"
@@ -26,6 +30,23 @@ sources:
 You land on **Home**. If you opened a page that needs you to be signed in, you go back to that page instead.
 
 If the email and password don't match, the page says so. Try again, or reset your password.
+
+## Sign in with Face ID
+
+A passkey signs you in with Face ID, a fingerprint or your screen lock, with nothing to type. Your password app keeps it. On an iPhone that's **Passwords**, unless you chose another.
+
+On the sign-in page, select **Sign in with Face ID** and confirm. The button has the same words on every phone and computer, whichever way yours asks. If you cancel, nothing changes. If you have no passkey, sign in with your email and password.
+
+You get a passkey in one of two ways:
+
+- The first time you sign in with your password on a phone or computer that can use one, two42 asks **Sign in with Face ID next time.** Select **Add a passkey**, or **Not now**. It asks only once, on any phone or computer.
+- At any time, in [Settings](/docs/use/settings#add-or-delete-a-passkey).
+
+One passkey works in the app and on the web, wherever you use the same password app. Your password still works.
+
+If the page says "That passkey no longer signs you in. Sign in with your email and password.", the passkey was deleted from your account.
+
+You don't see **Sign in with Face ID** if your phone or browser can't use a passkey, or if passkeys are switched off on two42.
 
 ## Get an account
 
@@ -75,6 +96,8 @@ The **Household** step is where you find or add your household. When you join on
 3. Open the email and follow the link. It can take a few minutes to arrive, and may land in spam. Select **Send again** if it doesn't come.
 4. On **Choose a new password**, enter a **New password** of at least 8 characters, enter it again in **Confirm password**, and select **Save password**.
 
+If you have a passkey, two42 then asks **Delete your passkeys too?** Someone who got into your account may have added one. **Delete passkeys** deletes every passkey on your account, and **Keep them** leaves them.
+
 You're signed in and taken to Home. The app also tries to sign you out on your other phones, tablets and computers: once signed out, they ask you to sign in again within an hour. A connection problem can stop that step while your password still changes; change your password again in **Settings** to try once more.
 
 The page says a link is on its way whether or not an account uses that email, so it never tells anyone which addresses have accounts.
@@ -83,7 +106,7 @@ To change your password while signed in, use [Settings](/docs/use/settings#chang
 
 ## Wait for approval
 
-If your church hasn't approved your account, or a church admin has moved you back to pending, Home shows **Waiting for approval**. You can still open **Help**, **Privacy** and **Terms**, and **Sign out**. Once a church admin approves you, your groups appear on Home. A person moved back to pending gets the same groups and teams back when they're approved again.
+If your church hasn't approved your account, or a church admin has moved you back to pending, Home shows **Waiting for approval**. You can still open **Settings**, **Help**, **Privacy** and **Terms**, and **Sign out**. [Settings](/docs/use/settings) shows **Display** and **Sign-in and security** until then. Once a church admin approves you, your groups appear on Home. A person moved back to pending gets the same groups and teams back when they're approved again.
 
 ## Sign out
 
@@ -91,6 +114,6 @@ Open the account menu at the bottom of the menu, where your photo and name are, 
 
 ## In the iPhone app
 
-The app's sign-in screen has the same **Email**, **Password**, **Sign in** and **Forgot your password?**, which asks for your **Email** and sends the same link with **Send link**. The first time you sign in, the app takes you through the same five setup steps, each on its own screen, and **Finish setup** opens Home. The app doesn't show **Share my details with** your church's name **'s office**; to have your details sent, finish setup on the web. A person waiting for approval sees **Waiting for approval**. See [First sign-in](/docs/run/iphone-app#first-sign-in).
+The app's sign-in screen has the same **Email**, **Password**, **Sign in** and **Forgot your password?**, which asks for your **Email** and sends the same link with **Send link**. **Sign in with Face ID** and the offer to add a passkey work the same way there. If your Messages backup opens with the passkey you signed in with, your messages come back too; see [Back up your messages](/docs/use/messages-backup#restore-your-messages-on-a-new-phone). The first time you sign in, the app takes you through the same five setup steps, each on its own screen, and **Finish setup** opens Home. The app doesn't show **Share my details with** your church's name **'s office**; to have your details sent, finish setup on the web. A person waiting for approval sees **Waiting for approval**. See [First sign-in](/docs/run/iphone-app#first-sign-in).
 
 Web pages the app opens, such as **Church admin**, open already signed in as you. The first time on a phone, the page asks **Continue as** your email address: tap **Continue**, or **Not you? Sign in** if it isn't yours. Signing out of the app signs those pages out too. If the phone is offline when you sign out, they stay signed in until you sign out there. See [The Group tab](/docs/run/iphone-app#the-group-tab).

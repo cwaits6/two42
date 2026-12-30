@@ -38,13 +38,14 @@ export function UpdatePasswordForm() {
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) {
-        router.replace("/login");
+        // In full, since only a page loaded there may use a passkey.
+        window.location.replace("/login");
         return;
       }
       setCheckingSession(false);
     }
     checkSession();
-  }, [supabase, router]);
+  }, [supabase]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
