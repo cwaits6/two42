@@ -3003,6 +3003,32 @@ isOneToOne: false
       referencedColumns: ["id","org_id"]
     }
                   ]
+                },"messages_backup_passkeys": {
+                  Row: {
+                    "created_at": string,"key_id": string,"org_id": string,"passkey_id": string,"profile_id": string,"sealed_key": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"key_id": string,"org_id"?: string,"passkey_id": string,"profile_id": string,"sealed_key": string
+                  }
+                  Update: {
+                    "created_at"?: string,"key_id"?: string,"org_id"?: string,"passkey_id"?: string,"profile_id"?: string,"sealed_key"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "messages_backup_passkeys_backup_fkey"
+      columns: ["profile_id","org_id"]
+isOneToOne: false
+      referencedRelation: "messages_backups"
+      referencedColumns: ["profile_id","org_id"]
+    },{
+      foreignKeyName: "messages_backup_passkeys_org_id_fkey"
+      columns: ["org_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"messages_backup_tries": {
                   Row: {
                     "id": string,"org_id": string,"profile_id": string,"tried_at": string
@@ -6459,6 +6485,12 @@ isOneToOne: false
               "ciphertext": string,"key_id": string,"wait_until": string
             }[]
                            },
+"messages_backup_passkey_add":
+{ Args: { "_key_id": string,"_passkey_id": string,"_sealed_key": string }; Returns: boolean
+                           },
+"messages_backup_replace":
+{ Args: { "_ciphertext": string,"_key_id": string,"_over": (string)[],"_passkeys": Json }; Returns: string
+                           },
 "messages_caller_org":
 { Args: { "_require_on"?: boolean }; Returns: string
                            },
@@ -6535,6 +6567,23 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "group_id": string,"since_day": number,"since_month": number,"since_year": number
             }[]
+                           },
+"own_passkey_state":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"passkey_notice_settle":
+{ Args: { "_id": string,"_outcome": string,"_send_after"?: string }; Returns: undefined
+                           },
+"passkey_notices_claim":
+{ Args: { "_limit": number }; Returns: {
+              "email": string,"id": string,"user_id": string
+            }[]
+                           },
+"passkey_offer_claim":
+{ Args: { "_backup_on_here": boolean }; Returns: boolean
+                           },
+"passkey_registered":
+{ Args: { "_credential_id": string }; Returns: boolean
                            },
 "pending_group_access_requests":
 { Args: { "_group_id": string }; Returns: {
