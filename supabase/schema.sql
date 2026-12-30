@@ -14137,6 +14137,28 @@ COMMENT ON FUNCTION "public"."messages_backup_fetch"() IS 'The caller''s own Mes
 
 
 
+CREATE OR REPLACE FUNCTION "public"."messages_backups_drop_stale_passkey"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.key_id is distinct from old.key_id
+     and new.passkey_sealed_key is not distinct from old.passkey_sealed_key then
+    new.passkey_id := null;
+    new.passkey_sealed_key := null;
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."messages_backups_drop_stale_passkey"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."messages_backups_drop_stale_passkey"() IS 'Trigger on messages_backups: when key_id changes and passkey_sealed_key does not, clears passkey_id and passkey_sealed_key, so a phone that knows nothing of passkeys can''t leave a sealed copy of a key that opens nothing.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."messages_backups_touch"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -25199,7 +25221,12 @@ CREATE TABLE IF NOT EXISTS "public"."messages_backups" (
     "key_id" "uuid" NOT NULL,
     "ciphertext" "bytea" NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    CONSTRAINT "messages_backups_ciphertext_check" CHECK ((("octet_length"("ciphertext") >= 1) AND ("octet_length"("ciphertext") <= 10485760)))
+    "passkey_id" "text",
+    "passkey_sealed_key" "bytea",
+    CONSTRAINT "messages_backups_ciphertext_check" CHECK ((("octet_length"("ciphertext") >= 1) AND ("octet_length"("ciphertext") <= 10485760))),
+    CONSTRAINT "messages_backups_passkey_id_check" CHECK ((("passkey_id" ~ '^[A-Za-z0-9_-]+$'::"text") AND ("char_length"("passkey_id") <= 1400))),
+    CONSTRAINT "messages_backups_passkey_sealed_key_check" CHECK ((("octet_length"("passkey_sealed_key") >= 1) AND ("octet_length"("passkey_sealed_key") <= 1024))),
+    CONSTRAINT "messages_backups_passkey_together_check" CHECK ((("passkey_id" IS NULL) = ("passkey_sealed_key" IS NULL)))
 );
 
 
@@ -25215,6 +25242,14 @@ COMMENT ON COLUMN "public"."messages_backups"."key_id" IS 'A random id the phone
 
 
 COMMENT ON COLUMN "public"."messages_backups"."ciphertext" IS 'The sealed backup, opaque to the server. Not granted to any client role for select: read it with messages_backup_fetch().';
+
+
+
+COMMENT ON COLUMN "public"."messages_backups"."passkey_id" IS 'The credential id (base64url) of the passkey that opens passkey_sealed_key, so a new phone asks for that passkey and no other. Public, not a secret. Null when only the Messages key opens the backup.';
+
+
+
+COMMENT ON COLUMN "public"."messages_backups"."passkey_sealed_key" IS 'The person''s Messages key, sealed on their phone with AES-256-GCM under a key derived (Argon2id) from a secret their passkey gives (the WebAuthn PRF extension), which never leaves the phone. Opaque to the server. Goes when key_id changes without it, since it would open to a key that no longer opens anything.';
 
 
 
@@ -29964,6 +29999,10 @@ CREATE OR REPLACE TRIGGER "groups_touch_updated_at" BEFORE UPDATE ON "public"."g
 
 
 CREATE OR REPLACE TRIGGER "message_removals_broadcast" AFTER INSERT ON "public"."message_removals" REFERENCING NEW TABLE AS "inserted" FOR EACH STATEMENT EXECUTE FUNCTION "public"."message_removals_broadcast"();
+
+
+
+CREATE OR REPLACE TRIGGER "messages_backups_drop_stale_passkey" BEFORE UPDATE ON "public"."messages_backups" FOR EACH ROW EXECUTE FUNCTION "public"."messages_backups_drop_stale_passkey"();
 
 
 
@@ -36415,6 +36454,11 @@ GRANT ALL ON FUNCTION "public"."messages_backup_fetch"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."messages_backups_drop_stale_passkey"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."messages_backups_drop_stale_passkey"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."messages_backups_touch"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."messages_backups_touch"() TO "service_role";
 
@@ -38284,6 +38328,14 @@ GRANT INSERT("ciphertext"),UPDATE("ciphertext") ON TABLE "public"."messages_back
 
 
 GRANT SELECT("updated_at") ON TABLE "public"."messages_backups" TO "authenticated";
+
+
+
+GRANT SELECT("passkey_id"),INSERT("passkey_id"),UPDATE("passkey_id") ON TABLE "public"."messages_backups" TO "authenticated";
+
+
+
+GRANT SELECT("passkey_sealed_key"),INSERT("passkey_sealed_key"),UPDATE("passkey_sealed_key") ON TABLE "public"."messages_backups" TO "authenticated";
 
 
 
