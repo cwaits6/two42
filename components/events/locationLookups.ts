@@ -18,7 +18,7 @@ let notSetUp = false;
 
 async function ask(lookup: "suggest" | "address" | "map", body: object, ms: number): Promise<Record<string, unknown>> {
   if (notSetUp) return {};
-  const context = { route: "/api/locations", step: lookup };
+  const context = { step: lookup };
   try {
     const response = await fetch(`/api/locations/${lookup}`, {
       method: "POST",

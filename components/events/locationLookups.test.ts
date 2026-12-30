@@ -90,7 +90,7 @@ describe("the website's location lookups", () => {
     expect(await lookups.locationAddress("abc", SESSION)).toBeNull();
     expect(await lookups.locationMap(TYPED, SIZE)).toBeNull();
     expect(logError.mock.calls.map(([, , context]) => context)).toEqual(
-      ["suggest", "address", "map"].map((step) => ({ route: "/api/locations", step }))
+      ["suggest", "address", "map"].map((step) => ({ step }))
     );
     const written = JSON.stringify(logError.mock.calls);
     for (const secret of [TYPED, SESSION, "abc"]) expect(written).not.toContain(secret);
