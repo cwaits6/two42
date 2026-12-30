@@ -6,6 +6,7 @@ import { normalizeEmail } from "@/lib/sanitize";
 import { DeletePasskeysOffer } from "@/components/passkeys/DeletePasskeysOffer";
 import { usePasskeysOn } from "@/components/passkeys/usePasskeysOn";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -252,8 +253,7 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
           </Button>
           {passkeys?.on && (
             // A plain link: that page needs a full page load to be let make a passkey.
-             
-            <a href="/settings/passkeys" className={buttonVariants({ variant: "outline" })}>
+            <a href="/settings/passkeys" className={cn(buttonVariants({ variant: "outline" }))}>
               <Fingerprint className="mr-2 h-5 w-5" aria-hidden="true" />
               {PASSKEY_COPY.title}
             </a>

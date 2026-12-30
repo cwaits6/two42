@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getOptionalUser } from "@/lib/supabase/current-user";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { getDiscoveryOn } from "@/lib/groups/discovery";
+import { cn } from "@/lib/utils";
 import { greetingName } from "@/lib/groups/greeting";
 import { getGroupMemberships } from "@/lib/groups/server";
 import { GroupDashboard } from "@/components/groups/GroupDashboard";
@@ -63,7 +64,7 @@ export default async function DashboardPage() {
         <div className="flex flex-wrap items-center gap-3">
           {/* Someone with no profile at all has no Settings to open. */}
           {profile && (
-            <Link href="/settings" className={buttonVariants({ variant: "outline" })}>
+            <Link href="/settings" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "w-full sm:w-auto")}>
               Settings
             </Link>
           )}
