@@ -27,7 +27,18 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - tapOn: "Dark"
-- runFlow: steps/back-to-tab.yaml
+# Two pages back, to the menu and its Done. steps/back-to-tab.yaml would close
+# the menu too on Android, where the menu has a back button of its own.
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "profile-settings"
+    timeout: 30000
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    notVisible:
+      id: "profile-settings"
+    timeout: 30000
 - tapOn: "Done"
 - runFlow: steps/wait-for-tab.yaml
 - runFlow:
