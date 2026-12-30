@@ -29,7 +29,7 @@ jest.mock("./saveContact", () => ({ saveContact: jest.fn() }));
 jest.mock("./saveEveryone", () => ({ useSaveEveryone: () => () => {} }));
 jest.mock("./messages/useMessagePerson", () => ({ useMessagePerson: () => () => null }));
 jest.mock("@/services", () => ({
-  backend: { directory: jest.fn(), liveDirectory: jest.fn(), groupRoster: jest.fn(), groupDates: jest.fn() },
+  backend: { directory: jest.fn(), liveDirectory: jest.fn(), visibleFamilyLinks: jest.fn(), groupRoster: jest.fn(), groupDates: jest.fn() },
 }));
 
 const b = jest.mocked(backend);
@@ -63,6 +63,7 @@ beforeEach(() => {
     viewerFamilyId: null,
   } as never);
   b.liveDirectory.mockResolvedValue({ mode: "off" } as never);
+  b.visibleFamilyLinks.mockResolvedValue([]);
   b.groupDates.mockResolvedValue([] as never);
   roster();
 });
