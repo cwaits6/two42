@@ -9,7 +9,7 @@ export default function Member() {
   return (
     <AdminOnly>
       <Stack.Screen options={{ title: "Member" }} />
-      <Screen>
+      <Screen hasFields={false}>
         <MemberDetail memberId={id} />
       </Screen>
     </AdminOnly>
