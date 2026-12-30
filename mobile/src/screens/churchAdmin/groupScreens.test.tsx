@@ -4,7 +4,7 @@ import { ActionSheetIOS, Alert, type AlertButton } from "react-native";
 import type { ChurchGroup, ChurchGroupRow } from "@/data/churchAdminGroups";
 import type { Viewer } from "@/data/types";
 import { groupSwitch } from "@/member/groupSwitch";
-import { backend } from "@/services";
+import { activeGroup, backend } from "@/services";
 import { deletionCopy } from "@/shared/deletionCopy";
 import type { LeaderRoster } from "@/shared/groupLeaders";
 
@@ -188,12 +188,15 @@ describe("a group", () => {
     mockGroups = [{ groupId: "g1", name: "Group A" }];
     b.churchGroup.mockResolvedValue(group());
     await render(<GroupDetail groupId="g1" />);
+    activeGroup.showAll(true);
     const open = await screen.findByText("Open group");
     await fireEvent.press(open);
     await fireEvent.press(open);
     expect(mockDismissAll).toHaveBeenCalledTimes(1);
     expect(mockBack).toHaveBeenCalledTimes(1);
     expect(groupSwitch.take()).toEqual({ kind: "group", groupId: "g1" });
+    expect(activeGroup.get()).toBe("g1");
+    expect(activeGroup.allGroups.get()).toBe(false);
   });
 
   it("says when a group has no members", async () => {

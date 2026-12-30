@@ -75,12 +75,14 @@ beforeEach(() => {
 });
 
 describe("the Switch group sheet, while the phone can't save the choice", () => {
-  it.each(tabs)("closes and opens the group chosen from %s", async (_tab, path) => {
+  it.each(tabs)("closes and opens the group chosen from %s, and turns All groups off", async (_tab, path) => {
+    activeGroup.showAll(true);
     await openSheetFrom(path);
     await fireEvent.press(screen.getByTestId("group-row-b"));
     expectSheetClosed();
     expect(screen).toHavePathname("/g/b");
     expect(activeGroup.get()).toBe("b");
+    expect(activeGroup.allGroups.get()).toBe(false);
   });
 
   it.each(tabs)("closes on All groups chosen from %s", async (tab, path) => {
