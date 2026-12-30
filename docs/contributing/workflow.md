@@ -114,9 +114,9 @@ Anything else follows the normal path.
 
 ## Contributions from outside
 
-People outside the project work in GitHub. They don't need a Linear account: GitHub issues sync into Linear and arrive in **Triage**.
+People outside the project work in GitHub. They don't need a Linear account: a GitHub issue is copied into Linear and arrives in **Triage**. Tickets made in Linear are not copied to GitHub, so planned work isn't listed there.
 
-**Start with an issue.** An issue in Todo is ready for a pull request. Anything else needs agreement on the issue first, so nobody builds something that won't be taken.
+**Start with an issue.** Wait for the maintainer to say on the issue that it is ready for a pull request, so nobody builds something that won't be taken. The status in Linear doesn't show on GitHub, so when an outside issue moves to Todo, the maintainer says so on the issue.
 
 **A pull request with no issue** fails the check that every pull request closes its tickets. That is the cue to decide:
 
@@ -128,4 +128,4 @@ A pull request that adds or changes a screen shows screenshots. The maintainer a
 
 Outside pull requests are reviewed like any other, and **the maintainer merges them**: the rule that lets a Todo ticket merge without asking doesn't cover work that started outside Todo. Pull requests from forks run CI without the repository's secrets, so the jobs that need them skip.
 
-When it merges, its issue closes, the Linear ticket goes to Done, and the change appears in the next release's changelog under the contributor's commit.
+When it merges, the Linear ticket goes to Done, its issue closes, and the change appears in the next release's changelog under the contributor's commit.
