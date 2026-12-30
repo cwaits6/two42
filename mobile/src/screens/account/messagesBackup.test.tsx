@@ -148,6 +148,32 @@ describe("Messages backup", () => {
     expect(screen.queryByTestId("messages-key")).toBeNull();
   });
 
+  it("notes the key as seen once it is copied, before Done", async () => {
+    status.mockResolvedValue({ state: "on", passkey: true });
+    jest.mocked(backend.backupKey).mockResolvedValue({ ok: true, key: KEY, stored: true });
+    await render(<MessagesBackup />);
+    await fireEvent.press(await screen.findByText("Get a key to keep"));
+    await tap("Copy key");
+    expect(backend.keySeen).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("messages-key")).toBeTruthy();
+  });
+
+  it("says that turning off stopped backup on this phone only, when another phone's backup is stored", async () => {
+    status.mockResolvedValue({ state: "on", passkey: true });
+    jest.mocked(backend.turnOffBackup).mockResolvedValue({ ok: true, another: true });
+    const alert = jest.spyOn(Alert, "alert");
+    alert.mockClear();
+    await render(<MessagesBackup />);
+    await fireEvent.press(await screen.findByText("Turn off backup"));
+    expect(alert.mock.calls[0][1]).toMatch(/stops on your other phones that share it/);
+    status.mockResolvedValue({ state: "off", passkey: false, stored: "passkey" });
+    await act(async () => (alert.mock.calls[0][2] as AlertButton[]).find((b) => b.style === "destructive")!.onPress!());
+    expect(await screen.findByText("Backup is off on this phone.")).toBeTruthy();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Backup was turned off on this phone only. Another phone has stored a newer backup, and it is still on two42. To delete that one, turn off backup on that phone.",
+    );
+  });
+
   it("makes a new key, saying the old one stops working, and turns backup off", async () => {
     status.mockResolvedValue({ state: "on", passkey: false });
     jest.mocked(backend.turnOffBackup).mockResolvedValue({ ok: true });

@@ -435,12 +435,14 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         tries.push(now);
         return { sealed: sealed.slice(), keyId: backupKeys.get(profileId)! };
       },
-      async deleteBackup(_orgId, owner) {
-        if (!online.value || owner !== profileId) return false;
+      async deleteBackup(_orgId, owner, keyIds) {
+        if (!online.value || owner !== profileId) return null;
+        const there = backupKeys.get(owner);
+        if (there && !keyIds.includes(there)) return "another";
         backups.delete(owner);
         backupKeys.delete(owner);
         backupPasskeys.delete(owner);
-        return true;
+        return "gone";
       },
       enabled: async () => online.value,
       async list() {

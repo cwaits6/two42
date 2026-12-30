@@ -506,12 +506,21 @@ describe("the backup server calls", () => {
     await expect(server(() => failed()).server.fetchBackup()).resolves.toBeNull();
   });
 
-  it("deletes only the person's own row in their org", async () => {
-    const { server: s, statements } = server(() => ok(null));
-    await expect(s.deleteBackup(ORG, ME)).resolves.toBe(true);
+  it("deletes only the person's own row in their org, and only under the key ids given", async () => {
+    const { server: s, statements } = server(() => ok([{ updated_at: "2026-12-29T12:00:00Z" }]));
+    await expect(s.deleteBackup(ORG, ME, [KEY_ID])).resolves.toBe("gone");
+    expect(has(statements[0], "in", "key_id", [KEY_ID])).toBe(true);
     expect(statements[0]).toMatchObject({ table: "messages_backups", op: "delete" });
     expect(has(statements[0], "eq", "profile_id", ME)).toBe(true);
     expect(has(statements[0], "eq", "org_id", ORG)).toBe(true);
+  });
+
+  it("tells a backup already gone from one another phone stored, when it deleted nothing", async () => {
+    const after = (read: () => unknown) => server((statement) => (statement.op === "delete" ? ok([]) : read()) as ReturnType<typeof ok>).server;
+    await expect(after(() => ok(null)).deleteBackup(ORG, ME, [KEY_ID])).resolves.toBe("gone");
+    await expect(after(() => ok({ key_id: ORG, passkey_id: null, passkey_sealed_key: null })).deleteBackup(ORG, ME, [KEY_ID])).resolves.toBe("another");
+    await expect(after(() => failed()).deleteBackup(ORG, ME, [KEY_ID])).resolves.toBeNull();
+    await expect(server(() => failed()).server.deleteBackup(ORG, ME, [KEY_ID])).resolves.toBeNull();
   });
 });
 

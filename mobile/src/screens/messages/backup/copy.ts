@@ -63,7 +63,10 @@ export const BACKUP_COPY = {
   noKeyHere: "Couldn't read your key on this phone. Try again.",
   keyChanged: "Your backup was changed or turned off on another phone, so this phone's key no longer opens it. Check Messages backup on that phone.",
   turnOff: "Turn off backup",
-  turnOffConfirm: "Your backup is deleted from two42. A new phone can't restore your messages until you turn backup on again.",
+  turnOffConfirm:
+    "Your backup is deleted from two42, and backup stops on your other phones that share it. A new phone can't restore your messages until you turn backup on again.",
+  turnedOffHere:
+    "Backup was turned off on this phone only. Another phone has stored a newer backup, and it is still on two42. To delete that one, turn off backup on that phone.",
   newKey: "Make a new key",
   newKeyBody: "Your old key stops working. Save the new one where you keep your keys.",
   newKeyPasskeyBody:
@@ -72,7 +75,7 @@ export const BACKUP_COPY = {
   newKeyTryAgain: "Your passkey couldn't be used just now, so nothing was changed. Try again.",
   unseenTitle: "See your new key",
   unseenBody:
-    "The app closed before it showed you your new Messages key. A key you saved before may no longer open your backup. You can also see your key in Settings, under Messages backup.",
+    "You have a new Messages key. If you haven't saved it yet, save it now. A key you saved before it may no longer open your backup. You can also see your key in Settings, under Messages backup.",
   unseenShow: "Show my key",
   newKeyNeedsPasskey:
     "This phone or your password app can't use your passkey, so nothing was changed. To use a key alone, turn off backup, then turn it on with a key.",

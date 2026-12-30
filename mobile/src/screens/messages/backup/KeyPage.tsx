@@ -12,8 +12,21 @@ import { Failure, Page } from "./Page";
 
 const COPIED_MS = 2000;
 
-/** The Messages key, to copy, share or write down. `notices` say why it opened by itself, or that the backup isn't stored yet. */
-export function KeyPage({ messagesKey, notices = [], onDone }: { messagesKey: string; notices?: string[]; onDone: () => void }) {
+/**
+ * The Messages key, to copy, share or write down. `notices` say why it opened by itself, or that the
+ * backup isn't stored yet. `onKept` runs after each copy or share that worked, `onDone` leaves.
+ */
+export function KeyPage({
+  messagesKey,
+  notices = [],
+  onKept,
+  onDone,
+}: {
+  messagesKey: string;
+  notices?: string[];
+  onKept: () => void;
+  onDone: () => void;
+}) {
   const [copy, setCopy] = useState<"ready" | "copied" | "again">("ready");
   const [shared, setShared] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -37,14 +50,19 @@ export function KeyPage({ messagesKey, notices = [], onDone }: { messagesKey: st
   const onCopy = () =>
     once(async () => {
       const done = await copyKey(messagesKey);
-      if (done) setCopy("copied");
-      else setFailure(COPY.notCopied);
+      if (done) {
+        setCopy("copied");
+        onKept();
+      } else setFailure(COPY.notCopied);
       AccessibilityInfo.announceForAccessibility(done ? COPY.copied : COPY.notCopied);
     });
   const onShare = () =>
     once(async () => {
       const outcome = await shareKey(messagesKey);
-      if (outcome === "shared") setShared(true);
+      if (outcome === "shared") {
+        setShared(true);
+        onKept();
+      }
       if (outcome === "failed") setFailure(COPY.notShared);
     });
 

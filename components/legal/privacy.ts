@@ -161,7 +161,7 @@ export const PRIVACY: LegalDocument = {
           `Usage counts older than ${USAGE_RETENTION_MONTHS} months.`,
         ],
         "Messages are kept on two42's servers, still encrypted, and no nightly job deletes them. Their server copies are deleted only with the chat they belong to: a group's chat or a team's chat is deleted with its group or team, an event's chat is deleted with its event or group, and every conversation is deleted with its church. Deleting a message in the app takes it off the phones in the conversation, but its scrambled copy stays on the servers. A report about a message in an event's chat, with its readable copies and photos, stays for church admins after the chat is deleted, until the church is deleted. On your phone, messages stay until you sign out, leave the chat or delete your account.",
-        "A Messages backup is kept until you turn backup off, which deletes it, or make a new Messages key or a new backup, which replaces it, or until your account is deleted. The public part of a passkey is kept until your account is deleted, even if you turn backup off or use a key instead.",
+        "A Messages backup is kept until you turn backup off on a phone that keeps it up to date, which deletes it, or make a new Messages key or a new backup, which replaces it, or until your account is deleted. The public part of a passkey is kept until your account is deleted, even if you turn backup off or use a key instead.",
         "Backups kept by the database host may hold deleted data until they expire.",
       ],
     },

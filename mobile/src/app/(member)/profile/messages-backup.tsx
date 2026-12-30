@@ -22,6 +22,7 @@ export default function MessagesBackup() {
   const [choosing, setChoosing] = useState<"offer" | "newKey" | "restore" | "restoreKey" | { key: string; stored: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [leftOn, setLeftOn] = useState(false);
 
   if (viewer.role === "pending") return <Redirect href="/" />;
 
@@ -34,21 +35,24 @@ export default function MessagesBackup() {
 
   function finish() {
     setChoosing(null);
+    setLeftOn(false);
     reload();
   }
 
-  async function keySeen() {
-    // The page closes even when this couldn't be kept: Messages only offers the key again.
-    await backend.keySeen(viewer).catch(() => undefined);
-    finish();
-  }
+  // Nothing waits on this having worked: Messages only offers the key again.
+  const keySeen = () => backend.keySeen(viewer).catch(() => undefined);
 
   if (choosing) {
     return (
       <>
         <Stack.Screen options={{ title: COPY.settingsTitle }} />
         {typeof choosing === "object" ? (
-          <KeyPage messagesKey={choosing.key} notices={choosing.stored ? [] : [COPY.waitingBody]} onDone={keySeen} />
+          <KeyPage
+            messagesKey={choosing.key}
+            notices={choosing.stored ? [] : [COPY.waitingBody]}
+            onKept={() => void keySeen()}
+            onDone={() => void keySeen().then(finish)}
+          />
         ) : (
           <BackupFlow
             viewer={viewer}
@@ -85,8 +89,9 @@ export default function MessagesBackup() {
           setFailure(null);
           const result = await backend.turnOffBackup(viewer);
           setBusy(false);
-          if (!result.ok) setFailure(result.message);
-          else reload();
+          if (!result.ok) return setFailure(result.message);
+          setLeftOn(result.another === true);
+          reload();
         },
       },
     ]);
@@ -115,6 +120,11 @@ export default function MessagesBackup() {
             {note ? (
               <Text variant="callout" color={colors.subtle} testID="messages-backup-note">
                 {note}
+              </Text>
+            ) : null}
+            {leftOn ? (
+              <Text variant="callout" accessibilityRole="alert" testID="messages-backup-left-on">
+                {COPY.turnedOffHere}
               </Text>
             ) : null}
             {failure ? (

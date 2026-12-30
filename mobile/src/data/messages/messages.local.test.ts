@@ -298,5 +298,15 @@ describe("Messages against a local stack", () => {
     expect(old.data).toHaveLength(1);
     expect((await row()).data).toEqual({ passkey_id: null, passkey_sealed_key: null });
     await expect(second.makeNewKey(mia.viewer)).resolves.toEqual({ ok: false, why: "changed" });
+
+    // Turning off deletes only a backup under the ids it names.
+    const now = await server.storedBackup(orgId, userId);
+    if (!now || now === "none") throw new Error("no backup stored");
+    await expect(first.turnOffBackup(mia.viewer)).resolves.toEqual({ ok: true, another: true });
+    await expect(server.storedBackup(orgId, userId)).resolves.toEqual(now);
+    await expect(server.deleteBackup(orgId, userId, [])).resolves.toBe("another");
+    await expect(server.deleteBackup(orgId, userId, [randomUUID(), now.keyId])).resolves.toBe("gone");
+    await expect(server.storedBackup(orgId, userId)).resolves.toBe("none");
+    await expect(server.deleteBackup(orgId, userId, [now.keyId])).resolves.toBe("gone");
   });
 });

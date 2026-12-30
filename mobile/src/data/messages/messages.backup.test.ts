@@ -1135,6 +1135,78 @@ describe("never loses a good backup", () => {
     await expect(a.backupStatus(ann.viewer)).resolves.toMatchObject({ state: "off" });
   });
 
+  describe("a phone that restored by typing the key", () => {
+    it("doesn't write a damaged passkey copy back over another phone's good one", async () => {
+      const { c, ann, a, next, n, key } = await secondPhone();
+      const good = c.backupPasskeys.get(ANN)!;
+      c.backupPasskeys.set(ANN, { ...good, sealed: good.sealed.map((b) => b ^ 1) });
+      await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: true });
+      await a.backupPrompt(ann.viewer);
+      await settled();
+      expect(c.backupPasskeys.get(ANN)).toEqual(good);
+      const restarted = next.restart();
+      await restarted.backupPrompt(next.viewer);
+      await settled();
+      expect(c.backupPasskeys.get(ANN)).toEqual(good);
+      await expect(restarted.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkey: true });
+    });
+  });
+
+  describe("turning backup off", () => {
+    it("leaves a backup another phone has stored since, and turns off here only", async () => {
+      const { c, ann, a, next, n, kept } = await secondPhone();
+      await expect(replaceOlder(n, next.viewer, "passkey")).resolves.toMatchObject({ ok: true });
+      const before = kept();
+      await expect(a.turnOffBackup(ann.viewer)).resolves.toEqual({ ok: true, another: true });
+      expect(kept()).toEqual(before);
+      expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
+      expect(ann.keychain.has(backupKeyIdName(ANN))).toBe(false);
+      await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkey: false, stored: "passkey" });
+      await expect(n.backupStatus(next.viewer)).resolves.toMatchObject({ state: "on" });
+      await expect(opens(c, await keyOn(n, next.viewer), 5)).resolves.toEqual({ ok: true });
+    });
+
+    it.each([true, false])("deletes what its own unanswered write was to replace, or that write (arrived: %s)", async (arrived) => {
+      const { c, ann, a } = await secondPhone();
+      ann.mls.createStoreKey = async () => new Uint8Array(32).fill(8);
+      (arrived ? ann.loseNextAnswer : ann.loseBackups).value = true;
+      await expect(a.makeNewKey(ann.viewer)).resolves.toMatchObject({ ok: true, stored: false });
+      await expect(a.turnOffBackup(ann.viewer)).resolves.toEqual({ ok: true });
+      expect(c.backups.has(ANN)).toBe(false);
+      await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkey: false });
+    });
+
+    it("stays on when the server can't be reached", async () => {
+      const { ann, a, kept, before } = await secondPhone();
+      ann.online.value = false;
+      await expect(a.turnOffBackup(ann.viewer)).resolves.toMatchObject({ ok: false });
+      ann.online.value = true;
+      expect(kept()).toEqual(before);
+      await expect(a.backupStatus(ann.viewer)).resolves.toMatchObject({ state: "on" });
+    });
+
+    it.each(["here", "because another phone did"])("isn't left saying backup is on when the app is closed between the two deletes, turned off %s", async (where) => {
+      const { ann, a, next, n } = await secondPhone();
+      if (where !== "here") {
+        await n.restoreWithPasskey(next.viewer);
+        await n.turnOffBackup(next.viewer);
+      }
+      const { deleteState } = ann.mls;
+      let deletes = 0;
+      ann.mls.deleteState = async (name) => {
+        deletes += 1;
+        if (deletes > 1) throw new Error("closed");
+        return deleteState(name);
+      };
+      if (where === "here") await a.turnOffBackup(ann.viewer);
+      else await a.backupKey(ann.viewer);
+      ann.mls.deleteState = deleteState;
+      const restarted = ann.restart();
+      await restarted.setUpMessages(ann.viewer);
+      await expect(restarted.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkey: false });
+    });
+  });
+
   it("asks to try again when the passkey failed in a way that may pass, and changes nothing", async () => {
     const { f, ann, a, next, n, kept, before } = await secondPhone();
     f.behaves.next.push({ result: "failed", code: "AuthorizationError.1004" }, { result: "failed", code: "AuthorizationError.1004" });

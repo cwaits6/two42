@@ -256,6 +256,9 @@ export type Restored =
 /** `stored` is false while the server hasn't confirmed the backup the key opens. `changed` when another phone made a new key or turned backup off, so this phone's opens nothing; backup is then off here. */
 export type HeldKey = { ok: true; key: string; stored: boolean } | { ok: false; why: "changed" | "unreadable" };
 
+/** `another` when the backup stored is one another phone made since: it stays, and backup is off on this phone only. */
+export type TurnedOff = { ok: true; another?: true } | { ok: false; message: string };
+
 export type BackupBackend = {
   /** What Messages shows before the list, once this phone is set up: restore, the offer, its one reminder, or nothing. */
   backupPrompt(viewer: Viewer): Promise<BackupPrompt>;
@@ -273,10 +276,10 @@ export type BackupBackend = {
   makeNewKey(viewer: Viewer): Promise<BackupMade>;
   /** The key this phone holds, to show the person, while it still opens the stored backup as far as the phone can tell. */
   backupKey(viewer: Viewer): Promise<HeldKey>;
-  /** The person has seen the key this phone holds, so Messages no longer offers to show it. */
+  /** The person has copied, shared or said Done to the key this phone holds, so Messages no longer offers to show it. */
   keySeen(viewer: Viewer): Promise<void>;
-  /** Deletes the stored backup and the key this phone keeps. */
-  turnOffBackup(viewer: Viewer): Promise<WriteResult>;
+  /** Deletes the key this phone keeps, and the stored backup it opens. A backup another phone stored since is left. */
+  turnOffBackup(viewer: Viewer): Promise<TurnedOff>;
   /** Not now: the offer, or its one reminder, is done with. */
   dismissBackupOffer(viewer: Viewer): Promise<void>;
   /** Opens the stored backup with what the person typed or AutoFill filled, and lays it into this phone's conversations. */

@@ -40,8 +40,8 @@ type Prompt = "restore" | "restoreKey" | "offer" | "remind" | "newKey" | "unseen
 
 /**
  * Turning on backup, restoring one, and making a new key. Messages shows it before the list on a
- * new phone, the first time, for its one reminder, and when the app closed before showing a new
- * key; Settings shows it on a tap. `onDone` leaves.
+ * new phone, the first time, for its one reminder, and for a new key the person hasn't kept or
+ * closed; Settings shows it on a tap. `onDone` leaves.
  */
 export function BackupFlow({
   viewer,
@@ -136,11 +136,13 @@ export function BackupFlow({
       else setFailure(held.why === "changed" ? COPY.keyChanged : COPY.noKeyHere);
     });
 
-  async function keySeen() {
-    // Messages opens even when this couldn't be kept: the key is only offered again.
-    await backend.keySeen(viewer).catch(() => undefined);
-    onDone();
-  }
+  // Nothing waits on this having worked: the key is only offered again.
+  const keySeen = () => backend.keySeen(viewer).catch(() => undefined);
+  const leaveKey = () =>
+    once("seen", async () => {
+      await keySeen();
+      onDone();
+    });
 
   /** Not now: the offer, or its reminder, is done with. */
   const notNow = () =>
@@ -200,7 +202,7 @@ export function BackupFlow({
           <Failure message={failure} />
           <View style={styles.actions}>
             <Button label={COPY.unseenShow} busy={busy === "show"} disabled={busy !== null} onPress={showKey} testID="backup-show-new-key" />
-            <Button kind="plain" label={COPY.notNow} disabled={busy !== null} onPress={() => once("seen", keySeen)} testID="backup-not-now" />
+            <Button kind="plain" label={COPY.notNow} disabled={busy !== null} onPress={leaveKey} testID="backup-not-now" />
           </View>
         </Page>
       );
@@ -210,7 +212,8 @@ export function BackupFlow({
         <KeyPage
           messagesKey={step.key}
           notices={[...(step.alone ? [COPY.keyNotice] : []), ...(step.stored ? [] : [COPY.waitingBody])]}
-          onDone={() => void once("seen", keySeen)}
+          onKept={() => void keySeen()}
+          onDone={() => void leaveKey()}
         />
       );
 

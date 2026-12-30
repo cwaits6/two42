@@ -1186,14 +1186,16 @@ backup again every 30 seconds, when the app comes back to the front, after a
 restart and before a sign-out, until the server confirms it. Each try replaces
 only the row it was replacing or its own, or adds one when there is none. When
 another phone has stored a backup since, this phone turns its own backup off.
-A key made to be read, and not yet shown when the app closed, is marked in the
-keychain beside its id; Messages offers to show it the next time it opens.
+A key made to be read is marked in the keychain beside its id until the person
+copies it, shares it or taps Done; until then Messages offers to show it.
 
 **The sealed key is checked.** Each time Messages comes into view, a phone with
 backup on compares the stored `passkey_id` and `passkey_sealed_key` with what it
 holds under the same `key_id`, and writes its own back when they differ.
 Otherwise the passkey would open nothing while Settings says backup is on. A
-phone that restored with the key trusts the values the server held then.
+phone that restored with a typed key never opened the sealed key it was handed,
+so it writes none back: its copy could be the damaged one, and another phone's
+the good one.
 
 **The try limit.** The server cannot tell a right key from a wrong one, so it
 counts reads of the ciphertext instead: `messages_backup_fetch()` hands it out
@@ -1223,7 +1225,11 @@ key's backup again. Settings makes the same check before it shows the key, so
 nobody is told to keep one that opens nothing; with no connection it shows the
 key the phone holds. Until the new backup is stored, the phone that makes the key
 keeps its old key and its backup as they were. **Turning backup off** deletes the row, the
-sealed key with it, and the keychain copy. The passkey stays, since it is also
+sealed key with it, and the keychain copy, the `key_id` before the key, so a
+phone stopped between the two doesn't say backup is on. The delete matches only
+the `key_id` this phone holds, or those its own unanswered write was to replace.
+When another phone has stored a backup since, that row stays, and backup turns
+off on this phone only, which says so. The passkey stays, since it is also
 for signing in. Deleting the person deletes the row with the profile.
 
 ## What is still open

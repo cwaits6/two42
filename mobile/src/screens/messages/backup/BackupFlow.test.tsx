@@ -260,10 +260,22 @@ describe("the key page", () => {
     expect(mainButtons()).toEqual(["Done"]);
     await act(async () => jest.advanceTimersByTime(2000));
     expect(labels()).toEqual(["Copy again", "Done", "Share"]);
-    expect(backend.keySeen).not.toHaveBeenCalled();
     await tap("Done");
     expect(backend.keySeen).toHaveBeenCalledWith(viewer);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Copy key", "Share"])("notes the key as seen after %s works, not before, and stays open", async (how) => {
+    const share = jest.spyOn(Share, "share").mockRejectedValueOnce(new Error("no sheet"));
+    if (how === "Copy key") jest.mocked(Clipboard.setStringAsync).mockResolvedValueOnce(false);
+    const onDone = await openKey();
+    await tap(how);
+    expect(backend.keySeen).not.toHaveBeenCalled();
+    share.mockReset().mockResolvedValueOnce({ action: Share.sharedAction, activityType: undefined });
+    await tap(how);
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(screen.getByTestId("messages-key")).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it("closes when the phone couldn't note that the key was seen", async () => {
@@ -534,6 +546,11 @@ describe("a key the app closed before showing", () => {
     jest.mocked(backend.backupKey).mockResolvedValue({ ok: true, key: KEY, stored: false });
     const onDone = await open("unseenKey");
     expect(screen.getByText("See your new key")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "You have a new Messages key. If you haven't saved it yet, save it now. A key you saved before it may no longer open your backup. You can also see your key in Settings, under Messages backup.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByTestId("messages-key")).toBeNull();
     expect(labels()).toEqual(["Show my key", "Not now"]);
     expect(mainButtons()).toEqual(["Show my key"]);

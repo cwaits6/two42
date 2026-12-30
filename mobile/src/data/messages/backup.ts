@@ -33,9 +33,17 @@ export type SealedKey = { id: string; sealed: Uint8Array };
 /**
  * `passkey` is stored with the backup, so an upload tried again after a lost answer stores it too.
  * `replaces` names the backups that first upload was to take the place of, so one tried again
- * leaves any other alone. `unseen` until the person has been shown this key.
+ * leaves any other alone. `unseen` until the person has copied, shared or closed the page with this key.
+ * `unproven` when `passkey` is only what the server held at a restore by key: nothing here opened it.
  */
-export type HeldKeyId = { keyId: string; confirmed: boolean; passkey?: SealedKey; replaces?: string[]; unseen?: boolean };
+export type HeldKeyId = {
+  keyId: string;
+  confirmed: boolean;
+  passkey?: SealedKey;
+  replaces?: string[];
+  unseen?: boolean;
+  unproven?: boolean;
+};
 
 export function heldKeyIdBytes({ passkey, ...held }: HeldKeyId): Uint8Array {
   const kept = passkey ? { id: passkey.id, sealed: toBytea(passkey.sealed) } : undefined;
@@ -51,6 +59,7 @@ export function parseHeldKeyId(bytes: Uint8Array | null): HeldKeyId | null {
       passkey?: { id?: unknown; sealed?: unknown };
       replaces?: unknown;
       unseen?: unknown;
+      unproven?: unknown;
     };
     if (typeof held.keyId !== "string" || !isUuid(held.keyId)) return null;
     const sealed = fromBytea(held.passkey?.sealed);
@@ -61,6 +70,7 @@ export function parseHeldKeyId(bytes: Uint8Array | null): HeldKeyId | null {
       ...(sealed && typeof id === "string" ? { passkey: { id, sealed } } : {}),
       ...(Array.isArray(held.replaces) ? { replaces: held.replaces.filter(isUuid) } : {}),
       ...(held.unseen === true ? { unseen: true } : {}),
+      ...(held.unproven === true ? { unproven: true } : {}),
     };
   } catch {
     return null;
@@ -153,8 +163,8 @@ export const REMIND_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * What Messages shows before the list. `restore` while a backup a passkey opens is stored and
  * this phone hasn't made, restored or passed on one, `restoreKey` when only the key opens it;
- * `offer` the first time; `remind` once, a week after Not now; `unseenKey` when the app was closed
- * before it showed the person the key it made; `unknown` when it can't be told now, so nothing new
+ * `offer` the first time; `remind` once, a week after Not now; `unseenKey` while the
+ * person hasn't copied, shared or said Done to the key this phone made; `unknown` when it can't be told now, so nothing new
  * is offered. `stored` is how the stored backup opens, null when it couldn't be read.
  */
 export type BackupPrompt = "restore" | "restoreKey" | "offer" | "remind" | "unseenKey" | "none" | "unknown";

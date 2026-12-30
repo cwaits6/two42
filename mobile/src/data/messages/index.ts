@@ -58,6 +58,7 @@ import {
   type MessagesBackend,
   type OpenConversation,
   type Restored,
+  type TurnedOff,
 } from "./types";
 
 /** Messages shown when a conversation opens, and added by each page of older ones. */
@@ -396,7 +397,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         await files.saveConversation(id, local ? mergeConversation(local, file) : file);
       }
       await m.saveState(backupKeyName(viewer.userId), keyBytes(key));
-      await m.saveState(backupKeyIdName(viewer.userId), heldKeyIdBytes({ keyId: fetched.keyId, confirmed: true, passkey }));
+      const held: HeldKeyId = { keyId: fetched.keyId, confirmed: true, passkey, ...(passkey && !expected ? { unproven: true } : {}) };
+      await m.saveState(backupKeyIdName(viewer.userId), heldKeyIdBytes(held));
       const record = await files.backupRecord();
       await files.saveBackupRecord({
         on: true,
@@ -497,8 +499,13 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   /** Another phone made a new key or turned backup off. This one stops rather than bring the old key back. */
   async function stopHere(s: Session, m: Mls): Promise<void> {
     await s.files.saveBackupRecord({ ...(await backupRecordOf(s)), on: false, keyId: null });
-    await m.deleteState(backupKeyName(s.profileId));
+    await forgetKey(s, m);
+  }
+
+  /** The id goes first: Settings reads it as backup being on, so it may never outlive the key. */
+  async function forgetKey(s: Session, m: Mls): Promise<void> {
     await m.deleteState(backupKeyIdName(s.profileId));
+    await m.deleteState(backupKeyName(s.profileId));
   }
 
   const confirmed = (held: HeldKeyId): HeldKeyId => ({ ...held, confirmed: true, replaces: undefined });
@@ -621,7 +628,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
   /**
    * Puts back the sealed key and passkey id this phone holds when the stored ones differ, since the
-   * passkey would then open nothing while Settings says backup is on. A backup that is no longer
+   * passkey would then open nothing while Settings says backup is on. A phone that restored with a
+   * typed key holds a copy it never opened, so it leaves the stored one alone. A backup that is no longer
    * this phone's turns backup off here, as the next upload would.
    */
   async function checkStored(s: Session, m: Mls): Promise<void> {
@@ -629,9 +637,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       const now = await beside(s, m);
       if (!now?.held || now.waiting || session !== s) return true;
       if (!now.ours || now.stored === "none") return false;
-      const { passkey } = now.held;
+      const { passkey, unproven } = now.held;
       const there = now.stored.passkey;
-      if (!passkey || (there?.id === passkey.id && toBytea(there.sealed) === toBytea(passkey.sealed))) return true;
+      if (!passkey || unproven || (there?.id === passkey.id && toBytea(there.sealed) === toBytea(passkey.sealed))) return true;
       logWarn("Stored passkey put back", { code: there ? "differs" : "missing" }, { route: MESSAGES_ROUTE, step: "check_passkey" });
       await server.savePasskey(s.orgId, s.profileId, now.held.keyId, passkey);
       return true;
@@ -1397,20 +1405,25 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       s.backup.cancel?.();
       s.backup.cancel = null;
       // In turn with uploads and new keys, so neither can store the backup again or be undone by this.
-      const done = await queued(s, refused(NOT_TURNED_OFF), async (): Promise<WriteResult> => {
+      const done = await queued(s, no(NOT_TURNED_OFF), async (): Promise<TurnedOff> => {
         try {
           const record = await backupRecordOf(s);
+          // Read without a fallback: a keychain that can't answer mustn't make this phone's backup look like another's.
+          const held = parseHeldKeyId(await m.loadState(backupKeyIdName(s.profileId)));
+          const keyId = held?.keyId ?? record.keyId;
+          // This phone's own, or the one its unanswered write was to replace. Another phone's stays.
+          const mine = [...(keyId ? [keyId] : []), ...(unconfirmed(s, held) ? (held?.replaces ?? []) : [])];
           await s.files.saveBackupRecord({ ...record, on: false });
-          if (!(await server.deleteBackup(s.orgId, s.profileId))) {
+          const left = await server.deleteBackup(s.orgId, s.profileId, mine);
+          if (left === null) {
             await s.files.saveBackupRecord(record);
-            return refused(NOT_TURNED_OFF);
+            return no(NOT_TURNED_OFF);
           }
-          await m.deleteState(backupKeyName(s.profileId));
-          await m.deleteState(backupKeyIdName(s.profileId));
+          await forgetKey(s, m);
           await s.files.saveBackupRecord({ ...record, on: false, keyId: null });
-          return { ok: true };
+          return left === "another" ? { ok: true, another: true } : { ok: true };
         } catch {
-          return refused(NOT_TURNED_OFF);
+          return no(NOT_TURNED_OFF);
         }
       });
       if (!done.ok && waiting) scheduleBackup(s);

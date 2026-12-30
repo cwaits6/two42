@@ -159,7 +159,11 @@ export type MessagesServer = {
    * null when it couldn't be read.
    */
   fetchBackup(): Promise<{ sealed: Uint8Array; keyId: string } | { waitUntil: string } | "none" | null>;
-  deleteBackup(orgId: string, profileId: string): Promise<boolean>;
+  /**
+   * Deletes the stored backup only while its key id is in `keyIds`: `gone` when none is left,
+   * `another` when one under any other key id is stored and stays, null when it couldn't be told.
+   */
+  deleteBackup(orgId: string, profileId: string, keyIds: string[]): Promise<"gone" | "another" | null>;
 };
 
 export type StoredBackup = { keyId: string; passkey: SealedKey | null };
@@ -240,20 +244,22 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
     );
   }
 
+  async function storedBackup(orgId: string, profileId: string): Promise<StoredBackup | "none" | null> {
+    const { data, error } = await bounded((signal) =>
+      client.from("messages_backups").select("key_id, passkey_id, passkey_sealed_key").eq("org_id", orgId).eq("profile_id", profileId).abortSignal(signal).maybeSingle(),
+    );
+    if (error) {
+      warn("Backup read failed", error, "messages_backups");
+      return null;
+    }
+    if (data === null) return "none";
+    const row = data as { key_id: string; passkey_id: string | null; passkey_sealed_key: string | null };
+    const sealed = fromBytea(row.passkey_sealed_key);
+    return { keyId: row.key_id, passkey: row.passkey_id && sealed ? { id: row.passkey_id, sealed } : null };
+  }
+
   return {
-    async storedBackup(orgId, profileId) {
-      const { data, error } = await bounded((signal) =>
-        client.from("messages_backups").select("key_id, passkey_id, passkey_sealed_key").eq("org_id", orgId).eq("profile_id", profileId).abortSignal(signal).maybeSingle(),
-      );
-      if (error) {
-        warn("Backup read failed", error, "messages_backups");
-        return null;
-      }
-      if (data === null) return "none";
-      const row = data as { key_id: string; passkey_id: string | null; passkey_sealed_key: string | null };
-      const sealed = fromBytea(row.passkey_sealed_key);
-      return { keyId: row.key_id, passkey: row.passkey_id && sealed ? { id: row.passkey_id, sealed } : null };
-    },
+    storedBackup,
 
     async saveBackup(orgId, profileId, keyId, sealed) {
       const updated = await bounded((signal) =>
@@ -347,10 +353,25 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       return sealed && typeof row.key_id === "string" ? { sealed, keyId: row.key_id } : null;
     },
 
-    async deleteBackup(orgId, profileId) {
-      const { error } = await bounded((signal) => client.from("messages_backups").delete().eq("org_id", orgId).eq("profile_id", profileId).abortSignal(signal));
-      if (error) warn("Backup not deleted", error, "messages_backups");
-      return !error;
+    async deleteBackup(orgId, profileId, keyIds) {
+      const { data, error } = await bounded((signal) =>
+        client
+          .from("messages_backups")
+          .delete()
+          .eq("org_id", orgId)
+          .eq("profile_id", profileId)
+          .in("key_id", keyIds)
+          .select("updated_at")
+          .abortSignal(signal),
+      );
+      if (error) {
+        warn("Backup not deleted", error, "messages_backups");
+        return null;
+      }
+      if ((data ?? []).length > 0) return "gone";
+      // Nothing matched: it was deleted before, or another phone's is stored.
+      const left = await storedBackup(orgId, profileId);
+      return left === null ? null : left === "none" ? "gone" : "another";
     },
 
     async enabled(orgId) {
