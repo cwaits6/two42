@@ -80,7 +80,10 @@ export function AnnouncementResponses({ announcementId, title }: { announcementI
   async function add(body: string): Promise<WriteResult> {
     const result = await backend.addAnnouncementComment(viewer, announcementId, body);
     if (!result.ok) return result;
-    updateData((data) => ({ ...data, comments: [...data.comments, result.comment] }));
+    // A read that started after the comment was stored may already have brought it.
+    updateData((data) =>
+      data.comments.some((c) => c.id === result.comment.id) ? data : { ...data, comments: [...data.comments, result.comment] },
+    );
     return { ok: true };
   }
 

@@ -1,4 +1,6 @@
 import { act, renderHook } from "@testing-library/react-native";
+import { startTransition } from "react";
+import { createRoot } from "test-renderer";
 
 import { ReadError } from "@/data/backend";
 import type { OpenConversation } from "@/data/messages/types";
@@ -58,4 +60,37 @@ it("takes it away when the server no longer lists it for the viewer", async () =
   expect(again.result.current.state).toEqual({ status: "ready", data: c });
   await act(async () => refuse(new ReadError("R1", { code: "no_rows" })));
   expect(again.result.current.state).toEqual({ status: "failed", reference: "R2" });
+});
+
+it("opens it anew when it is refused before the page says it shows it, as when a navigation opens the page", async () => {
+  const ended = conversation(async () => {
+    throw new ReadError("R1", { code: "no_rows" });
+  });
+  openConversation.mockResolvedValueOnce(ended);
+  await (await open()).unmount();
+  openConversation.mockClear();
+  const anew = conversation();
+  openConversation.mockResolvedValue(anew);
+  const shown: unknown[] = [];
+  function Page() {
+    const { state } = useConversation(viewer, "c1", "/test");
+    shown.push(state.status === "ready" ? state.data : state.status);
+    return null;
+  }
+  // act would run the page's effects before the refusal lands. The router opens a page in a transition, which runs them after it.
+  const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const before = environment.IS_REACT_ACT_ENVIRONMENT;
+  environment.IS_REACT_ACT_ENVIRONMENT = false;
+  const root = createRoot();
+  try {
+    startTransition(() => root.render(<Page />));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(shown[0]).toBe(ended);
+    expect(shown.at(-1)).toBe(anew);
+    expect(openConversation).toHaveBeenCalledTimes(1);
+  } finally {
+    root.unmount();
+    await new Promise((done) => setTimeout(done, 0));
+    environment.IS_REACT_ACT_ENVIRONMENT = before;
+  }
 });

@@ -76,3 +76,38 @@ it("forgets a chat the viewer left", () => {
   expect(c.close).toHaveBeenCalledTimes(1);
   expect(keptConversations.wake("a")).toBeNull();
 });
+
+it("tells a screen that says it shows one only after the server refused it, and keeps it no more", async () => {
+  const gone = jest.fn();
+  const refused = conversation(async () => {
+    throw new ReadError("R1", { code: "no_rows" });
+  });
+  keptConversations.show("a", refused, () => {})();
+  keptConversations.wake("a");
+  await flush();
+  const leave = keptConversations.show("a", refused, gone);
+  expect(gone).toHaveBeenCalledTimes(1);
+  leave();
+  expect(refused.close).toHaveBeenCalledTimes(2);
+  expect(keptConversations.wake("a")).toBeNull();
+});
+
+it("ends them all when Messages starts over, telling every screen that shows one", () => {
+  const [goneA, goneB, goneLate] = [jest.fn(), jest.fn(), jest.fn()];
+  const leaveA = keptConversations.show("a", conversation(), goneA);
+  // Open when the memory was cleared, by a block say, so it isn't kept any more but is still shown.
+  pageMemory.clear();
+  keptConversations.show("b", conversation(), goneB);
+  keptConversations.show("left", conversation(), () => {})();
+  const woken = keptConversations.wake("left")!;
+  keptConversations.endAll();
+  expect(goneA).toHaveBeenCalledTimes(1);
+  expect(goneB).toHaveBeenCalledTimes(1);
+  leaveA();
+  expect(keptConversations.size()).toBe(0);
+  // Handed out just before, and said to be shown just after.
+  keptConversations.show("left", woken, goneLate);
+  expect(goneLate).toHaveBeenCalledTimes(1);
+  keptConversations.endAll();
+  expect(goneA).toHaveBeenCalledTimes(1);
+});

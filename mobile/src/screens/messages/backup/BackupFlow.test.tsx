@@ -3,10 +3,12 @@ import * as Clipboard from "expo-clipboard";
 import type { ComponentProps } from "react";
 import { AccessibilityInfo, Share, StyleSheet } from "react-native";
 
-import type { BackupMade } from "@/data/messages/types";
+import type { BackupMade, OpenConversation } from "@/data/messages/types";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
 import { colors } from "@/theme/tokens";
+
+import { keptConversations } from "../keptConversations";
 
 import { BackupFlow } from "./BackupFlow";
 import { ARRIVING_MS } from "./Page";
@@ -456,6 +458,32 @@ describe("restoring with a key", () => {
     await tap("Restore messages");
     expect(restore).toHaveBeenCalledWith(viewer, DASHED);
     expect(onDone).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["worked", { ok: true }, 1],
+    ["failed, perhaps partway", { ok: false, why: "failed", message: "Couldn’t restore your messages. Try again." }, 1],
+    ["was given a wrong key", { ok: false, why: "wrong_key" }, 0],
+  ] as const)("ends the conversations opened before it when it %s", async (_, answer, ended) => {
+    restore.mockResolvedValue(answer);
+    const closed = { close: jest.fn(), resume: jest.fn(async () => {}) } as unknown as OpenConversation;
+    const gone = jest.fn();
+    keptConversations.show("closed", closed, () => {})();
+    keptConversations.show("open", { ...closed }, gone);
+    await open("restoreKey");
+    await fireEvent.changeText(screen.getByTestId("backup-key-field"), KEY);
+    await tap("Restore messages");
+    expect(gone).toHaveBeenCalledTimes(ended);
+    expect(keptConversations.wake("closed")).toBe(ended ? null : closed);
+  });
+
+  it("ends the conversations opened before a passkey restored them", async () => {
+    withPasskey.mockResolvedValue({ ok: true });
+    const gone = jest.fn();
+    keptConversations.show("open", { close: jest.fn(), resume: jest.fn(async () => {}) } as unknown as OpenConversation, gone);
+    await open("restore");
+    await tap("Restore my messages");
+    expect(gone).toHaveBeenCalledTimes(1);
   });
 
   it("says a wrong key doesn't match, until the key is changed", async () => {

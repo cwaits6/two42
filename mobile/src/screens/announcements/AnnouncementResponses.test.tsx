@@ -179,6 +179,16 @@ describe("AnnouncementResponses", () => {
     expect(api.announcementResponses).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a posted comment once when a read has brought it before the post is answered", async () => {
+    const posted = { ...mine, id: "c3", body: "See you there" };
+    api.addAnnouncementComment.mockResolvedValue({ ok: true, comment: posted });
+    await show(responses({ comments: [theirs, mine, posted] }));
+    await fireEvent.changeText(screen.getByLabelText("Add a comment"), "See you there");
+    await fireEvent.press(screen.getByText("Post comment"));
+    expect(screen.queryByDisplayValue("See you there")).toBeNull();
+    expect(screen.getAllByText("See you there")).toHaveLength(1);
+  });
+
   it("keeps the draft and shows the refusal when the post fails", async () => {
     api.addAnnouncementComment.mockResolvedValue({ ok: false, message: "Couldn't post your comment. Try again." });
     await show();
