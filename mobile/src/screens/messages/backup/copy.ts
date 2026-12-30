@@ -28,7 +28,7 @@ export const BACKUP_COPY = {
   shareWarning:
     "Anyone who has this key and can sign in to your account can read your messages. Keep it only where you alone can open it.",
   restoreTitle: "Restore your messages",
-  restoreBody: "Use the passkey you turned on backup with.",
+  restoreBody: "Use a passkey that opens your backup.",
   restoreMine: "Restore my messages",
   storedNotice: "two42 already has a backup of your messages. Restore it first, so it isn't lost.",
   tryAgain: "Try again",
@@ -71,6 +71,9 @@ export const BACKUP_COPY = {
   newKeyBody: "Your old key stops working. Save the new one where you keep your keys.",
   newKeyPasskeyBody:
     "Your old key stops working. Save the new one where you keep your keys. Your phone asks for your passkey, so it opens the new backup too.",
+  newKeyPasskeysBody:
+    "Your old key stops working. Save the new one where you keep your keys. Your phone asks for each passkey that opens your backup. A passkey you don't confirm stops opening it.",
+  newKeyDropped: "A passkey you didn't confirm no longer opens your backup.",
   newKeyDeclined: "Nothing was changed. Your old key still works.",
   newKeyTryAgain: "Your passkey couldn't be used just now, so nothing was changed. Try again.",
   unseenTitle: "See your new key",

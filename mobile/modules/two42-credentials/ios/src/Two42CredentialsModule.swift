@@ -1,6 +1,7 @@
 import AuthenticationServices
 import CryptoKit
 import ExpoModulesCore
+import LocalAuthentication
 
 // Makes and uses a passkey for a host the app's Associated Domains entitlement
 // names as webcredentials, and that host's apple-app-site-association file
@@ -14,17 +15,30 @@ public class Two42CredentialsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("Two42Credentials")
 
+    // iOS makes and uses a passkey only on a phone with a passcode.
+    Function("available") { () -> Bool in
+      LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+    }
+
     AsyncFunction("createPasskey") {
-      (host: String, challenge: String, userId: String, name: String, salt: String, exclude: [String]) async -> [String: Any] in
-      guard #available(iOS 18.0, *) else { return Self.failed("TooOld") }
+      (host: String, challenge: String, userId: String, name: String, salt: String, exclude: [String], secretNeeded: Bool) async -> [String: Any] in
       guard let challenge = Data(base64url: challenge), let userId = Data(base64url: userId), let salt = Data(base64url: salt) else {
         return Self.failed("BadInput")
       }
       let request = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: host)
         .createCredentialRegistrationRequest(challenge: challenge, name: name, userID: userId)
       request.userVerificationPreference = .required
-      request.excludedCredentials = Self.descriptors(exclude)
-      request.prf = .inputValues(.saltInput1(salt))
+      if #available(iOS 17.4, *) {
+        request.excludedCredentials = Self.descriptors(exclude)
+      } else if !exclude.isEmpty {
+        // This iOS can't be told of them, and a new passkey would take the place of one the person has.
+        return Self.failed("TooOld")
+      }
+      if #available(iOS 18.0, *) {
+        request.prf = .inputValues(.saltInput1(salt))
+      } else if secretNeeded {
+        return Self.failed("TooOld")
+      }
       return await self.perform(request)
     }
 
@@ -42,11 +56,22 @@ public class Two42CredentialsModule: Module {
       request.prf = .inputValues(.saltInput1(salt))
       return await self.perform(request)
     }
+
+    AsyncFunction("signIn") { (host: String, challenge: String, salt: String) async -> [String: Any] in
+      guard let challenge = Data(base64url: challenge), let salt = Data(base64url: salt) else {
+        return Self.failed("BadInput")
+      }
+      // Nobody is signed in to name a passkey for, so the person picks any they have for the host.
+      let request = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: host)
+        .createCredentialAssertionRequest(challenge: challenge)
+      request.userVerificationPreference = .required
+      if #available(iOS 18.0, *) { request.prf = .inputValues(.saltInput1(salt)) }
+      return await self.perform(request, signingIn: true)
+    }
   }
 
-  @available(iOS 18.0, *)
   @MainActor
-  private func perform(_ request: ASAuthorizationRequest) async -> [String: Any] {
+  private func perform(_ request: ASAuthorizationRequest, signingIn: Bool = false) async -> [String: Any] {
     guard running == nil else { return ["result": "busy"] }
     guard let window = appContext?.utilities?.currentViewController()?.view.window else {
       return Self.failed("NoWindow")
@@ -63,23 +88,33 @@ public class Two42CredentialsModule: Module {
           "id": made.credentialID.base64url,
           "clientDataJSON": made.rawClientDataJSON.base64url,
           "attestationObject": attestation.base64url,
-          "secretSupported": made.prf?.isSupported ?? false,
+          "secretSupported": false,
         ]
-        // A password app can support the secret and still give it only when the passkey is used.
-        if let secret = made.prf?.first { out["secret"] = secret.base64url }
+        if #available(iOS 18.0, *) {
+          out["secretSupported"] = made.prf?.isSupported ?? false
+          // A password app can support the secret and still give it only when the passkey is used.
+          if let secret = made.prf?.first { out["secret"] = secret.base64url }
+        }
         return out
       case let used as ASAuthorizationPlatformPublicKeyCredentialAssertion:
         var out: [String: Any] = ["result": "ok", "id": used.credentialID.base64url]
-        if let secret = used.prf?.first { out["secret"] = secret.base64url }
+        if signingIn {
+          out["clientDataJSON"] = used.rawClientDataJSON.base64url
+          out["authenticatorData"] = used.rawAuthenticatorData.base64url
+          out["signature"] = used.signature.base64url
+          out["userHandle"] = used.userID.base64url
+        }
+        if #available(iOS 18.0, *), let secret = used.prf?.first { out["secret"] = secret.base64url }
         return out
       default:
         return Self.failed("OtherCredential")
       }
     } catch let error as ASAuthorizationError where error.code == .canceled {
       return ["result": "declined"]
-    } catch let error as ASAuthorizationError where error.code == .matchedExcludedCredential {
-      return ["result": "excluded"]
     } catch {
+      if #available(iOS 18.0, *), (error as? ASAuthorizationError)?.code == .matchedExcludedCredential {
+        return ["result": "excluded"]
+      }
       // The end of the error's domain and its number, which fits what the
       // app's log accepts. Its description is never read.
       let error = error as NSError

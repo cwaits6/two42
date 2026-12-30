@@ -205,7 +205,7 @@ describe("session store", () => {
     expect(store.get()).toEqual({ status: "signedOut" });
   });
 
-  it("checks a new password before saving it, then leaves recovery", async () => {
+  it("checks a new password before saving it, and leaves recovery only when told to", async () => {
     const { auth } = fakeAuth();
     const store = createSessionStore(auth, { redirectTo });
     await store.start();
@@ -218,7 +218,50 @@ describe("session store", () => {
     expect(auth.updateUser).not.toHaveBeenCalled();
     expect(await store.updatePassword("long enough", "long enough")).toEqual({ ok: true });
     expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+    // The offer to delete the person's passkeys shows here first.
+    expect(store.get()).toMatchObject({ recovering: true });
+    store.finishRecovery();
     expect(store.get()).toEqual({ status: "signedIn", userId: "u1", recovering: false });
+  });
+
+  it("remembers once that a password was typed, already as the member area opens", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    const seen: boolean[] = [];
+    store.subscribe(() => {
+      if (store.get().status === "signedIn") seen.push(store.takePasswordSignIn());
+    });
+    await store.signIn("maya@example.com", "right");
+    expect(seen).toEqual([true]);
+    expect(store.takePasswordSignIn()).toBe(false);
+  });
+
+  it("forgets it when the password was wrong, at sign-out, and for a reset link", async () => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo });
+    await store.start();
+    auth.signInWithPassword.mockResolvedValueOnce({ error: { code: "invalid_credentials" } } as never);
+    await store.signIn("maya@example.com", "wrong");
+    expect(store.takePasswordSignIn()).toBe(false);
+    await store.signIn("maya@example.com", "right");
+    await store.signOut();
+    expect(store.takePasswordSignIn()).toBe(false);
+    await store.openAuthLink("two42://auth/callback?code=abc");
+    expect(store.takePasswordSignIn()).toBe(false);
+  });
+
+  it.each([
+    [{ ok: true } as const, { ok: true }],
+    [{ ok: false, why: "cancelled" } as const, { ok: false, message: null }],
+    [{ ok: false, why: "deleted" } as const, { ok: false, message: "That passkey no longer signs you in. Sign in with your email and password." }],
+    [{ ok: false, why: "failed" } as const, { ok: false, message: "Couldn't sign in with your passkey. Try again, or use your password." }],
+  ])("a passkey sign-in of %j is %j, and never the password one", async (answer, result) => {
+    const { auth } = fakeAuth();
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn: async () => answer });
+    await store.start();
+    await expect(store.signInWithPasskey()).resolves.toEqual(result);
+    expect(store.takePasswordSignIn()).toBe(false);
   });
 
   it("marks a recovery the auth client reports itself", async () => {

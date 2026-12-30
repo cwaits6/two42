@@ -9,7 +9,7 @@ import SetupLayout from "@/app/(member)/setup/_layout";
 import type { GroupMembership, OwnProfile, Viewer } from "@/data/types";
 import { syncRegistration } from "@/push/notifications";
 import { useSetup } from "@/screens/setup/SetupContext";
-import { backend } from "@/services";
+import { backend, session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 
 import { useMember } from "./MemberContext";
@@ -28,8 +28,10 @@ jest.mock("@/auth/signOutHere", () => ({ signOutHere: jest.fn() }));
 jest.mock("@/services", () => {
   const { createStore } = jest.requireActual("@/shared/store");
   return {
-    session: createStore({ status: "signedIn", userId: "u1", recovering: false }),
+    session: Object.assign(createStore({ status: "signedIn", userId: "u1", recovering: false }), { takePasswordSignIn: jest.fn(() => false) }),
     backend: {
+      restoreAfterSignIn: jest.fn(async () => undefined),
+      passkeys: { ready: jest.fn(async () => ({ on: true, can: true })), claimOffer: jest.fn(async () => true), forgetSignIn: jest.fn() },
       viewer: jest.fn(),
       memberships: jest.fn(),
       ownProfile: jest.fn(),
@@ -155,6 +157,27 @@ describe("first-time setup comes before everything else", () => {
     });
     expect(await screen.findByText("Group tabs")).toBeTruthy();
     expect(screen.queryByText("Setup screens")).toBeNull();
+  });
+});
+
+describe("after a sign-in", () => {
+  it("offers a passkey before setup or Home, and tells two42 nothing until it is answered", async () => {
+    jest.mocked(session.takePasswordSignIn).mockReturnValueOnce(true);
+    mocked.viewer.mockResolvedValue(viewer("member", false));
+    await open("/");
+    expect(await screen.findByTestId("passkey-offer")).toBeTruthy();
+    expect(screen.queryByText("Setup screens")).toBeNull();
+    expect(syncRegistration).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Not now"));
+    expect(await screen.findByText("Setup screens")).toBeTruthy();
+  });
+
+  it("tries what a passkey brought on the Messages backup, once", async () => {
+    mocked.viewer.mockResolvedValue(viewer("member", true));
+    await open("/");
+    await screen.findByText("Group tabs");
+    expect(mocked.restoreAfterSignIn.mock.calls).toEqual([[viewer("member", true)]]);
+    expect(screen.queryByTestId("passkey-offer")).toBeNull();
   });
 });
 

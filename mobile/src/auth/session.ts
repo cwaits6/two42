@@ -1,4 +1,6 @@
+import type { SignedIn } from "@/data/messages/passkey";
 import { logError, logWarn } from "@/log";
+import { PASSKEY_COPY } from "@/screens/passkeys/passkeyCopy";
 import { signOutOtherSessions } from "@/shared/signOutOtherSessions";
 import { createStore, type Store } from "@/shared/store";
 
@@ -61,6 +63,10 @@ export type SessionStore = Store<SessionState> & {
   /** Restores a saved session and follows sign-in changes. Returns the unsubscribe. */
   start(): Promise<() => void>;
   signIn(email: string, password: string): Promise<Result>;
+  /** Cancelling is no failure and has no message. */
+  signInWithPasskey(): Promise<{ ok: true } | { ok: false; message: string | null }>;
+  /** Whether this phone was just signed in to by typing a password: true once, for the offer of a passkey. */
+  takePasswordSignIn(): boolean;
   /** Always signs out of this phone; fails only to say its notifications may still arrive. */
   signOut(): Promise<Result>;
   /** Forgets the session on this phone and asks the server nothing, for an account that no longer exists. */
@@ -68,7 +74,9 @@ export type SessionStore = Store<SessionState> & {
   sendPasswordReset(email: string): Promise<Result>;
   /** Signs in from a two42://auth/callback link: a password reset or an email change confirmation. */
   openAuthLink(url: string): Promise<LinkResult>;
+  /** After a reset link, Set password stays open until `finishRecovery`. */
   updatePassword(password: string, confirm: string): Promise<Result>;
+  finishRecovery(): void;
 };
 
 function isNetworkFailure(error: AuthError): boolean {
@@ -110,10 +118,16 @@ export function createSessionStore(
   auth: AuthPort,
   /** beforeSignOut answers false when this phone's notifications could not be stopped. */
   /** forgetDevice drops what this phone saved for notifications, with no call to the server. */
-  options: { redirectTo: string; beforeSignOut?: () => Promise<boolean>; forgetDevice?: () => Promise<void> },
+  options: {
+    redirectTo: string;
+    passkeySignIn?: () => Promise<SignedIn>;
+    beforeSignOut?: () => Promise<boolean>;
+    forgetDevice?: () => Promise<void>;
+  },
 ): SessionStore {
   const store = createStore<SessionState>({ status: "loading" });
   let recovering = false;
+  let withPassword = false;
 
   function signedIn(userId: string) {
     store.set({ status: "signedIn", userId, recovering });
@@ -128,6 +142,7 @@ export function createSessionStore(
         if (session) signedIn(session.user.id);
         else {
           recovering = false;
+          withPassword = false;
           store.set({ status: "signedOut" });
         }
       });
@@ -145,12 +160,28 @@ export function createSessionStore(
     },
 
     async signIn(email, password) {
+      // Set first: the member area can open before the answer comes back here.
+      withPassword = true;
       const { error } = await auth.signInWithPassword({ email: email.trim(), password });
       if (!error) return { ok: true };
+      withPassword = false;
       if (isNetworkFailure(error)) return { ok: false, message: messages.unreachable };
       if (error.code === "invalid_credentials") return { ok: false, message: messages.badCredentials };
       logWarn("Sign in failed", error, { route: ROUTE });
       return { ok: false, message: error.status === 429 ? messages.signInRateLimited : messages.signInFailed };
+    },
+
+    async signInWithPasskey() {
+      withPassword = false;
+      const done = (await options.passkeySignIn?.()) ?? { ok: false, why: "failed" };
+      if (done.ok) return { ok: true };
+      return { ok: false, message: done.why === "cancelled" ? null : PASSKEY_COPY[done.why] };
+    },
+
+    takePasswordSignIn() {
+      const taken = withPassword;
+      withPassword = false;
+      return taken;
     },
 
     async signOut() {
@@ -246,10 +277,13 @@ export function createSessionStore(
       // The password is changed either way, so a failure here is logged and never shown.
       const others = await signOutOtherSessions(auth);
       if (others.error) logError("Signing out other sessions after a password change failed", others.error, { route: "/update-password" });
+      return { ok: true };
+    },
+
+    finishRecovery() {
       recovering = false;
       const state = store.get();
       if (state.status === "signedIn") signedIn(state.userId);
-      return { ok: true };
     },
   };
 }

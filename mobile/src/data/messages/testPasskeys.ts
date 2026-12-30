@@ -26,6 +26,8 @@ export function fakePasskeys() {
     server: null as { name: string; status: number; code?: string } | null,
     /** While set, what the server answers only when a new passkey is saved. */
     save: null as { name: string; status: number; code?: string } | null,
+    /** While set, whether the server can say it knows a passkey. */
+    lookup: true,
     rpId: HOST,
   };
   let made = 0;
@@ -40,6 +42,23 @@ export function fakePasskeys() {
     return answer;
   };
   const native = {
+    available: jest.fn(() => true),
+    signIn: jest.fn<ReturnType<NativeCredentials["signIn"]>, Parameters<NativeCredentials["signIn"]>>(async (_host, challenge, salt) => {
+      const answer = instead();
+      if (answer) return answer;
+      // The newest one the password app has, whoever it belongs to and whether or not the server still knows it.
+      const id = [...kept].at(-1);
+      if (!id) return { result: "declined" };
+      return {
+        result: "ok",
+        id,
+        clientDataJSON: Buffer.from(JSON.stringify({ challenge })).toString("base64url"),
+        authenticatorData: "YXV0aA",
+        signature: "c2ln",
+        userHandle: "dXNlcg",
+        ...(behaves.secret === "never" ? {} : { secret: secretOf(id, salt) }),
+      };
+    }),
     createPasskey: jest.fn<ReturnType<NativeCredentials["createPasskey"]>, Parameters<NativeCredentials["createPasskey"]>>(
       async (_host, challenge, _userId, _name, salt, exclude) => {
         const answer = instead();
@@ -70,6 +89,19 @@ export function fakePasskeys() {
     ),
   };
   const auth = {
+    startAuthentication: jest.fn(async () => {
+      if (behaves.server) return { data: null, error: behaves.server };
+      return { data: { challenge_id: "c2", options: { challenge: "Y2hhbGxlbmdl", rpId: behaves.rpId }, expires_at: 0 }, error: null };
+    }),
+    verifyAuthentication: jest.fn(async (params: { credential: { id: string } }) => {
+      sent.push(params);
+      const refusal = behaves.server ?? behaves.save;
+      if (refusal) return { data: null, error: refusal };
+      if (!registered.includes(params.credential.id)) {
+        return { data: null, error: { name: "AuthApiError", status: 400, code: "webauthn_verification_failed" } };
+      }
+      return { data: { session: {}, user: {} }, error: null };
+    }),
     startRegistration: jest.fn(async () => {
       if (behaves.server) return { data: null, error: behaves.server };
       const options = {
@@ -89,6 +121,6 @@ export function fakePasskeys() {
     }),
   };
   const passkeys = (more: Partial<PasskeyDeps> = {}) =>
-    createPasskeys({ native, host: HOST, auth: () => auth as unknown as ReturnType<PasskeyDeps["auth"]>, random: (n) => new Uint8Array(n).fill(3), ...more });
+    createPasskeys({ native, host: HOST, auth: () => auth as unknown as ReturnType<PasskeyDeps["auth"]>, registered: async (id) => (behaves.lookup ? registered.includes(id) : null), random: (n) => new Uint8Array(n).fill(3), later: () => () => undefined, ...more });
   return { native, auth, behaves, kept, registered, sent, secrets, passkeys };
 }

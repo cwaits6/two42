@@ -218,6 +218,7 @@ export type { BackupPrompt };
 /**
  * A backup made with a new Messages key. `stored` is false when the server never answered, so
  * nothing may say backup is on: the phone keeps the key and stores the backup again later.
+ * `dropped` when a passkey that opened the old backup wasn't confirmed, so it doesn't open this one.
  * Every other answer changed nothing on the server: `needs_key` when no passkey could do it here,
  * `try_again` when the passkey failed in a way that may pass, `declined` when the person cancelled,
  * `stored` when a backup this phone hasn't restored is there, and `changed` when another phone
@@ -225,7 +226,7 @@ export type { BackupPrompt };
  * has a backup of its own: turning on makes no new key, since the one the person kept would stop working.
  */
 export type BackupMade =
-  | { ok: true; key: string; stored: boolean }
+  | { ok: true; key: string; stored: boolean; dropped?: true }
   | { ok: false; why: "declined" }
   | { ok: false; why: "needs_key" }
   | { ok: false; why: "try_again" }
@@ -238,11 +239,11 @@ export type BackupMade =
 export type UnrestoredBackup = { keyId: string; opens: "passkey" | "key"; fresh: boolean };
 
 /**
- * `waiting` while the server hasn't confirmed that it holds this phone's backup. `passkey`: whether a
- * passkey opens it. While `off`, `stored` is what opens a stored backup this phone hasn't restored,
+ * `waiting` while the server hasn't confirmed that it holds this phone's backup. `passkeys`: how many
+ * passkeys open it. While `off`, `stored` is what opens a stored backup this phone hasn't restored,
  * left out when there is none and `unknown` when that couldn't be read.
  */
-export type BackupStatus = { state: "off" | "waiting" | "on"; passkey: boolean; stored?: "passkey" | "key" | "unknown" };
+export type BackupStatus = { state: "off" | "waiting" | "on"; passkeys: number; stored?: "passkey" | "key" | "unknown" };
 
 export type Restored =
   | { ok: true }
@@ -272,7 +273,10 @@ export type BackupBackend = {
    * While this phone's own backup is on or waiting, nothing changes: `makeNewKey` replaces its key.
    */
   turnOnBackup(viewer: Viewer, how: "passkey" | "key", replacing?: string): Promise<BackupMade>;
-  /** As turning on, in place of the key this backup has. A passkey that opened the old backup is asked for, and opens the new one. */
+  /**
+   * As turning on, in place of the key this backup has. Each passkey that opened the old backup is asked for,
+   * one after another, and those the person confirms open the new one. With none confirmed nothing changes.
+   */
   makeNewKey(viewer: Viewer): Promise<BackupMade>;
   /** The key this phone holds, to show the person, while it still opens the stored backup as far as the phone can tell. */
   backupKey(viewer: Viewer): Promise<HeldKey>;
@@ -288,8 +292,17 @@ export type BackupBackend = {
   dismissBackupOffer(viewer: Viewer): Promise<void>;
   /** Opens the stored backup with what the person typed or AutoFill filled, and lays it into this phone's conversations. */
   restoreBackup(viewer: Viewer, typed: string): Promise<Restored>;
-  /** The same, with the passkey the backup was turned on with. */
+  /** The same, with any passkey that opens the backup. */
   restoreWithPasskey(viewer: Viewer): Promise<Restored>;
+  /**
+   * Restores by itself, once, with the passkey the person just signed in with, on a phone that has no
+   * backup on and hasn't started fresh. Never rejects, and shows no failure: the restore page still comes.
+   */
+  restoreAfterSignIn(viewer: Viewer): Promise<void>;
+  /** Whether this phone keeps a backup, one still waiting to be stored included. Opens nothing. Throws ReadError. */
+  backupOnHere(viewer: Viewer): Promise<boolean>;
+  /** Lets one more passkey open the backup this phone keeps. False when it doesn't, with the backup as it was. */
+  openBackupWith(viewer: Viewer, passkey: { id: string; secret: Uint8Array }): Promise<boolean>;
   /** Start fresh: Messages won't ask to restore again. Settings still can, while the backup is stored. */
   startFresh(viewer: Viewer): Promise<void>;
 };

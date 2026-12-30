@@ -1,3 +1,4 @@
+import type { PasskeyBackend } from "@/auth/passkeys";
 import type { AuthPort } from "@/auth/session";
 import type { WebSignInBackend } from "@/auth/webSignIn";
 import type { AboutChanges } from "@/shared/aboutChanges";
@@ -129,6 +130,7 @@ export type CalendarLinkToken = { ok: true; token: string } | { ok: false; messa
  */
 export type Backend = {
   auth: AuthPort;
+  passkeys: PasskeyBackend;
   viewer(): Promise<Viewer | null>;
   memberships(viewer: Viewer): Promise<GroupMembership[]>;
   announcements(viewer: Viewer, groupId: string, limit?: number): Promise<Announcement[]>;

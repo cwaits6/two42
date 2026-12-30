@@ -1,0 +1,99 @@
+# Signs in with a password as Ivy Stubbins, the one member the demo offers a
+# passkey to, adds one from the offer, then on Settings › Passkeys deletes it
+# and adds another, signs out, and signs back in with it.
+# The demo's passkey shows no system sheet: a simulator has no password app to
+# make a real one in. It lives in memory, so nothing here restarts the app
+# after the sign-in.
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+    env:
+      EMAIL: ivy.stubbins@example.test
+- extendedWaitUntil:
+    visible:
+      id: "passkey-offer"
+    timeout: 60000
+- assertVisible: "Sign in with Face ID next time\\."
+- takeScreenshot: ${SHOT}-1-offer
+- tapOn:
+    id: "passkey-offer-add"
+- runFlow: steps/wait-for-tab.yaml
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "Settings.*"
+- extendedWaitUntil:
+    visible: "Sign-in and security"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "open-passkeys"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-2-settings
+- tapOn:
+    id: "open-passkeys"
+- extendedWaitUntil:
+    visible:
+      id: "passkey-delete-0"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-3-list
+- tapOn:
+    id: "passkey-delete-0"
+- extendedWaitUntil:
+    visible: "Delete this passkey\\?"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-4-delete-confirm
+- tapOn: "Delete passkey"
+- extendedWaitUntil:
+    visible:
+      id: "passkeys-empty"
+    timeout: 30000
+- assertVisible: "Passkey deleted\\."
+- takeScreenshot: ${SHOT}-5-deleted
+- tapOn:
+    id: "passkey-add"
+- extendedWaitUntil:
+    visible:
+      id: "passkey-delete-0"
+    timeout: 30000
+- assertVisible: "Passkey added\\."
+- takeScreenshot: ${SHOT}-6-added
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible: "Sign-in and security"
+    timeout: 10000
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Sign out"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn: "Sign out"
+- extendedWaitUntil:
+    visible: "Sign out of two42\\?"
+    timeout: 10000
+# The row behind the alert has the same words; the alert's button is beside Cancel.
+- tapOn:
+    text: "Sign out"
+    rightOf: "Cancel"
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-passkey"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-7-sign-in
+- tapOn:
+    id: "sign-in-passkey"
+- runFlow: steps/wait-for-tab.yaml
+# A passkey sign-in is never followed by the offer.
+- assertNotVisible:
+    id: "passkey-offer"
+- takeScreenshot: ${SHOT}-8-signed-in

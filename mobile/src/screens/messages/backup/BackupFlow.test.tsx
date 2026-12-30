@@ -336,7 +336,7 @@ describe("restoring with a passkey", () => {
   it("brings the messages back with one tap", async () => {
     withPasskey.mockResolvedValue({ ok: true });
     const onDone = await open("restore");
-    expect(screen.getByText("Use the passkey you turned on backup with.")).toBeTruthy();
+    expect(screen.getByText("Use a passkey that opens your backup.")).toBeTruthy();
     expect(labels()).toEqual(["Restore my messages", "Use a key instead", "Start fresh"]);
     expect(mainButtons()).toEqual(["Restore my messages"]);
     await tap("Restore my messages");
@@ -599,7 +599,7 @@ describe("a new key", () => {
   });
 
   it("says the phone asks for a passkey when one opens the backup", async () => {
-    await open("newKey", { passkey: true, onCancel: jest.fn() });
+    await open("newKey", { passkeys: 1, onCancel: jest.fn() });
     expect(screen.getByText(/Your phone asks for your passkey, so it opens the new backup too\.$/)).toBeTruthy();
   });
 

@@ -1,0 +1,134 @@
+import { Redirect, type Href } from "expo-router";
+import { useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
+
+import type { Passkey } from "@/auth/passkeys";
+import type { Viewer } from "@/data/types";
+import { Failure } from "@/screens/messages/backup/Page";
+import { backend } from "@/services";
+import { useLoad } from "@/shared/useLoad";
+import { formatInZone } from "@/shared/zone";
+import { colors, space } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
+import { Card } from "@/ui/Card";
+import { Screen } from "@/ui/Screen";
+import { Failed, Loading } from "@/ui/States";
+import { Text } from "@/ui/Text";
+
+import { PASSKEY_COPY as COPY } from "./passkeyCopy";
+import { PasskeyClosed } from "./PasskeyClosed";
+import { refusal } from "./refusal";
+
+/** The person's passkeys, to add to and delete from. A phone that can't use one still lists and deletes them. */
+export function PasskeyList({ viewer }: { viewer: Viewer }) {
+  const { state, reload, refresh, refreshing } = useLoad(
+    async () => {
+      const ready = await backend.passkeys.ready();
+      if (!ready.on) return null;
+      const [account, backupHere] = await Promise.all([backend.passkeys.state(), backend.backupOnHere(viewer)]);
+      return { ...account, can: ready.can, backupHere };
+    },
+    [viewer.userId],
+    "/profile/passkeys",
+  );
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [closed, setClosed] = useState(false);
+  const day = (at: string) => formatInZone(at, viewer.timeZone, { month: "long", day: "numeric", year: "numeric" });
+
+  function starting() {
+    setBusy(true);
+    setDone(null);
+    setFailure(null);
+  }
+
+  async function add() {
+    starting();
+    const added = await backend.passkeys.add(viewer);
+    setBusy(false);
+    if (!added.ok) return setFailure(refusal(added.why));
+    setDone(COPY.added);
+    setClosed(added.opensBackup === false);
+    refresh();
+  }
+
+  async function remove(passkey: Passkey) {
+    starting();
+    const gone = await backend.passkeys.delete([passkey.id]);
+    setBusy(false);
+    if (!gone) return setFailure(COPY.notDeleted);
+    setDone(COPY.deletedDone);
+    refresh();
+  }
+
+  function askToDelete(passkey: Passkey) {
+    Alert.alert(COPY.deleteTitle, passkey.opensBackup ? `${COPY.deleteBody}\n\n${COPY.opensBackup}` : COPY.deleteBody, [
+      { text: COPY.cancel, style: "cancel" },
+      { text: COPY.deleteConfirm, style: "destructive", onPress: () => void remove(passkey) },
+    ]);
+  }
+
+  function askToAdd() {
+    Alert.alert(COPY.warnTitle, COPY.warnBody, [
+      { text: COPY.cancel, style: "cancel" },
+      { text: COPY.add, onPress: () => void add() },
+    ]);
+  }
+
+  if (state.status === "ready" && !state.data) return <Redirect href={"/profile/settings" as Href} />;
+  if (closed) return <PasskeyClosed viewer={viewer} onDone={() => setClosed(false)} />;
+
+  const shown = state.status === "ready" ? state.data : null;
+  return (
+    <Screen onRefresh={refresh} refreshing={refreshing}>
+      {state.status === "loading" ? <Loading rows={1} label="Loading your passkeys" /> : null}
+      {state.status === "failed" ? <Failed what="your passkeys" reference={state.reference} onRetry={reload} /> : null}
+      {shown ? (
+        <>
+          {done ? (
+            <Text variant="bodyStrong" accessibilityRole="alert" testID="passkeys-notice">
+              {done}
+            </Text>
+          ) : null}
+          <Text variant="body" color={colors.subtle}>
+            {COPY.about}
+          </Text>
+          {shown.passkeys.length === 0 ? (
+            <Text variant="body" testID="passkeys-empty">
+              {COPY.empty}
+            </Text>
+          ) : null}
+          {shown.passkeys.map((passkey, index) => (
+            <Card key={passkey.id} style={styles.card} testID={`passkey-${index}`}>
+              <View>
+                <Text variant="heading">{passkey.name ?? COPY.unnamed}</Text>
+                <Text variant="body" color={colors.subtle}>{`Added ${day(passkey.createdAt)}`}</Text>
+                {passkey.lastUsedAt ? <Text variant="body" color={colors.subtle}>{`Last used ${day(passkey.lastUsedAt)}`}</Text> : null}
+              </View>
+              <Button
+                kind="secondary"
+                label={COPY.delete}
+                accessibilityLabel={`Delete ${passkey.name ?? COPY.unnamed}, added ${day(passkey.createdAt)}`}
+                disabled={busy}
+                onPress={() => askToDelete(passkey)}
+                testID={`passkey-delete-${index}`}
+              />
+            </Card>
+          ))}
+          <Failure message={failure} />
+          {shown.can ? (
+            <Button
+              label={COPY.add}
+              busy={busy}
+              onPress={() => (shown.deletedOpensBackup && !shown.backupHere ? askToAdd() : void add())}
+              testID="passkey-add"
+            />
+          ) : null}
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({ card: { gap: space.md } });

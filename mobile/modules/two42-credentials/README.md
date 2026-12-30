@@ -1,14 +1,21 @@
 # two42-credentials
 
-Makes and uses the person's two42 passkey, and gives the app the secret that
-locks their Messages key. A local module, linked into the app from
+Makes and uses the person's two42 passkey, to sign in and to give the app the
+secret that locks their Messages key. A local module, linked into the app from
 `mobile/modules/` with no entry in `package.json`.
 
-- `createPasskey(host, challenge, userId, name, salt, exclude)` asks the phone
-  to make a passkey, with Face ID, Touch ID or the passcode required.
+- `available()` says whether this phone can use a passkey: an iPhone with a
+  passcode, or Android 9 or later with a screen lock and Google Play services
+  or another password app.
+- `createPasskey(host, challenge, userId, name, salt, exclude, secretNeeded)`
+  asks the phone to make a passkey, with Face ID, Touch ID, a fingerprint or
+  the passcode required. With `secretNeeded`, a phone that can never give the
+  secret makes none.
 - `usePasskey(host, challenge, salt, allow)` asks for one of the passkeys in
   `allow`.
-- Both ask for the passkey's secret for `salt` through the WebAuthn PRF
+- `signIn(host, challenge, salt)` asks for any passkey the person has for the
+  host, and also gives what the server checks to sign them in.
+- All three ask for the passkey's secret for `salt` through the WebAuthn PRF
   extension: the same passkey and salt always give the same 32 bytes, and only
   the passkey can give them.
 
@@ -34,11 +41,18 @@ restoring offers **Try again** first.
   Associated Domains entitlement names it as `webcredentials:<host>`, and the
   host's `/.well-known/apple-app-site-association` names the app under
   `webcredentials`. Without both, every request fails.
-- The secret is needed, so it runs on iOS 18 or later; earlier versions answer
-  `failed` with `TooOld`.
+- On Android the host's `/.well-known/assetlinks.json` names the app instead,
+  with `delegate_permission/common.get_login_creds`.
+- iOS gives the secret on iOS 18 or later. Before it, `signIn` and a
+  `createPasskey` without `secretNeeded` still work, with no secret, and the
+  rest answer `failed` with `TooOld`. Before iOS 17.4 the phone can't be told
+  which passkeys to leave alone, so `createPasskey` with an `exclude` list
+  answers `TooOld` too.
+- On Android the password app answers with one piece of JSON that has the secret
+  in it. The Kotlin module takes that apart, so it never reaches JavaScript.
 - Nothing here keeps, logs or sends the secret.
 
-`credentials` is null in a build without the module, which today includes
-Android. The app then turns on backup with a key instead.
+`credentials` is null in a build without the module. The app then turns on
+backup with a key, and shows nothing about signing in with a passkey.
 
 `src/data/messages/passkey.ts` is the only caller.

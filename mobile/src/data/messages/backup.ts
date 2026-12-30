@@ -30,24 +30,35 @@ export function backupKeyIdName(profileId: string): string {
 /** The Messages key sealed for one passkey: its credential id, and what its secret opens. */
 export type SealedKey = { id: string; sealed: Uint8Array };
 
+/** `unproven` when it is only what the server held at a restore: nothing here made or opened it. */
+export type HeldPasskey = SealedKey & { unproven?: boolean };
+
 /**
- * `passkey` is stored with the backup, so an upload tried again after a lost answer stores it too.
+ * `passkeys` are stored with the backup, so an upload tried again after a lost answer stores them too.
  * `replaces` names the backups that first upload was to take the place of, so one tried again
  * leaves any other alone. `unseen` until the person has copied, shared or closed the page with this key.
- * `unproven` when `passkey` is only what the server held at a restore by key: nothing here opened it.
  */
 export type HeldKeyId = {
   keyId: string;
   confirmed: boolean;
-  passkey?: SealedKey;
+  passkeys?: HeldPasskey[];
   replaces?: string[];
   unseen?: boolean;
-  unproven?: boolean;
 };
 
-export function heldKeyIdBytes({ passkey, ...held }: HeldKeyId): Uint8Array {
-  const kept = passkey ? { id: passkey.id, sealed: toBytea(passkey.sealed) } : undefined;
-  return new TextEncoder().encode(JSON.stringify({ ...held, passkey: kept }));
+export function heldKeyIdBytes({ passkeys, ...held }: HeldKeyId): Uint8Array {
+  const kept = passkeys?.map(({ id, sealed, unproven }) => ({ id, sealed: toBytea(sealed), unproven: unproven || undefined }));
+  return new TextEncoder().encode(JSON.stringify({ ...held, passkeys: kept?.length ? kept : undefined }));
+}
+
+type KeptPasskey = { id?: unknown; sealed?: unknown; unproven?: unknown };
+
+function heldPasskeys(kept: unknown): HeldPasskey[] {
+  if (!Array.isArray(kept)) return [];
+  return (kept as (KeptPasskey | null)[]).flatMap((one) => {
+    const sealed = fromBytea(one?.sealed);
+    return sealed && typeof one?.id === "string" ? [{ id: one.id, sealed, ...(one.unproven === true ? { unproven: true } : {}) }] : [];
+  });
 }
 
 export function parseHeldKeyId(bytes: Uint8Array | null): HeldKeyId | null {
@@ -56,21 +67,21 @@ export function parseHeldKeyId(bytes: Uint8Array | null): HeldKeyId | null {
     const held = JSON.parse(new TextDecoder().decode(bytes)) as {
       keyId?: unknown;
       confirmed?: unknown;
-      passkey?: { id?: unknown; sealed?: unknown };
+      passkeys?: unknown;
+      /** What versions that knew of one passkey kept, and whether they had opened it. */
+      passkey?: KeptPasskey;
       replaces?: unknown;
       unseen?: unknown;
       unproven?: unknown;
     };
     if (typeof held.keyId !== "string" || !isUuid(held.keyId)) return null;
-    const sealed = fromBytea(held.passkey?.sealed);
-    const id = held.passkey?.id;
+    const passkeys = heldPasskeys(held.passkeys ?? (held.passkey ? [{ ...held.passkey, unproven: held.unproven }] : []));
     return {
       keyId: held.keyId,
       confirmed: held.confirmed === true,
-      ...(sealed && typeof id === "string" ? { passkey: { id, sealed } } : {}),
+      ...(passkeys.length > 0 ? { passkeys } : {}),
       ...(Array.isArray(held.replaces) ? { replaces: held.replaces.filter(isUuid) } : {}),
       ...(held.unseen === true ? { unseen: true } : {}),
-      ...(held.unproven === true ? { unproven: true } : {}),
     };
   } catch {
     return null;

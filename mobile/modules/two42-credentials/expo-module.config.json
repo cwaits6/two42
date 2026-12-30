@@ -1,6 +1,9 @@
 {
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "modules": ["Two42CredentialsModule"]
+  },
+  "android": {
+    "modules": ["app.two42.credentials.Two42CredentialsModule"]
   }
 }

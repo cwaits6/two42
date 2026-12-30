@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { PASSKEY_SALT } from "./passkey";
-import { createSupabaseMessages } from "./supabase";
+import { createPhonePasskeys, createSupabaseMessages } from "./supabase";
 import { fakePasskeys } from "./testPasskeys";
 import { fakeChurch, phone } from "./testWorld";
 
@@ -36,15 +36,15 @@ it("the app makes and uses passkeys through the phone, the web app's host and th
   const client = { auth: { passkey: f.auth } } as unknown as SupabaseClient;
 
   const ann = (mockPhone.current = phone(church, ANN, 1));
-  const messages = createSupabaseMessages(client);
+  const messages = createSupabaseMessages(client, createPhonePasskeys(client));
   await expect(messages.setUpMessages(ann.viewer)).resolves.toEqual({ ok: true });
   await expect(messages.turnOnBackup(ann.viewer, "passkey")).resolves.toMatchObject({ ok: true, stored: true });
   expect(f.auth.startRegistration).toHaveBeenCalledTimes(1);
-  expect(f.native.createPasskey).toHaveBeenCalledWith("app.two42.io", expect.any(String), expect.any(String), expect.any(String), PASSKEY_SALT, []);
+  expect(f.native.createPasskey).toHaveBeenCalledWith("app.two42.io", expect.any(String), expect.any(String), expect.any(String), PASSKEY_SALT, [], true);
   expect(f.auth.verifyRegistration).toHaveBeenCalledTimes(1);
 
   const next = (mockPhone.current = phone(church, ANN, 2));
-  const restored = createSupabaseMessages(client);
+  const restored = createSupabaseMessages(client, createPhonePasskeys(client));
   await expect(restored.setUpMessages(next.viewer)).resolves.toEqual({ ok: true });
   await expect(restored.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: true });
   expect(f.native.usePasskey).toHaveBeenCalledWith("app.two42.io", Buffer.alloc(32, 5).toString("base64url"), PASSKEY_SALT, f.registered);

@@ -15,7 +15,20 @@ export type PasskeyMade = {
 
 export type PasskeyUsed = { result: "ok"; id: string; secret?: string };
 
+/** What the server checks to sign the person in, and the secret when the password app gave it. */
+export type PasskeySignedIn = {
+  result: "ok";
+  id: string;
+  clientDataJSON: string;
+  authenticatorData: string;
+  signature: string;
+  userHandle: string;
+  secret?: string;
+};
+
 export type NativeCredentials = {
+  /** Whether this phone can make and use a passkey at all. */
+  available(): boolean;
   /** `excluded` when one of the `exclude` passkeys is already in the person's password app. */
   createPasskey(
     host: string,
@@ -24,9 +37,13 @@ export type NativeCredentials = {
     name: string,
     salt: string,
     exclude: string[],
+    /** Whether a passkey is of no use without its secret, so a phone that can never give one makes none. */
+    secretNeeded: boolean,
   ): Promise<PasskeyMade | PasskeyStopped | { result: "excluded" }>;
   /** Uses one of the `allow` passkeys, for its secret. */
   usePasskey(host: string, challenge: string, salt: string, allow: string[]): Promise<PasskeyUsed | PasskeyStopped>;
+  /** Uses any passkey the person has for the host, to sign in, and asks for its secret in the same request. */
+  signIn(host: string, challenge: string, salt: string): Promise<PasskeySignedIn | PasskeyStopped>;
 };
 
 /** Makes and uses the person's passkey. Null in a build without the module. */

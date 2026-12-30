@@ -1,14 +1,15 @@
 import * as Notifications from "expo-notifications";
 import { Stack, usePathname, useRouter, type Href } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 
 import { logWarn } from "@/log";
 import { MemberProvider, useMember } from "@/member/MemberContext";
 import { needsSetup } from "@/member/needsSetup";
+import { PasskeyOffer } from "@/screens/passkeys/PasskeyOffer";
 import { shouldExplain, syncRegistration } from "@/push/notifications";
 import { openTap } from "@/push/routing";
-import { activeGroup, pushDevices } from "@/services";
+import { activeGroup, backend, pushDevices } from "@/services";
 import { pendingLinks } from "@/shared/pendingLinks";
 import { useStackOptions } from "@/ui/stackOptions";
 
@@ -86,6 +87,29 @@ function usePendingLink(ready: boolean) {
   }, [ready, router]);
 }
 
+/** Signing in with a passkey may have brought what opens the person's Messages backup; it is tried here, once. */
+function useRestoreAfterSignIn() {
+  const { viewer } = useMember();
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (viewer) void backend.restoreAfterSignIn(viewer);
+    else backend.passkeys.forgetSignIn();
+  }, [viewer]);
+}
+
+/** Nothing of the member area opens until the offer of a passkey is answered. */
+function Offered() {
+  const { viewer } = useMember();
+  useRestoreAfterSignIn();
+  return (
+    <PasskeyOffer viewer={viewer}>
+      <MemberStack />
+    </PasskeyOffer>
+  );
+}
+
 function MemberStack() {
   const { viewer } = useMember();
   const inSetup = needsSetup(viewer);
@@ -142,7 +166,7 @@ function MemberStack() {
 export default function MemberLayout() {
   return (
     <MemberProvider>
-      <MemberStack />
+      <Offered />
     </MemberProvider>
   );
 }

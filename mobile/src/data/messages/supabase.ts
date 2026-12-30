@@ -12,7 +12,7 @@ import * as mlsModule from "../../../modules/two42-mls";
 import type { Mls } from "./device";
 import { messagesMls } from "./devMls";
 import { createMessages, type Foreground } from "./index";
-import { createPasskeys } from "./passkey";
+import { createPasskeys, type Passkeys } from "./passkey";
 import { nativePhotoDeps } from "./photosNative";
 import { createMessagesServer } from "./server";
 import type { MessagesBackend } from "./types";
@@ -26,14 +26,28 @@ const foreground: Foreground = {
   },
 };
 
-export function createSupabaseMessages(client: SupabaseClient): MessagesBackend {
+/** The phone's passkeys, made once: Messages takes the secret that signing in left in them. */
+export function createPhonePasskeys(client: SupabaseClient): Passkeys {
+  return createPasskeys({
+    native: credentials,
+    host: keyHost(),
+    auth: () => client.auth.passkey,
+    async registered(id) {
+      const { data, error } = await client.rpc("passkey_registered", { _credential_id: id });
+      return error || typeof data !== "boolean" ? null : data;
+    },
+    random: getRandomBytes,
+  });
+}
+
+export function createSupabaseMessages(client: SupabaseClient, passkeys: Passkeys): MessagesBackend {
   return createMessages({
     server: createMessagesServer(client),
     // The module's device handle is a branded number; the engine only passes it back.
     mls: messagesMls(mlsModule as unknown as Mls, messagesFolder, __DEV__),
     folder: messagesFolder,
     photos: nativePhotoDeps(client),
-    passkeys: createPasskeys({ native: credentials, host: keyHost(), auth: () => client.auth.passkey, random: getRandomBytes }),
+    passkeys,
     foreground,
     newId: randomUUID,
     share: createMessageShare(messagesFolder),

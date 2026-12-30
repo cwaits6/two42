@@ -1,0 +1,5 @@
+# The sign-in page is left out: every flow opens it, so a change to it runs them all.
+passkeys|mobile/src/screens/passkeys/*
+passkeys|mobile/src/app/(member)/profile/passkeys.tsx
+passkeys|mobile/src/auth/passkeys.ts
+passkeys|mobile/src/demo/passkeys.ts

@@ -563,7 +563,7 @@ describe("a backup a passkey opens", () => {
     expect(made.stored).toBe(true);
     expect(f.native.createPasskey).toHaveBeenCalledTimes(1);
     expect(f.native.usePasskey).not.toHaveBeenCalled();
-    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkey: true });
+    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
     await expect(n.backupPrompt(next.viewer)).resolves.toBe("restore");
     // Restoring asks the sign-in server for nothing, so it works while passkeys are off there.
     f.behaves.server = { name: "AuthApiError", status: 404, code: "passkey_disabled" };
@@ -572,7 +572,7 @@ describe("a backup a passkey opens", () => {
     const view = await n.openConversation(next.viewer, id);
     await settled();
     expect(view.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "Hi Ann", "Dinner"]);
-    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkey: true });
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
   });
 
   it.each(["stored", "still waiting on this phone"])(
@@ -602,7 +602,7 @@ describe("a backup a passkey opens", () => {
       const view = await again.openConversation(ann.viewer, id);
       await settled();
       expect(view.get().messages.map((m) => m.text)).toEqual(expect.arrayContaining(["Hello Ben", "Hi Ann", "Dinner"]));
-      await expect(again.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkey: true });
+      await expect(again.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
     },
   );
 
@@ -610,7 +610,7 @@ describe("a backup a passkey opens", () => {
     const { ann, a, next, n } = await onWithPasskey();
     const key = await keyOn(a, ann.viewer);
     await expect(n.restoreBackup(next.viewer, savedKey(key))).resolves.toEqual({ ok: true });
-    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkey: true });
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
     await expect(n.backupKey(next.viewer)).resolves.toEqual({ ok: true, key, stored: true });
   });
 
@@ -655,7 +655,7 @@ describe("a backup a passkey opens", () => {
     await expect(a.turnOnBackup(ann.viewer, "passkey")).resolves.toEqual({ ok: false, why: "declined" });
     expect(c.backups.has(ANN)).toBe(false);
     expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
-    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkey: false });
+    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkeys: 0 });
     await expect(a.turnOnBackup(ann.viewer, "passkey")).resolves.toMatchObject({ ok: true });
   });
 
@@ -688,7 +688,7 @@ describe("a backup a passkey opens", () => {
     await settled();
     ann.advance(BACKUP_AFTER_MS);
     await settled();
-    expect(c.backupPasskeys.get(ANN)?.id).toBe(f.registered[0]);
+    expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual([f.registered[0]]);
     const next = phone(c, ANN, 3);
     next.passkeys.value = f.passkeys();
     const n = next.start();
@@ -704,15 +704,15 @@ describe("a backup a passkey opens", () => {
     const restarted = ann.restart();
     ann.loseBackups.value = false;
     await restarted.setUpMessages(ann.viewer);
-    await expect(restarted.backupStatus(ann.viewer)).resolves.toEqual({ state: "waiting", passkey: true });
+    await expect(restarted.backupStatus(ann.viewer)).resolves.toEqual({ state: "waiting", passkeys: 1 });
     expect(c.backups.has(ANN)).toBe(false);
     if (when === "at sign-out") await restarted.forgetMessages(ANN);
     else {
       ann.advance(BACKUP_AFTER_MS);
       await settled();
-      await expect(restarted.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkey: true });
+      await expect(restarted.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
     }
-    expect(c.backupPasskeys.get(ANN)?.id).toBe(f.registered[0]);
+    expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual([f.registered[0]]);
   });
 
   it("a new key made while the backup still waits asks for its passkey too", async () => {
@@ -723,8 +723,8 @@ describe("a backup a passkey opens", () => {
     ann.loseBackups.value = false;
     await expect(a.makeNewKey(ann.viewer)).resolves.toMatchObject({ ok: true, stored: true });
     expect(f.native.usePasskey).toHaveBeenCalledTimes(1);
-    expect(c.backupPasskeys.get(ANN)?.id).toBe(f.registered[0]);
-    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkey: true });
+    expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual([f.registered[0]]);
+    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
   });
 
   it.each(["made a new key", "turned backup off"])("shows no key once another phone %s, and turns backup off here", async (what) => {
@@ -736,7 +736,7 @@ describe("a backup a passkey opens", () => {
     await expect(a.backupKey(ann.viewer)).resolves.toEqual({ ok: false, why: "changed" });
     await expect(a.backupStatus(ann.viewer)).resolves.toEqual({
       state: "off",
-      passkey: false,
+      passkeys: 0,
       ...(what === "made a new key" ? { stored: "passkey" } : {}),
     });
   });
@@ -789,7 +789,7 @@ describe("a backup a passkey opens", () => {
     f.behaves.next.push({ result: "declined" }, { result: "failed", code: "TooOld" });
     await expect(n.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: false, why: "declined" });
     await expect(n.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: false, why: "needs_key" });
-    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkey: false, stored: "passkey" });
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkeys: 0, stored: "passkey" });
     await expect(n.restoreBackup(next.viewer, await keyOn(a, ann.viewer))).resolves.toEqual({ ok: true });
   });
 
@@ -827,16 +827,222 @@ describe("a backup a passkey opens", () => {
     await expect(n.backupPrompt(next.viewer)).resolves.toBe("restoreKey");
     await expect(n.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: false, why: "needs_key" });
     await expect(n.restoreBackup(next.viewer, made.key)).resolves.toEqual({ ok: true });
-    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkey: false });
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkeys: 0 });
     expect(f.native.usePasskey).not.toHaveBeenCalled();
   });
 
-  it("without the module, as on Android today, a key does it all", async () => {
+  it("without the module, a key does it all", async () => {
     const { c, ann, a } = await talking(null);
     await expect(a.turnOnBackup(ann.viewer, "passkey")).resolves.toEqual({ ok: false, why: "needs_key" });
     const made = await a.turnOnBackup(ann.viewer, "key");
     if (!made.ok) throw new Error("not on");
     await expect(opens(c, made.key, 4)).resolves.toEqual({ ok: true });
+  });
+});
+
+describe("several passkeys and one backup", () => {
+  /** Ann's phone with backup on by one passkey, and a second made there since. */
+  async function withSecond(secret: "always" | "on_use" | "never" = "always") {
+    const f = fakePasskeys();
+    const world = await talking(f.passkeys());
+    const passkeys = world.ann.passkeys.value!;
+    if (!(await world.a.turnOnBackup(world.ann.viewer, "passkey")).ok) throw new Error("not on");
+    const [first] = f.registered;
+    // Deleted from the password app's list for a moment, so it makes another.
+    f.kept.delete(first);
+    f.behaves.secret = secret;
+    const added = await passkeys.add();
+    if (!added.ok) throw new Error("not added");
+    f.kept.add(first);
+    const newPhone = async (seed: number, only: string) => {
+      const next = phone(world.c, ANN, seed);
+      f.kept.clear();
+      f.kept.add(only);
+      next.passkeys.value = f.passkeys();
+      const n = next.start();
+      return { next, n };
+    };
+    return { ...world, f, first, added, passkeys, newPhone };
+  }
+
+  it("a passkey added here opens the backup on a new phone, and so does the one before it", async () => {
+    const { c, ann, a, first, added, newPhone } = await withSecond();
+    const before = c.backupPasskeys.get(ANN)![0];
+    await expect(a.openBackupWith(ann.viewer, { id: added.id, secret: added.secret! })).resolves.toBe(true);
+    expect(c.backupPasskeys.get(ANN)).toEqual([before, { id: added.id, sealed: expect.any(Uint8Array) }]);
+    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkeys: 2 });
+    for (const [seed, id] of [[4, first], [5, added.id]] as const) {
+      const { next, n } = await newPhone(seed, id);
+      await expect(n.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: true });
+    }
+  });
+
+  it("adds one to a backup only a key opened", async () => {
+    const f = fakePasskeys();
+    const { c, ann, a } = await talking(f.passkeys());
+    await a.turnOnBackup(ann.viewer, "key");
+    const added = await ann.passkeys.value!.add();
+    if (!added.ok) throw new Error("not added");
+    await expect(a.openBackupWith(ann.viewer, { id: added.id, secret: added.secret! })).resolves.toBe(true);
+    expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual([added.id]);
+  });
+
+  it.each(["the server can't be reached", "another phone made a new key", "backup is off"])("changes nothing when %s", async (when) => {
+    const { c, ann, a, added } = await withSecond();
+    if (when === "the server can't be reached") ann.online.value = false;
+    if (when === "another phone made a new key") c.backupKeys.set(ANN, "e0000000-0000-4000-8000-000000000001");
+    if (when === "backup is off") await a.turnOffBackup(ann.viewer);
+    const before = [c.backups.get(ANN), JSON.stringify(c.backupPasskeys.get(ANN))];
+    await expect(a.openBackupWith(ann.viewer, { id: added.id, secret: added.secret! })).resolves.toBe(false);
+    expect([c.backups.get(ANN), JSON.stringify(c.backupPasskeys.get(ANN))]).toEqual(before);
+  });
+
+  it("goes with a backup still waiting to be stored", async () => {
+    const f = fakePasskeys();
+    const { c, ann, a } = await talking(f.passkeys());
+    ann.loseBackups.value = true;
+    await a.turnOnBackup(ann.viewer, "passkey");
+    f.kept.clear();
+    const added = await ann.passkeys.value!.add();
+    if (!added.ok) throw new Error("not added");
+    await expect(a.openBackupWith(ann.viewer, { id: added.id, secret: added.secret! })).resolves.toBe(true);
+    expect(c.backups.has(ANN)).toBe(false);
+    ann.loseBackups.value = false;
+    ann.advance(BACKUP_AFTER_MS);
+    await settled();
+    expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual(f.registered);
+  });
+
+  it("a phone puts back its own copy, and leaves one another phone added", async () => {
+    const { c, ann, a, added } = await withSecond();
+    const theirs = { id: "b3RoZXI", sealed: new Uint8Array([1, 2]) };
+    await a.openBackupWith(ann.viewer, { id: added.id, secret: added.secret! });
+    const [first, second] = c.backupPasskeys.get(ANN)!;
+    c.backupPasskeys.set(ANN, [theirs, first]);
+    await a.backupPrompt(ann.viewer);
+    await settled();
+    expect(c.backupPasskeys.get(ANN)).toEqual([theirs, first, second]);
+  });
+
+  describe("a new key", () => {
+    async function both() {
+      const world = await withSecond();
+      await world.a.openBackupWith(world.ann.viewer, { id: world.added.id, secret: world.added.secret! });
+      world.f.native.usePasskey.mockClear();
+      world.ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+      return world;
+    }
+
+    it("asks for each passkey in turn, and all those confirmed open it", async () => {
+      const { c, ann, a, f, first, added } = await both();
+      const made = await a.makeNewKey(ann.viewer);
+      expect(made).toMatchObject({ ok: true, stored: true });
+      expect(made).not.toHaveProperty("dropped");
+      expect(f.native.usePasskey.mock.calls.map((call) => call[3])).toEqual([[first], [added.id]]);
+      expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual([first, added.id]);
+    });
+
+    it("drops the one the person didn't confirm, and says so", async () => {
+      const { c, ann, a, f, first, added, newPhone } = await both();
+      f.behaves.next.push({ result: "declined" });
+      await expect(a.makeNewKey(ann.viewer)).resolves.toMatchObject({ ok: true, dropped: true });
+      expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual([added.id]);
+      const gone = await newPhone(4, first);
+      await expect(gone.n.restoreWithPasskey(gone.next.viewer)).resolves.toMatchObject({ ok: false });
+      const kept = await newPhone(5, added.id);
+      await expect(kept.n.restoreWithPasskey(kept.next.viewer)).resolves.toEqual({ ok: true });
+    });
+
+    it("isn't made when none is confirmed", async () => {
+      const { c, ann, a, f } = await both();
+      const before = [c.backups.get(ANN), c.backupKeys.get(ANN), c.backupPasskeys.get(ANN)];
+      f.behaves.next.push({ result: "declined" }, { result: "failed", code: "TooOld" });
+      await expect(a.makeNewKey(ann.viewer)).resolves.toEqual({ ok: false, why: "declined" });
+      expect([c.backups.get(ANN), c.backupKeys.get(ANN), c.backupPasskeys.get(ANN)]).toEqual(before);
+    });
+  });
+});
+
+describe("signing in with a passkey on a new phone", () => {
+  async function signedIn() {
+    const f = fakePasskeys();
+    const world = await talking(f.passkeys());
+    if (!(await world.a.turnOnBackup(world.ann.viewer, "passkey")).ok) throw new Error("not on");
+    const next = phone(world.c, ANN, 3);
+    next.passkeys.value = f.passkeys();
+    await next.passkeys.value.signIn();
+    jest.clearAllMocks();
+    return { ...world, f, next, n: next.start() };
+  }
+
+  it("brings the messages back with no second request, and Messages waits for it", async () => {
+    const { f, next, n, id } = await signedIn();
+    const restoring = n.restoreAfterSignIn(next.viewer);
+    await expect(n.backupPrompt(next.viewer)).resolves.toBe("none");
+    await restoring;
+    expect(f.native.usePasskey).not.toHaveBeenCalled();
+    expect(f.native.signIn).not.toHaveBeenCalled();
+    const view = await n.openConversation(next.viewer, id);
+    await settled();
+    expect(view.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "Hi Ann", "Dinner"]);
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
+    expect(next.passkeys.value!.takeSignIn()).toBeNull();
+  });
+
+  it("tries once: after a failure the restore page asks, as before", async () => {
+    const { f, next, n } = await signedIn();
+    const fetch = next.server.fetchBackup;
+    next.server.fetchBackup = async () => null;
+    await n.restoreAfterSignIn(next.viewer);
+    next.server.fetchBackup = fetch;
+    await expect(n.backupPrompt(next.viewer)).resolves.toBe("restore");
+    expect(next.passkeys.value!.takeSignIn()).toBeNull();
+    await expect(n.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: true });
+    expect(f.native.usePasskey).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["is waiting for approval", "has Messages off", "signed in with a passkey that opens nothing", "signed out"])(
+    "restores nothing, sets nothing up and keeps no secret for a person who %s",
+    async (who) => {
+      const { c, next, n } = await signedIn();
+      const viewer = who === "is waiting for approval" ? { ...next.viewer, role: "pending" as const } : next.viewer;
+      if (who === "has Messages off") next.server.enabled = async () => false;
+      if (who === "signed in with a passkey that opens nothing") c.backupPasskeys.set(ANN, []);
+      if (who === "signed out") await n.forgetMessages(ANN);
+      const fetched = jest.spyOn(next.server, "fetchBackup");
+      await n.restoreAfterSignIn(viewer);
+      expect(fetched).not.toHaveBeenCalled();
+      expect(next.keychain.size).toBe(0);
+      expect(next.passkeys.value!.takeSignIn()).toBeNull();
+    },
+  );
+
+  it("leaves a phone that started fresh as it is", async () => {
+    const { next, n } = await signedIn();
+    const held = next.passkeys.value!.takeSignIn;
+    next.passkeys.value!.takeSignIn = () => null;
+    await n.setUpMessages(next.viewer);
+    await n.startFresh(next.viewer);
+    next.passkeys.value!.takeSignIn = held;
+    const fetched = jest.spyOn(next.server, "fetchBackup");
+    await n.restoreAfterSignIn(next.viewer);
+    expect(fetched).not.toHaveBeenCalled();
+  });
+});
+
+describe("whether this phone keeps a backup", () => {
+  it("is told without opening Messages, one still waiting included", async () => {
+    const f = fakePasskeys();
+    const { c, ann, a } = await talking(f.passkeys());
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe(false);
+    ann.loseBackups.value = true;
+    await a.turnOnBackup(ann.viewer, "passkey");
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe(true);
+    const next = phone(c, ANN, 3);
+    await expect(next.start().backupOnHere(next.viewer)).resolves.toBe(false);
+    expect(next.keychain.size).toBe(0);
+    next.mls.loadState = async () => Promise.reject(new Error("locked"));
+    await expect(next.start().backupOnHere(next.viewer)).rejects.toMatchObject({ reference: "ref" });
   });
 });
 
@@ -914,7 +1120,7 @@ describe("never loses a good backup", () => {
       };
       await expect(n.turnOnBackup(next.viewer, how)).resolves.toEqual({ ok: false, why: "failed", message: "Your backup changed on another phone. Try again." });
       await expect(opens(c, await keyOn(a, ann.viewer), 4)).resolves.toEqual({ ok: true });
-      await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkey: false, stored: "key" });
+      await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkeys: 0, stored: "key" });
     });
   });
 
@@ -976,14 +1182,14 @@ describe("never loses a good backup", () => {
 
   it.each(["passkey", "key"] as const)("Settings knows of a stored backup a %s opens, before and after Start fresh, until it is restored", async (how) => {
     const { next, n, key } = await secondPhone(how);
-    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkey: false, stored: how });
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkeys: 0, stored: how });
     await n.startFresh(next.viewer);
-    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkey: false, stored: how });
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkeys: 0, stored: how });
     next.online.value = false;
-    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkey: false, stored: "unknown" });
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "off", passkeys: 0, stored: "unknown" });
     next.online.value = true;
     await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: true });
-    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkey: how === "passkey" });
+    await expect(n.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkeys: how === "passkey" ? 1 : 0 });
   });
 
   it("Start fresh is forgotten once the phone has a backup of its own", async () => {
@@ -1164,13 +1370,13 @@ describe("never loses a good backup", () => {
 
   it.each(["passkey id", "sealed key", "both"])("puts back a %s changed on the server when Messages opens", async (what) => {
     const { c, ann, a, next, n } = await secondPhone();
-    const good = c.backupPasskeys.get(ANN)!;
+    const [good] = c.backupPasskeys.get(ANN)!;
     if (what === "both") c.backupPasskeys.delete(ANN);
-    else c.backupPasskeys.set(ANN, what === "passkey id" ? { ...good, id: "b3RoZXI" } : { ...good, sealed: good.sealed.map((b) => b ^ 1) });
+    else c.backupPasskeys.set(ANN, [what === "passkey id" ? { ...good, id: "b3RoZXI" } : { ...good, sealed: good.sealed.map((b) => b ^ 1) }]);
     await expect(n.restoreWithPasskey(next.viewer)).resolves.toMatchObject({ ok: false });
     await expect(a.backupPrompt(ann.viewer)).resolves.toBe("none");
     await settled();
-    expect(c.backupPasskeys.get(ANN)).toEqual(good);
+    expect(c.backupPasskeys.get(ANN)).toContainEqual(good);
     await expect(n.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: true });
   });
 
@@ -1192,28 +1398,28 @@ describe("never loses a good backup", () => {
 
   it("a phone that restored with the passkey puts back a passkey copy damaged since", async () => {
     const { c, next, n } = await secondPhone();
-    const good = c.backupPasskeys.get(ANN)!;
+    const [good] = c.backupPasskeys.get(ANN)!;
     await expect(n.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: true });
-    c.backupPasskeys.set(ANN, { ...good, sealed: good.sealed.map((b) => b ^ 1) });
+    c.backupPasskeys.set(ANN, [{ ...good, sealed: good.sealed.map((b) => b ^ 1) }]);
     await n.backupPrompt(next.viewer);
     await settled();
-    expect(c.backupPasskeys.get(ANN)).toEqual(good);
+    expect(c.backupPasskeys.get(ANN)).toContainEqual(good);
   });
 
   describe("a phone that restored by typing the key", () => {
     it("doesn't write a damaged passkey copy back over another phone's good one", async () => {
       const { c, ann, a, next, n, key } = await secondPhone();
-      const good = c.backupPasskeys.get(ANN)!;
-      c.backupPasskeys.set(ANN, { ...good, sealed: good.sealed.map((b) => b ^ 1) });
+      const [good] = c.backupPasskeys.get(ANN)!;
+      c.backupPasskeys.set(ANN, [{ ...good, sealed: good.sealed.map((b) => b ^ 1) }]);
       await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: true });
       await a.backupPrompt(ann.viewer);
       await settled();
-      expect(c.backupPasskeys.get(ANN)).toEqual(good);
+      expect(c.backupPasskeys.get(ANN)).toContainEqual(good);
       const restarted = next.restart();
       await restarted.backupPrompt(next.viewer);
       await settled();
-      expect(c.backupPasskeys.get(ANN)).toEqual(good);
-      await expect(restarted.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkey: true });
+      expect(c.backupPasskeys.get(ANN)).toContainEqual(good);
+      await expect(restarted.backupStatus(next.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
     });
   });
 
@@ -1226,7 +1432,7 @@ describe("never loses a good backup", () => {
       expect(kept()).toEqual(before);
       expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
       expect(ann.keychain.has(backupKeyIdName(ANN))).toBe(false);
-      await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkey: false, stored: "passkey" });
+      await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkeys: 0, stored: "passkey" });
       await expect(n.backupStatus(next.viewer)).resolves.toMatchObject({ state: "on" });
       await expect(opens(c, await keyOn(n, next.viewer), 5)).resolves.toEqual({ ok: true });
     });
@@ -1238,7 +1444,7 @@ describe("never loses a good backup", () => {
       await expect(a.makeNewKey(ann.viewer)).resolves.toMatchObject({ ok: true, stored: false });
       await expect(a.turnOffBackup(ann.viewer)).resolves.toEqual({ ok: true });
       expect(c.backups.has(ANN)).toBe(false);
-      await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkey: false });
+      await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkeys: 0 });
     });
 
     it("stays on when the server can't be reached", async () => {
@@ -1285,7 +1491,7 @@ describe("never loses a good backup", () => {
       ann.mls.deleteState = deleteState;
       const restarted = ann.restart();
       await restarted.setUpMessages(ann.viewer);
-      await expect(restarted.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkey: false });
+      await expect(restarted.backupStatus(ann.viewer)).resolves.toEqual({ state: "off", passkeys: 0 });
     });
   });
 

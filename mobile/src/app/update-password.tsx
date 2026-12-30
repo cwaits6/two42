@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { MIN_PASSWORD_LENGTH } from "@/auth/session";
+import { DeletePasskeysOffer } from "@/screens/passkeys/DeletePasskeysOffer";
 import { session } from "@/services";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -13,14 +14,16 @@ export default function UpdatePassword() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
 
   async function save() {
     setBusy(true);
     setError(null);
     const result = await session.updatePassword(password, confirm);
+    // On success the button stays busy until the app opens the member's group, or asks about their passkeys.
+    if (result.ok) return setSaved(true);
     setBusy(false);
-    // On success the session leaves recovery and the app opens the member's group.
-    if (!result.ok) setError(result.message);
+    setError(result.message);
   }
 
   return (
@@ -49,6 +52,7 @@ export default function UpdatePassword() {
         error={error}
       />
       <Button label="Save password" busy={busy} onPress={save} />
+      {saved ? <DeletePasskeysOffer onDone={() => session.finishRecovery()} /> : null}
     </Screen>
   );
 }
