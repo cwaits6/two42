@@ -1,6 +1,9 @@
-Closes T42-
+Closes #
 
-<!-- Title: feat(<scope>): <ticket title, first letter lowercased> -->
+<!-- The number of the GitHub issue this finishes, or replace the line with "No ticket".
+     For a ticket in Linear, use "Closes T42-N". -->
+
+<!-- Title: feat(<scope>): <issue title, first letter lowercased> -->
 
 ## What someone can do now
 
@@ -31,7 +34,7 @@ What was added or run. If this moves a boundary a signed-in member can see (RLS 
 ## Checklist
 
 - [ ] `npm run lint` and `npm run guard:tenancy` pass locally
-- [ ] Docs: the matching `docs-site/content/docs/` page is updated in this PR, or the PR carries the `docs-not-needed` label
+- [ ] Docs: the matching `docs-site/content/docs/` page is updated in this PR, or no page needs a change (the maintainer adds the `docs-not-needed` label)
 - [ ] Copy uses the terms in `CONTEXT.md`
 - [ ] Empty, loading, and error states exist and read differently from each other
 - [ ] New service-role client or `SECURITY DEFINER` function → documented in `docs/security/service-role-inventory.md`
