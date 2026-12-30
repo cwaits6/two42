@@ -136,9 +136,12 @@ export function LabelMembers() {
             <View style={styles.controls}>
               <Segmented options={genderOptions(shown.counts)} value={gender} onChange={setGender} />
               {roster.failed ? (
-                <Text variant="callout" color={colors.muted}>
-                  Could not load teams and labels.
-                </Text>
+                <View style={styles.rosterFailed}>
+                  <Text variant="callout" color={colors.muted}>
+                    Could not load teams and labels.
+                  </Text>
+                  <Button kind="plain" label="Try again" onPress={roster.reload} />
+                </View>
               ) : null}
               {roster.roster && roster.roster.teams.length + roster.roster.labels.length > 0 ? (
                 <AdaptiveRow style={styles.filters}>
@@ -189,7 +192,7 @@ export function LabelMembers() {
             style={[styles.bar, { paddingBottom: Platform.OS === "ios" ? Math.max(insets.bottom, space.md) : space.md }]}
             testID="label-members-bar"
           >
-            {refusal?.on === "label-members" ? (
+            {refusal?.on === "label-members" && refusal.groupId === groupId ? (
               <View style={styles.notice}>
                 <Notice notice={refusal.notice} />
               </View>
@@ -220,6 +223,7 @@ export function LabelMembers() {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.paper },
   controls: { gap: space.md },
+  rosterFailed: { alignItems: "flex-start", gap: space.sm },
   filters: { gap: space.sm, flexWrap: "wrap" },
   bar: {
     paddingTop: space.md,

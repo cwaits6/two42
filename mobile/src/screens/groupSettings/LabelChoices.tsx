@@ -17,7 +17,7 @@ import { Text } from "@/ui/Text";
 
 import { LabelDot } from "./LabelDot";
 import { CANT_LABEL } from "./LabelMembers";
-import { chosenIn, labelIndex, labelRefusal, labelSaving, labelSelection } from "./labelSelection";
+import { chosenIn, labelIndex, labelRefusal, labelSaves, labelSaving, labelSelection } from "./labelSelection";
 import { managedGroup } from "./MemberMenu";
 import { Notice, type NoticeMessage } from "./Notice";
 import { rosterChanged, rosterChanges } from "./peopleChanges";
@@ -30,7 +30,11 @@ export function LabelChoices() {
   const router = useRouter();
   const groupId = managedGroup(groups, params.group)?.groupId ?? null;
   const { state, reload, refresh, refreshing } = useLoad(
-    async () => (groupId ? backend.memberAdmin(viewer, groupId) : null),
+    async () => {
+      // Taken before the read starts, so a save that ends during it leaves the read stale.
+      const saves = labelSaves.get();
+      return groupId ? { ...(await backend.memberAdmin(viewer, groupId)), saves } : null;
+    },
     [groupId],
     "/g/[groupId]/directory",
   );
@@ -41,13 +45,8 @@ export function LabelChoices() {
 
   const admin = state.status === "ready" ? state.data : null;
   // A tap before the last save is read back would act on what the people had before it.
-  const [savedOver, setSavedOver] = useState<object | null>(null);
-  const stale = savedOver !== null && savedOver === admin;
-  // The read on screen when a save ends, which a refresh during the save may have replaced.
-  const latestAdmin = useRef(admin);
-  useEffect(() => {
-    latestAdmin.current = admin;
-  });
+  const saves = useStore(labelSaves);
+  const stale = admin !== null && admin.saves !== saves;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -66,7 +65,7 @@ export function LabelChoices() {
   }, [none]);
 
   async function toggle(labelId: string) {
-    if (!groupId || !admin || stale || labelSaving.get()) return;
+    if (!groupId || !admin || admin.saves !== labelSaves.get() || labelSaving.get()) return;
     const on = bulkLabelState(chosen, labelId, index) !== "all";
     const memberships = admin.memberships.filter((m) => chosen.has(m.profileId)).map((m) => m.id);
     labelSaving.set(true);
@@ -75,11 +74,11 @@ export function LabelChoices() {
       .labelMembers(viewer, groupId, memberships, labelId, on)
       .catch(() => ({ ok: false as const, message: on ? "Could not apply the label." : "Could not remove the label." }));
     labelSaving.set(false);
-    setSavedOver(latestAdmin.current);
+    labelSaves.set(labelSaves.get() + 1);
     if (!result.ok) {
       const refused = { ok: false, message: result.message };
       if (mounted.current) setNotice(refused);
-      else labelRefusal.set({ on: labelSelection.get().groupId ? "label-members" : "directory", notice: refused });
+      else labelRefusal.set(labelSelection.get().groupId ? { on: "label-members", groupId, notice: refused } : { on: "directory", notice: refused });
     }
     // Also after a failure: part of it may have landed, or someone chosen may have left the group.
     rosterChanged();

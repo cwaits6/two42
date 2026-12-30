@@ -365,7 +365,11 @@ run_once() {
   shift 3
   # The largest size newer Android versions offer; this one takes it too.
   [ "$size" = large ] || scale=2.0
-  device settings put system font_scale "$scale"
+  # Said here, as the caller's `if` turns off `set -e` in this function.
+  if ! device settings put system font_scale "$scale"; then
+    echo "$label: could not set the text size" | tee -a "$OUT/devices.txt"
+    return 1
+  fi
   for pair in "$@"; do extra+=(-e "$pair"); done
   started=$(date +%s)
   # In the background and waited for, so a signal to this script is acted on

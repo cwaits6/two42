@@ -18,8 +18,13 @@ export const labelSelection = createStore<{ groupId: string | null; chosen: Read
 /** Whether a label is being saved. Kept here because the sheet can close, and open again, before the save ends. */
 export const labelSaving = createStore(false);
 
+/** How many label saves have ended. Labels read before the latest one may show what it replaced. */
+export const labelSaves = createStore(0);
+
 /** Why a label wasn't saved, when its sheet closed first: for Label members while it is open, else for the Directory. */
-export const labelRefusal = createStore<{ on: "label-members" | "directory"; notice: NoticeMessage } | null>(null);
+export const labelRefusal = createStore<
+  ({ on: "label-members"; groupId: string } | { on: "directory" }) & { notice: NoticeMessage } | null
+>(null);
 
 /** The chosen people who are still in the group, so one who left is neither counted nor labeled. */
 export function chosenIn(

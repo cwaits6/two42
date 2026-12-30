@@ -237,6 +237,61 @@ describe("Label members", () => {
     await waitFor(() => expect(choice("Men").props.accessibilityState).toEqual({ checked: true, disabled: false }));
   });
 
+  it("holds a sheet opened during a save when the labels can't be read back", async () => {
+    let finish: (result: { ok: true }) => void = () => {};
+    b.labelMembers.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const page = (sheet: boolean) => (
+      <GroupContext.Provider value={{ viewer, group: leader }}>
+        <LabelMembers />
+        {sheet ? <LabelChoices /> : null}
+      </GroupContext.Provider>
+    );
+    const shown = await render(page(true));
+    await choose("a");
+    await enabled("Men");
+    await fireEvent.press(choice("Men"));
+    await shown.rerender(page(false));
+    await shown.rerender(page(true));
+    await screen.findByTestId("label-choice-Men");
+    const read = b.memberAdmin.getMockImplementation()!;
+    b.memberAdmin.mockRejectedValue(new ReadError("ref"));
+    await act(async () => finish({ ok: true }));
+    expect(await screen.findByText("Could not load teams and labels.")).toBeTruthy();
+    expect(choice("Men").props.accessibilityState.disabled).toBe(true);
+    b.memberAdmin.mockImplementation(read);
+    await fireEvent.press(screen.getByText("Try again"));
+    await enabled("Men");
+  });
+
+  it("doesn't show one group's failed save on another group's Label members", async () => {
+    let finish: (result: { ok: false; message: string }) => void = () => {};
+    b.labelMembers.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    mockGroups = [leader, { ...leader, groupId: "g2", name: "Group B" }];
+    const shown = await both();
+    await choose("a");
+    await enabled("Men");
+    await fireEvent.press(choice("Men"));
+    await shown.unmount();
+    mockParams = { group: "g2" };
+    await show(<LabelMembers />);
+    await screen.findByTestId("label-person-a");
+    await act(async () => finish({ ok: false, message: "Could not apply the label." }));
+    expect(screen.queryByText("Could not apply the label.")).toBeNull();
+  });
+
+  it("offers to load teams and labels again when they can't be read", async () => {
+    applied = { b: ["l1"] };
+    directoryFilter.set({ groupId: "g1", filter: { teamIds: new Set(), labelIds: new Set(["l1"]) } });
+    const read = b.groupRoster.getMockImplementation()!;
+    b.groupRoster.mockRejectedValue(new ReadError("ref"));
+    await show(<LabelMembers />);
+    expect(await screen.findByText("Could not load teams and labels.")).toBeTruthy();
+    b.groupRoster.mockImplementation(read);
+    await fireEvent.press(screen.getByText("Try again"));
+    await waitFor(() => expect(screen.queryAllByTestId(/^label-person-/)).toHaveLength(1));
+    expect(screen.queryByText("Could not load teams and labels.")).toBeNull();
+  });
+
   it("leaves why for the Directory when Label members closed too", async () => {
     let finish: (result: { ok: false; message: string }) => void = () => {};
     b.labelMembers.mockReturnValue(new Promise((resolve) => (finish = resolve)));

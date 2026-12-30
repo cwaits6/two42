@@ -120,7 +120,7 @@ describe("Labels on the Directory", () => {
     await show();
     await act(async () => labelRefusal.set({ on: "directory", notice: { ok: false, message: "Could not apply the label." } }));
     expect(screen.getByText("Could not apply the label.")).toBeTruthy();
-    await act(async () => labelRefusal.set({ on: "label-members", notice: { ok: false, message: "Could not remove the label." } }));
+    await act(async () => labelRefusal.set({ on: "label-members", groupId: "g1", notice: { ok: false, message: "Could not remove the label." } }));
     expect(screen.queryByText("Could not remove the label.")).toBeNull();
   });
 });
