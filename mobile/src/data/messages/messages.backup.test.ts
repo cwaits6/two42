@@ -898,6 +898,15 @@ describe("several passkeys and one backup", () => {
     expect([c.backups.get(ANN), JSON.stringify(c.backupPasskeys.get(ANN))]).toEqual(before);
   });
 
+  it("says a passkey doesn't open the backup when the server refuses to store it", async () => {
+    const { c, ann, a, added } = await withSecond();
+    const before = [...c.backupPasskeys.get(ANN)!];
+    const savePasskey = jest.spyOn(ann.server, "savePasskey").mockResolvedValueOnce(false);
+    await expect(a.openBackupWith(ann.viewer, { id: added.id, secret: added.secret! })).resolves.toBe(false);
+    expect(savePasskey).toHaveBeenCalledTimes(1);
+    expect(c.backupPasskeys.get(ANN)).toEqual(before);
+  });
+
   it("goes with a backup still waiting to be stored", async () => {
     const f = fakePasskeys();
     const { c, ann, a } = await talking(f.passkeys());
