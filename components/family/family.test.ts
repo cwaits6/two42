@@ -58,12 +58,13 @@ async function click(name: string) {
   if (!found) throw new Error(`No button named ${name}`);
   await act(async () => found.click());
 }
+const show = (hidden: boolean) => act(async () => root.render(createElement(FamilyCard, { hidden })));
 async function mount(rows: FamilyRow[] | Answer = []) {
   answers.my_family = Array.isArray(rows) ? ok(rows) : rows;
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root.render(createElement(FamilyCard)));
+  await show(false);
 }
 const input = () => document.getElementById("family-person") as HTMLInputElement | null;
 async function type(value: string) {
@@ -123,6 +124,18 @@ describe("the Family card on My profile", () => {
     document.body.innerHTML = "";
     await mount([row("1", "Pat", { viewer_hidden: true }), row("2", "Sue", { kind: "sent", viewer_hidden: true })]);
     expect(text().split(own)).toHaveLength(2);
+  });
+
+  it("reads the rows again once the person saves that they hide, or no longer do", async () => {
+    const own = "You're hidden from the directory. Other people don't see this.";
+    await mount([row("1", "Pat")]);
+    expect(text()).not.toContain(own);
+    answers.my_family = ok([row("1", "Pat", { viewer_hidden: true })]);
+    await show(true);
+    expect(text()).toContain(own);
+    answers.my_family = ok([row("1", "Pat")]);
+    await show(false);
+    expect(text()).not.toContain(own);
   });
 
   it("accepts and cancels at once, with no message: the list is read again", async () => {

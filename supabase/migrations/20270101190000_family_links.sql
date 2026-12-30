@@ -513,12 +513,12 @@ as $$
     and (p.family_id is null or p.family_id is distinct from c.family_id);
 $$;
 
--- Matches a part of a name, or a first and last name typed together.
-create function public.family_name_matches(_first text, _preferred text, _last text, _query text) returns boolean
+-- Matches a part of a name, or the whole of it as two42 shows it, suffix included.
+create function public.family_name_matches(_first text, _preferred text, _last text, _suffix text, _query text) returns boolean
   language sql immutable security invoker set search_path = ''
 as $$
-  select pg_catalog.strpos(pg_catalog.lower(pg_catalog.concat_ws(' ', _first, _last)), q) > 0
-      or pg_catalog.strpos(pg_catalog.lower(pg_catalog.concat_ws(' ', _preferred, _last)), q) > 0
+  select pg_catalog.strpos(pg_catalog.lower(pg_catalog.concat_ws(' ', _first, _last, _suffix)), q) > 0
+      or pg_catalog.strpos(pg_catalog.lower(pg_catalog.concat_ws(' ', _preferred, _last, _suffix)), q) > 0
   from pg_catalog.lower(pg_catalog.regexp_replace(pg_catalog.btrim(_query), '\s+', ' ', 'g')) q;
 $$;
 
@@ -535,7 +535,7 @@ as $$
   where me.id = auth.uid()
     and pg_catalog.length(pg_catalog.btrim(_query)) >= 2
     and p.id in (select s from public.family_people_seen(true) s)
-    and public.family_name_matches(p.first_name, p.preferred_name, p.last_name, _query)
+    and public.family_name_matches(p.first_name, p.preferred_name, p.last_name, p.suffix, _query)
   order by pg_catalog.lower(coalesce(nullif(pg_catalog.btrim(p.preferred_name), ''), p.first_name)), p.last_name, p.id
   limit 10;
 $$;
@@ -694,7 +694,7 @@ as $$
   join public.profiles p on p.org_id = me.org_id and p.id <> who.id and p.role <> 'pending'
   where me.id = auth.uid() and me.role = 'admin'
     and pg_catalog.length(pg_catalog.btrim(_query)) >= 2
-    and public.family_name_matches(p.first_name, p.preferred_name, p.last_name, _query)
+    and public.family_name_matches(p.first_name, p.preferred_name, p.last_name, p.suffix, _query)
     and public.family_link_refusal(me.org_id, who.id, p.id) is null
   order by pg_catalog.lower(coalesce(nullif(pg_catalog.btrim(p.preferred_name), ''), p.first_name)), p.last_name, p.id
   limit 10;
@@ -1172,7 +1172,7 @@ revoke execute on function public.family_link_request(uuid, uuid, uuid, text) fr
 revoke execute on function public.family_link_refuse(text) from public, anon, authenticated;
 revoke execute on function public.family_link_request_to_answer(uuid) from public, anon, authenticated;
 revoke execute on function public.family_rows(uuid, uuid) from public, anon, authenticated;
-revoke execute on function public.family_name_matches(text, text, text, text) from public, anon, authenticated;
+revoke execute on function public.family_name_matches(text, text, text, text, text) from public, anon, authenticated;
 revoke execute on function public.family_links_move(uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.family_link_notices_claim(uuid, integer, uuid[]) from public, anon, authenticated;
 grant execute on function public.family_link_notices_claim(uuid, integer, uuid[]) to service_role;
@@ -1234,7 +1234,7 @@ comment on function public.family_link_request_to_answer(uuid) is
   'Locks a request and returns it when the caller may answer it: they are the person asked, or a church admin and that person has no account; it was shown; neither person is pending. Null otherwise. Tenant anchor: auth.uid()''s own profile, whose org_id every row carries. Internal.';
 comment on function public.family_rows(uuid, uuid) is
   'One person''s links, the requests they made and the requests they can answer, with what the other person is to them. Never a request''s reach. The caller resolved _org. Internal.';
-comment on function public.family_name_matches(text, text, text, text) is
+comment on function public.family_name_matches(text, text, text, text, text) is
   'Whether a typed name is part of a person''s name. Internal.';
 comment on function public.family_links_move(uuid, uuid, uuid) is
   'Moves the family links, requests, declines and unsent notices of a member without an account to the account they are joined to. Where the account already has a link or a request with the same person, the account''s stays. Called by member_without_account_link_confirm(), which resolved _org and locked both people. Internal.';

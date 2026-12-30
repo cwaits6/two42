@@ -46,9 +46,13 @@ import {
 import { logError } from "@/lib/log";
 import { displayName } from "@/lib/names";
 
-/** The member's own parents and children in other households, and the requests between them. */
-export function FamilyCard() {
-  const { rows, failed, reload } = useFamilyRows(readMyFamily);
+/**
+ * The member's own parents and children in other households, and the requests
+ * between them. `hidden` is the saved choice to hide from the directory, which
+ * the rows say.
+ */
+export function FamilyCard({ hidden }: { hidden: boolean }) {
+  const { rows, failed, reload } = useFamilyRows(readMyFamily, hidden);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [declining, setDeclining] = useState<FamilyRow | null>(null);

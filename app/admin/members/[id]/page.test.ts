@@ -25,6 +25,8 @@ const { ProfileForm } = vi.hoisted(() => ({ ProfileForm: () => null }));
 vi.mock("@/components/profile/ProfileForm", () => ({ ProfileForm }));
 const { MemberAccountActions } = vi.hoisted(() => ({ MemberAccountActions: () => null }));
 vi.mock("./MemberAccountActions", () => ({ MemberAccountActions }));
+const { MemberFamilyCard } = vi.hoisted(() => ({ MemberFamilyCard: () => null }));
+vi.mock("@/components/admin/MemberFamilyCard", () => ({ MemberFamilyCard }));
 
 type CountRead = { count: number | null; error: { message: string } | null; status: number };
 const db = vi.hoisted(() => ({
@@ -36,6 +38,7 @@ const db = vi.hoisted(() => ({
   hidden: false,
   /** A member a leader added who cannot sign in. */
   hasLogin: true,
+  role: "member",
   /** The read of the church's accounts for Link to account fails. */
   accountsFail: false,
   /** Households another person with an account is Primary of. */
@@ -84,7 +87,7 @@ vi.mock("@/lib/supabase/server", () => ({
           if (db.failed === "person") return READ_FAILED;
           if (db.hidden) return { data: null, error: null };
           return {
-            data: { id: filters.id, role: "member", first_name: "Ada", last_name: "Test", has_login: db.hasLogin },
+            data: { id: filters.id, role: db.role, first_name: "Ada", last_name: "Test", has_login: db.hasLogin },
             error: null,
           };
         },
@@ -153,6 +156,7 @@ beforeEach(() => {
   db.failed = null;
   db.hidden = false;
   db.hasLogin = true;
+  db.role = "member";
 });
 
 afterEach(() => {
@@ -273,5 +277,19 @@ describe("Edit member without an account", () => {
     const form = find(page, ProfileForm)?.props;
     expect(form?.withoutAccount).toBe(false);
     expect(form?.profile).not.toHaveProperty("has_login");
+  });
+});
+
+describe("the Family card", () => {
+  it.each([
+    { hasLogin: true, role: "member", canAct: false },
+    { hasLogin: false, role: "member", canAct: true },
+    { hasLogin: true, role: "pending", canAct: false },
+    { hasLogin: false, role: "pending", canAct: false },
+  ])("lists links for everyone, and acts only for an approved member without an account: %o", async ({ hasLogin, role, canAct }) => {
+    Object.assign(db, { hasLogin, role });
+    const card = find(await renderFor(SOMEONE_ELSE), MemberFamilyCard);
+    expect(card?.props.member).toMatchObject({ id: SOMEONE_ELSE, first_name: "Ada", last_name: "Test" });
+    expect(card?.props.canAct).toBe(canAct);
   });
 });

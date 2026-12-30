@@ -6553,7 +6553,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "family_name_matches":
-{ Args: { "_first": string,"_last": string,"_preferred": string,"_query": string }; Returns: boolean
+{ Args: { "_first": string,"_last": string,"_preferred": string,"_query": string,"_suffix": string }; Returns: boolean
                            },
 "family_people_seen":
 { Args: { "_by_name": boolean }; Returns: string[]

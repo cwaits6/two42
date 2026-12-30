@@ -40,9 +40,10 @@ export function FamilyRowItem({
 
 /**
  * Reads a family list in the browser and reads it again after each action. The
- * last rows stay on screen while a new read is on its way.
+ * last rows stay on screen while a new read is on its way. A change of
+ * `rereadFor` reads it again too.
  */
-export function useFamilyRows(read: () => Promise<FamilyRead<FamilyRow[]>>) {
+export function useFamilyRows(read: () => Promise<FamilyRead<FamilyRow[]>>, rereadFor?: unknown) {
   const [state, setState] = useState<{ rows: FamilyRow[] | null; failed: boolean }>({ rows: null, failed: false });
 
   const reload = useCallback(async () => {
@@ -53,7 +54,7 @@ export function useFamilyRows(read: () => Promise<FamilyRead<FamilyRow[]>>) {
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, rereadFor]);
 
   return { ...state, reload };
 }

@@ -86,6 +86,9 @@ export function useDirectory(route: string) {
     controls,
     /** The parents and children in other households that this person's entry names. */
     relativesOf: (personId: string) => familyOf(personId, links),
+    /** Set while the family links couldn't be read; the list and the rest of an entry still show. */
+    relativesFailed:
+      familyLoad.state.status === "failed" ? { reference: familyLoad.state.reference, onRetry: familyLoad.reload } : null,
     refreshing: base.refreshing,
     refresh: () => {
       base.refresh();

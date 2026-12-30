@@ -72,7 +72,7 @@ export default function Directory() {
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const saveEveryone = useSaveEveryone(group.groupId);
-  const { state, controls, relativesOf, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
+  const { state, controls, relativesOf, relativesFailed, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
   // Tab screens stay mounted across the church's midnight and while the app sleeps, so the date is read
   // again each minute, on return, and on a pull to refresh; it changes only when the day does.
   const [dateChecks, setDateChecks] = useState(0);
@@ -386,6 +386,7 @@ export default function Directory() {
                     })}
                     onMessage={messagePerson(openPerson.id)}
                     relatives={relativesOf(openPerson.id)}
+                    relativesFailed={relativesFailed}
                     onOpenRelative={openRelative}
                   />
                 </DetailPane>

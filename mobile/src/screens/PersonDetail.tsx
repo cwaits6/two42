@@ -25,7 +25,7 @@ import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
-import { FamilySection } from "./family/FamilySection";
+import { FamilySection, type FamilyFailure } from "./family/FamilySection";
 import type { LiveControls } from "./useDirectory";
 
 /** What a detail from the church's records shows when the records can't be reached. */
@@ -81,6 +81,7 @@ export function PersonDetail({
   blocked,
   dates,
   relatives = [],
+  relativesFailed,
   onOpenRelative,
 }: {
   person: DirectoryPerson;
@@ -98,6 +99,7 @@ export function PersonDetail({
   blocked?: { firstName: string; onUnblock: () => void };
   /** Their parents and children in other households that the viewer may see. */
   relatives?: readonly FamilyMemberLine[];
+  relativesFailed?: FamilyFailure | null;
   onOpenRelative?: (personId: string) => (() => void) | undefined;
 }) {
   const mobile = person.phone_mobile;
@@ -148,7 +150,7 @@ export function PersonDetail({
           </Text>
         </View>
         {blockedNotice}
-        <FamilySection relatives={relatives} onOpen={onOpenRelative} />
+        <FamilySection relatives={relatives} failed={relativesFailed} onOpen={onOpenRelative} />
         {editButton ? <View style={styles.actions}>{editButton}</View> : null}
       </View>
     );
@@ -267,7 +269,7 @@ export function PersonDetail({
         {nothing ? <Row label="No contact details shared." /> : null}
       </RowGroup>
 
-      <FamilySection relatives={relatives} onOpen={onOpenRelative} />
+      <FamilySection relatives={relatives} failed={relativesFailed} onOpen={onOpenRelative} />
 
       <View style={styles.actions}>
         {editButton}

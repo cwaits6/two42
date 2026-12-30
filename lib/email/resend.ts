@@ -220,7 +220,7 @@ export async function sendMemberLinkConfirmEmail(
       b.orgName,
       `${heading("Confirm this is you")}
 ${paragraph(`${strong(request.requesterName)} added ${strong(request.memberName)} to ${strong(request.groupName)} at ${strong(b.orgName)} before you had a two42 account, and asked to link that member to your account.`)}
-${paragraph("If you confirm, that member&#39;s groups, teams and serving dates move to your account. Nothing changes until you do.")}
+${paragraph("If you confirm, that member&#39;s groups, teams, serving dates and family links move to your account. Nothing changes until you do.")}
 ${primaryAction(safeConfirmLink, "Review request", b.accent)}
 ${smallPrint("If this isn&#39;t you, open the link and choose Don&#39;t link, or ignore this email.")}`,
     ),

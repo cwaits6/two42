@@ -80,7 +80,7 @@ export function MyProfileView({ profile, family, records = null, memberSince }: 
         </PhotoButton>
       )}
 
-      <FamilyCard />
+      <FamilyCard hidden={profile.is_unlisted} />
 
       {/* Personal details editor */}
       <ProfileForm

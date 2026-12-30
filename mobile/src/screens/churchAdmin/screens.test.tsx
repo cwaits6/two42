@@ -681,6 +681,33 @@ describe("Edit member", () => {
       expect(mockPush).toHaveBeenCalledWith("/profile/add-family?member=p1");
     });
 
+    it("asks before a decline, and says it was declined", async () => {
+      b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
+      b.memberFamily.mockResolvedValue([{ ...row, id: "r1", kind: "got", person_is: "child" }]);
+      b.declineFamily.mockResolvedValue({ ok: true });
+      const alert = answerAlerts("Decline request");
+      await render(<EditMember memberId="p1" />);
+      await fireEvent.press(await screen.findByTestId("family-decline-r1"));
+      expect(alert).toHaveBeenCalledWith(
+        "Decline Ruth Faker's request?",
+        "Ruth Faker isn't told, and can't ask Ann again.",
+        expect.any(Array),
+      );
+      expect(await screen.findByText("Request declined.")).toBeTruthy();
+      expect(b.declineFamily).toHaveBeenCalledWith("r1");
+      expect(b.acceptFamily).not.toHaveBeenCalled();
+    });
+
+    it("cancels a request made for them", async () => {
+      b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
+      b.memberFamily.mockResolvedValue([{ ...row, id: "r2", kind: "sent" }]);
+      b.cancelFamily.mockResolvedValue({ ok: true });
+      await render(<EditMember memberId="p1" />);
+      await fireEvent.press(await screen.findByTestId("family-cancel-r2"));
+      await waitFor(() => expect(b.cancelFamily).toHaveBeenCalledWith("r2"));
+      expect(b.removeFamily).not.toHaveBeenCalled();
+    });
+
     it("offers no Add family for someone pending", async () => {
       b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null, role: "pending" }));
       await render(<EditMember memberId="p1" />);

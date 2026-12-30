@@ -20,7 +20,7 @@ import { Text } from "@/ui/Text";
 export default function PreviewEntry() {
   const viewer = useViewer();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.ownDirectoryEntry(viewer), [viewer.userId], "/profile/preview");
-  // Beside the entry, which shows without it.
+  // Beside the entry, which shows without it and says when it couldn't be read.
   const family = useLoad(() => backend.myFamily(), [viewer.userId], "/profile/preview");
   const entry = state.status === "ready" ? state.data : null;
   return (
@@ -51,6 +51,9 @@ export default function PreviewEntry() {
               family.state.status === "ready"
                 ? familyOthersSee(family.state.data, new Set(entry.household?.members.map((m) => m.id)))
                 : []
+            }
+            relativesFailed={
+              family.state.status === "failed" ? { reference: family.state.reference, onRetry: family.reload } : null
             }
             onSaveContact={(person) =>
               void saveContact(person, {

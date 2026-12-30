@@ -33,7 +33,7 @@ export default function PersonScreen() {
   const blockPerson = useBlockPerson();
   const openReport = useOpenReport();
   const toolbarIcon = useToolbarIcon();
-  const { state, controls, relativesOf, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
+  const { state, controls, relativesOf, relativesFailed, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
   const directory = state.status === "ready" ? state.data : null;
   const person = directory?.people.find((p) => p.id === personId);
   // `scope` is the one group the directory showed when this person was opened; without it no dates show.
@@ -99,6 +99,7 @@ export default function PersonScreen() {
             })}
             onMessage={messagePerson(person.id)}
             relatives={relativesOf(person.id)}
+            relativesFailed={relativesFailed}
             onOpenRelative={openRelative}
             blocked={block?.blocked ? { firstName: block.firstName, onUnblock: block.unblock } : undefined}
           />

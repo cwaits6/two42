@@ -106,15 +106,21 @@ create function pg_temp.reach(_asker text, _asked text) returns text language sq
   select reach from public.family_link_requests where asker_id = pg_temp.id(_asker) and asked_id = pg_temp.id(_asked);
 $$;
 create function pg_temp.links() returns text language sql stable as $$
-  select string_agg(pg_temp.name_of(parent_id) || '>' || pg_temp.name_of(child_id), ' ' order by 1) from (
-    select parent_id, child_id from public.family_links where org_id = pg_temp.id('org_a')) l;
+  select string_agg(pg_temp.name_of(parent_id) || '>' || pg_temp.name_of(child_id), ' '
+      order by pg_temp.name_of(parent_id), pg_temp.name_of(child_id))
+  from public.family_links where org_id = pg_temp.id('org_a');
 $$;
 -- A person's rows on My profile: kind, who, and what they are.
 create function pg_temp.mine(_who text) returns text language sql as $$
   select pg_temp.read_as(_who, 'select string_agg(kind || '':'' || first_name || '':'' || person_is, '' '' order by kind, first_name) from public.my_family()');
 $$;
+-- The same rows as a church admin reads them in Edit member.
+create function pg_temp.admin_rows(_who text, _of text) returns text language sql as $$
+  select pg_temp.read_as(_who, format('select string_agg(kind || '':'' || first_name || '':'' || person_is, '' '' order by kind, first_name) from public.admin_person_family(%L)', pg_temp.id(_of)));
+$$;
 create function pg_temp.owed() returns text language sql stable as $$
-  select string_agg(kind || ':' || pg_temp.name_of(subject_id) || '>' || pg_temp.name_of(recipient_id), ' ' order by kind, created_at)
+  select string_agg(kind || ':' || pg_temp.name_of(subject_id) || '>' || pg_temp.name_of(recipient_id), ' '
+      order by kind, pg_temp.name_of(subject_id), pg_temp.name_of(recipient_id))
   from public.family_link_notices;
 $$;
 create function pg_temp.block(_who text, _person text) returns void language sql as $$
@@ -168,6 +174,9 @@ select is(pg_temp.act('dan', 'accept', pg_temp.request('dan', 'eve')), 'false', 
 select is(pg_temp.act('lea', 'accept', pg_temp.request('dan', 'eve')), 'false', 'nor can a leader');
 select is(pg_temp.act('adm', 'accept', pg_temp.request('dan', 'eve')), 'false', 'nor a church admin, for a person with an account');
 select is(pg_temp.act('far', 'accept', pg_temp.request('dan', 'eve')), 'false', 'nor someone in another church');
+select is(coalesce(pg_temp.admin_rows('adm', 'dan'), pg_temp.admin_rows('adm', 'eve')), null, 'who sees neither person''s requests in Edit member');
+select pg_temp.act('adm', 'cancel', pg_temp.request('dan', 'eve'));
+select isnt(pg_temp.request('dan', 'eve'), null, 'and cannot cancel one, for an asker with an account');
 select is(pg_temp.act('eve', 'accept', pg_temp.request('dan', 'eve')), 'true', 'the person asked accepts');
 select is(pg_temp.links(), 'eve>dan', 'the link says who the parent is');
 select is(pg_temp.owed(), 'accepted:eve>dan', 'the asker is owed the accepted notice, and the first one went with the request');
@@ -206,6 +215,13 @@ select is(pg_temp.ask(who, person, 'parent'), want, what) from (values
 select is(pg_temp.read_as('dan', format('select public.family_link_ask(%L, null)', pg_temp.id('eve'))), '22023', 'the direction is required');
 select is(pg_temp.read_as('eve', 'select first_name || person_is || person_hidden from public.my_family()'), 'Hidchildtrue',
   'the person asked learns the name and direction of a hidden asker');
+
+select pg_temp.fresh();
+select pg_temp.link('eve', 'dan'), pg_temp.link('out', 'dan');
+update public.profiles set avatar_url = 'https://db.example.test/storage/v1/object/public/avatars/' || org_id || '/profiles/' || id || '/photo.jpg', gender = 'male' where id in (pg_temp.id('eve'), pg_temp.id('out'));
+select is(pg_temp.read_as('dan', 'select string_agg(concat_ws('':'', first_name, right(avatar_url, 9), gender), '' '' order by first_name) from public.my_family()'), 'Eve:photo.jpg:male Out',
+  'a link with someone the person can no longer see keeps the name, without a photo or a gender');
+update public.profiles set avatar_url = null, gender = null where id in (pg_temp.id('eve'), pg_temp.id('out'));
 
 -- ── Decline ─────────────────────────────────────────────────────────────────
 select pg_temp.fresh();
@@ -308,6 +324,21 @@ select is(pg_temp.owed(), null, 'with no second notice');
 select pg_temp.set_role_of('eve', 'pending');
 select is(pg_temp.mine('dan'), 'link:Sam:parent sent:Eve:parent', 'a request to someone now pending stays, so it can be cancelled');
 select pg_temp.set_role_of('eve', 'member');
+select pg_temp.fresh();
+select pg_temp.ask('dan', 'eve', 'parent');
+select pg_temp.set_role_of('eve', 'pending');
+select is(pg_temp.claim(), '[]'::jsonb, 'a notice to someone now pending is dropped');
+select pg_temp.set_role_of('eve', 'member');
+create function pg_temp.download(_who text) returns text language sql as $$
+  select pg_temp.read_as(_who, 'select string_agg(kind || '':'' || first_name || '':'' || status, '' '' order by kind, first_name, status) from public.family_links_export()');
+$$;
+select pg_temp.fresh();
+select pg_temp.link('sam', 'dan'), pg_temp.ask('lea', 'dan', 'parent'), pg_temp.ask('eve', 'dan', 'parent');
+select pg_temp.act('dan', 'decline', pg_temp.request('eve', 'dan'));
+select is(pg_temp.download('dan'), 'got:Eve:declined got:Lea:waiting link:Sam:accepted', 'the download holds links and requests');
+select pg_temp.set_role_of(w, 'pending') from unnest(array['eve', 'lea', 'sam']) w;
+select is(pg_temp.download('dan'), null, 'and leaves out those of someone now pending');
+select pg_temp.set_role_of(w, 'member') from unnest(array['eve', 'lea', 'sam']) w;
 
 -- ── Search and suggestions ──────────────────────────────────────────────────
 select pg_temp.fresh();
@@ -326,6 +357,11 @@ select is(pg_temp.names('pen', 'public.family_link_suggestions()'), null, 'and n
 select is(pg_temp.read_as('dan', 'select string_agg(first_name || '':'' || coalesce(refusal, ''-''), '' '' order by first_name) from public.family_link_search(''sample'')'),
   'Eve:family Hid:- Lea:asked Nob:- Noc:- Sam:-', 'the search says why someone cannot be asked');
 select is(pg_temp.read_as('kin', 'select first_name || refusal from public.family_link_search(''hid sam'')'), 'Hidhousehold', 'a first and last name typed together match');
+update public.profiles set preferred_name = 'Hank', last_name = 'Mockingham', suffix = 'Jr.' where id = pg_temp.id('gus');
+select is(pg_temp.names('dan', format('public.family_link_search(%L)', q)), 'Gus', 'the whole name matches with its suffix: ' || q)
+from unnest(array['hank mockingham jr.', 'Gus Mockingham Jr']) q;
+select is(pg_temp.names('adm', format('public.admin_family_link_search(%L, ''Hank Mockingham Jr.'')', pg_temp.id('nob'))), 'Gus', 'in Edit member too');
+update public.profiles set suffix = null where id = pg_temp.id('gus');
 select is(pg_temp.names('dan', 'public.family_link_search(''e'')'), null, 'one letter searches nothing');
 select is(pg_temp.names('dan', 'public.family_link_search(''%%'')'), null, 'and a wildcard is only a character');
 select is(pg_temp.names('dan', 'public.family_link_search(''out'')'), null, 'nobody the person cannot see');
@@ -339,9 +375,6 @@ $$;
 create function pg_temp.admin_add(_who text, _for text, _person text, _is text) returns text language sql as $$
   select pg_temp.read_as(_who, format('select public.admin_family_link_add(%L, %L, %L)', pg_temp.id(_for), pg_temp.id(_person), _is));
 $$;
-create function pg_temp.admin_rows(_who text, _of text) returns text language sql as $$
-  select pg_temp.read_as(_who, format('select string_agg(kind || '':'' || first_name || '':'' || person_is, '' '' order by kind, first_name) from public.admin_person_family(%L)', pg_temp.id(_of)));
-$$;
 select is(pg_temp.ask('dan', 'nob', 'parent'), '', 'a member asks a member without an account');
 select is(pg_temp.owed(), null, 'nobody is told');
 select is(pg_temp.read_as('dan', 'select has_login from public.my_family()'), 'false', 'the asker''s row says they have no account');
@@ -353,9 +386,14 @@ select is(pg_temp.count_as(w), '0', w || ' reads none of them') from unnest(arra
 select is(pg_temp.admin_rows('lea', 'nob'), null, 'a leader reads nobody''s family rows');
 select is(pg_temp.admin_rows('adm', 'nob'), 'got:Dan:child', 'Edit member shows the request');
 select pg_temp.set_role_of('dan', 'pending');
-select is(pg_temp.count_as('adm'), '0', 'a pending asker''s request is not counted');
+select is(pg_temp.count_as('adm') || coalesce(pg_temp.admin_rows('adm', 'nob'), ' unlisted'), '0 unlisted', 'a pending asker''s request is not counted, nor listed in Edit member');
 select pg_temp.set_role_of('dan', 'member');
+select pg_temp.set_role_of('nob', 'pending');
+select is(pg_temp.admin_rows('adm', 'nob'), null, 'nor does Edit member list a request to someone pending');
+select pg_temp.set_role_of('nob', 'member');
 select is(pg_temp.act('lea', 'accept', pg_temp.request('dan', 'nob')), 'false', 'a leader cannot answer');
+select is(pg_temp.act('far', w, pg_temp.request('dan', 'nob')) || ' ' || pg_temp.reach('dan', 'nob'), 'false shown', 'nor can another church''s admin ' || w)
+from unnest(array['accept', 'decline']) w;
 select is(pg_temp.act('adm', 'accept', pg_temp.request('dan', 'nob')), 'true', 'a church admin accepts for them');
 select is(pg_temp.links() || ' ' || pg_temp.count_as('adm') || ' ' || coalesce((select kind || pg_temp.name_of(recipient_id) from public.family_link_notices where kind = 'accepted'), ''),
   'nob>dan 0 accepteddan', 'the link shows, the count drops and the asker is told');
@@ -375,9 +413,12 @@ select pg_temp.fresh();
 select is(pg_temp.admin_add('lea', 'nob', 'dan', 'child'), '42501', 'a leader adds no family for someone');
 select is(pg_temp.admin_add('adm', 'eve', 'dan', 'child'), 'FL001', 'nor a church admin for a member with an account');
 select is(pg_temp.admin_add('adm', 'nob', 'far', 'child'), 'FL001', 'nor with someone in another church');
+select is(pg_temp.admin_add('adm', 'nob', 'pen', 'child'), 'FL001', 'nor with someone pending');
 select is(pg_temp.admin_add('adm', 'nob', 'dan', 'child'), '', 'a church admin adds one for a member without an account');
 select is(pg_temp.mine('dan') || ' ' || pg_temp.owed() || ' ' || coalesce(pg_temp.links(), 'unlinked') || ' ' || pg_temp.count_as('adm'),
   'got:Nob:parent asked:nob>dan unlinked 0', 'the other person gets the notice and must accept');
+select pg_temp.act('far', 'cancel', pg_temp.request('nob', 'dan'));
+select is(pg_temp.reach('nob', 'dan'), 'shown', 'another church''s admin cannot cancel it');
 select pg_temp.act('dan', 'decline', pg_temp.request('nob', 'dan'));
 select is(pg_temp.admin_rows('adm', 'nob'), 'sent:Dan:child', 'after they decline, Edit member still reads waiting');
 select is(pg_temp.act('adm', 'cancel', pg_temp.request('nob', 'dan')), '', 'a church admin cancels it');
@@ -411,7 +452,9 @@ update public.family_units set family_name = 'Rowe Family' where id = pg_temp.id
 select is(pg_temp.found('dan', 'rowe'), 'Rowe Family:Gus', 'or by its own name, as before');
 update public.profiles set last_name = 'Rowe' where id in (pg_temp.id('hid'), pg_temp.id('kin'));
 select is(pg_temp.found('dan', 'rowe'), 'Rowe Family:Gus', 'never by someone hidden or in no shared group');
-select is(pg_temp.found('adm', 'rowe'), 'Rowe Family:Gus Home:Hid Home:Kin', 'who sees more finds more, the household name first');
+update public.profiles set family_id = pg_temp.id('home_2') where id = pg_temp.id('pen');
+select is(pg_temp.found('adm', 'rowe'), 'Rowe Family:Gus Home:Hid Home:Kin', 'who sees more finds more, the household name first, and nobody a pending person');
+update public.profiles set family_id = null where id = pg_temp.id('pen');
 select is(pg_temp.found('pen', 'rowe'), null, 'a pending person finds nothing');
 select is(pg_temp.found('dan', ' '), null, 'nor does a blank name');
 do $$
@@ -424,6 +467,7 @@ begin
     insert into auth.users (id, email) values (p, 'm' || n || '@kin.example.test');
     update public.profiles set first_name = 'M' || n, last_name = 'Many', family_id = h where id = p;
     insert into public.group_members (org_id, group_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('one'), p) on conflict do nothing;
+    insert into ids values ('m' || n, p);
   end loop;
 end $$;
 select is(pg_temp.found('dan', 'many'), 'Many 1:M1 Many 2:M2 Many 3:M3 Many 4:M4 Many 5:M5', 'five households at most');
@@ -437,6 +481,8 @@ $$;
 select is(pg_temp.flags('dan'), 'true false', 'a person the list names can be chosen');
 select is(pg_temp.setup_ask('dan', 'eve', 'parent', 'rowe'), 'FL001', 'setup refuses someone the list does not name');
 select is(pg_temp.request('dan', 'eve'), null, 'and stores nothing');
+select is(pg_temp.setup_ask('dan', 'm6', 'parent', 'many'), '', 'but not someone in a sixth household, who may have been on the list before');
+select pg_temp.fresh();
 select is(pg_temp.setup_ask('dan', 'gus', 'parent', 'rowe'), '', 'and asks someone it names');
 select is(pg_temp.flags('dan'), 'true false', 'who stays on the list while the request waits');
 select is(pg_temp.setup_ask('dan', 'gus', 'parent', 'rowe'), '', 'a retry counts as saved');
@@ -468,6 +514,7 @@ select pg_temp.ask('dan', 'eve', 'parent');
 select is(pg_temp.claim() #>> '{0,kind}', 'asked', 'a firing claims the notice');
 select is(pg_temp.claim(), '[]'::jsonb, 'and no other firing takes it meanwhile');
 update public.family_link_notices set claimed_at = null;
+select is(public.family_link_notices_claim(pg_temp.id('org_a'), 50, array(select id from public.family_link_notices)), '[]'::jsonb, 'nor does the same one take a notice it tried already');
 select is((select c ->> 'recipient_is' || (c ->> 'push_on') || (c ->> 'email_on') || (c ->> 'can_push') || (c ->> 'person_first_name') || (c ->> 'email')
   from jsonb_array_elements(pg_temp.claim()) c), 'parenttruetruetrueDaneve@kin.example.test', 'with both choices on and what the email says');
 insert into public.notification_choices (org_id, profile_id) values (pg_temp.id('org_a'), pg_temp.id('eve')) on conflict do nothing;
@@ -491,6 +538,13 @@ select pg_temp.act('dan', 'cancel', pg_temp.request('dan', 'eve'));
 select is(pg_temp.owed(), null, 'a cancelled request takes its notice along');
 select pg_temp.ask('dan', 'eve', 'parent');
 select pg_temp.act('eve', 'accept', pg_temp.request('dan', 'eve'));
+update public.family_link_notices set created_at = now() - interval '25 hours', state = 'waiting', email_after = now();
+select is(jsonb_array_length(pg_temp.claim()), 1, 'an email that waited for the daily limit goes after more than a day');
+savepoint a_day_old;
+update public.family_link_notices set state = 'due', claimed_at = null;
+select is(pg_temp.claim(), '[]'::jsonb, 'and any other notice is dropped after a day');
+rollback to savepoint a_day_old;
+update public.family_link_notices set created_at = now(), state = 'due', claimed_at = null;
 select is(pg_temp.claim() #>> '{0,email_on}', 'false', 'an accepted notice never has an email');
 update public.family_link_notices set created_at = now() - interval '36 days', state = 'pushed';
 select is(public.family_link_notices_prune(pg_temp.id('org_b')), 0, 'a prune for another church takes nothing');
