@@ -160,6 +160,17 @@ describe("the offer after a password sign-in", () => {
     expect(screen.getByText("Home")).toBeTruthy();
   });
 
+  it("says so, and offers a key, when the new passkey doesn't open the backup", async () => {
+    passkeys.add.mockResolvedValueOnce({ ok: true, opensBackup: false });
+    await open();
+    await press("Add a passkey");
+    expect(await screen.findByTestId("passkey-closed")).toBeTruthy();
+    expect(screen.queryByText("Home")).toBeNull();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, ARRIVING_MS + 50))));
+    await press("Not now");
+    expect(screen.getByText("Home")).toBeTruthy();
+  });
+
   it("isn't made, or used up, without a password sign-in, with passkeys off, or on a phone that can't use one", async () => {
     jest.mocked(session.takePasswordSignIn).mockReturnValueOnce(false);
     const first = await open();
