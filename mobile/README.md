@@ -236,6 +236,7 @@ of:
 | --- | --- |
 | `pr\|LABEL\|FLOW\|ROLE` | A run every kind of run makes |
 | `full\|LABEL\|FLOW\|ROLE` | A run left to the full run |
+| `largest\|LABEL\|FLOW\|ROLE` | A run every kind of run makes, at the largest text size, on both phones |
 | `dark` | The full run repeats the group in dark mode |
 | `helper\|FLOW` | A flow this group's flows run, which never runs alone |
 
@@ -284,8 +285,10 @@ for, each once, at the default text size, in light mode. A group makes the
 runs its file marks `pr`: most run only as a leader, and their member and
 church admin runs wait for the nightly run; the tabs, setup and directory
 flows run as a member, as always, and church-admin runs three times as the
-church admin and once as a leader. Reduce Transparency, dark mode and the largest text size wait for the
-nightly run too:
+church admin and once as a leader. A run its file marks `largest` is made at
+the largest text size, for a change that must be seen there before it merges.
+Otherwise Reduce Transparency, dark mode and the largest text size wait for
+the nightly run too:
 
 - The tabs group always runs.
 - A change to one area's screens adds that area's group: Serving, Supper club
@@ -440,7 +443,8 @@ app, with the same demo data and no database, and takes no macOS runner.
   paths, so the path table, the group files and the roles are written once.
   Each group makes its `pr` runs, once, at the default text size, in light
   mode: church-admin three times as the church admin and once as a leader, as
-  on the iPhone. A pull request's flows go in one job or in three parts, by
+  on the iPhone. A `largest` run is made at twice the default text size, the
+  most newer Android versions offer. A pull request's flows go in one job or in three parts, by
   the same count as the iPhone's.
 - **What it leaves out.** `.maestro/android-holds.txt` is the one list, and
   the job prints it first on every run:
@@ -655,8 +659,8 @@ SHA-256.
 
 `npm run android:check` is the Android form of `npm run ios:check`: the pull
 request's Android smoke test on this Mac. It runs the tab flow and the flow
-groups you name, each as its pull request runs, at the default text size in
-light mode, on a new Pixel 8 emulator that it makes and deletes again. It
+groups you name, each as its pull request runs, at the default text size
+(unless the group marks a run `largest`) in light mode, on a new Pixel 8 emulator that it makes and deletes again. It
 never uses or changes an emulator made in Android Studio, and it never
 touches the local database.
 

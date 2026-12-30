@@ -12,6 +12,9 @@ sources:
   - "app/admin/settings/role-changes/**"
   - "mobile/src/screens/groupSettings/Permissions.tsx"
   - "mobile/src/screens/groupSettings/PermissionsEditor.tsx"
+  - "mobile/src/screens/groupSettings/PermissionChoices.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/team-permissions.tsx"
+  - "mobile/src/screens/serving/TeamPermissionsForm.tsx"
   - "mobile/src/screens/churchAdmin/MemberDetail.tsx"
   - "lib/messages/**"
   - "components/messages/**"
@@ -141,7 +144,7 @@ Ticking **Co-leader** doesn't make someone a leader: only a leader changes a per
 
 ### Permissions from a team
 
-A leader can give a team one or more permissions, from **Group settings** → **Teams** on the web. See [Give a team permissions](/docs/administer/teams#give-a-team-permissions).
+A leader can give a team one or more permissions, from **Group settings** → **Teams**, on the web or in the iPhone app. See [Give a team permissions](/docs/administer/teams#give-a-team-permissions).
 
 - Everyone on the team has the team's permissions while they're on it. Someone added to a team that gives **Manage calendar** can add events straight away, and can't once they're taken off the team.
 - A person's permissions are the ones a leader gave them plus those of every team they're on. Nothing takes a permission away: someone who was also given the permission directly keeps it after leaving the team.
@@ -265,6 +268,6 @@ The database enforces each of these, not only the screens. The full inventory, w
 
 The two42 iPhone app is in testing with a closed group through TestFlight. A church admin changes a person's role in the app from **Church admin** › **Members**: open the person and tap **Role**, then choose **Member** or **Church admin**. The app asks first, in the same words as the web. **Move to pending** is on the same page, and so is **Delete account**, or **Delete member** for someone without an account. You can't change your own role or delete yourself, and a church always keeps at least one church admin. See [iPhone app](/docs/run/iphone-app#church-admin).
 
-**Group settings** › **Permissions** in the app shows where each permission comes from, in the same words as the web. Giving a team permissions is on the web only.
+**Group settings** › **Permissions** in the app shows where each permission comes from, in the same words as the web. A leader gives a team permissions in **Group settings** › **Teams**, with **Team permissions** under **…** on the team.
 
 In Messages, a leader can remove anyone's message in their group's chat, a team lead in their team's chat, and an event's hosts in its chat until it closes. A leader isn't a team lead of the group's teams for this, and a church admin has no removal from that role alone. See [Remove someone else's message](/docs/use/messages#remove-someone-elses-message).

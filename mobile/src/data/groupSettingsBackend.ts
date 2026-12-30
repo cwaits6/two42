@@ -69,4 +69,12 @@ export type GroupSettingsBackend = {
     before: readonly GroupPermission[],
     after: ReadonlySet<GroupPermission>,
   ): Promise<WriteResult>;
+  /** The same for what a team gives its members. The database lets only a leader of the group change it. */
+  saveTeamPermissions(
+    viewer: Viewer,
+    groupId: string,
+    teamId: string,
+    before: readonly GroupPermission[],
+    after: ReadonlySet<GroupPermission>,
+  ): Promise<WriteResult>;
 };

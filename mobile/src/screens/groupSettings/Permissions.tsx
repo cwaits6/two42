@@ -87,7 +87,7 @@ export function Permissions() {
       )}
       <Screen onRefresh={refresh} refreshing={refreshing} wide={selection.wide}>
         <Text variant="callout" color={colors.muted}>
-          {`Give members parts of a leader's job in ${group.name}. Leaders have every permission.`}
+          {`Give members parts of a leader's job in ${group.name}. Leaders have every permission, and a team can give its members some.`}
         </Text>
         <Notice notice={notice} />
         {state.status === "loading" ? <Loading rows={2} label="Loading permissions" /> : null}

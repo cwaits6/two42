@@ -1,5 +1,5 @@
-import { Stack, useRouter, type Href } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, StyleSheet, View } from "react-native";
 
 import type { DirectoryPerson } from "@/data/types";
@@ -7,19 +7,21 @@ import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { anniversaryEntries, birthdayEntries, churchToday } from "@/screens/celebrationEntries";
 import { CelebrationList } from "@/screens/CelebrationList";
-import { directoryFilter, filterFor } from "@/screens/directoryFilter";
+import { directoryFilter } from "@/screens/directoryFilter";
 import {
   genderOptions,
   householdsEmptyMessage,
   householdsList,
   membersEmptyMessage,
   membersList,
-  rosterKnows,
 } from "@/screens/directoryList";
 import { DirectoryViewSwitcher, ScopeChooser, type DirectoryView } from "@/screens/DirectoryViews";
 import { TabHeader } from "@/screens/TabHeader";
 import { GroupRoster, GroupsView, rosterPeople } from "@/screens/GroupsView";
+import { labelsIn, LabelPills, spokenWithLabels } from "@/screens/groupSettings/LabelPills";
+import { labelRefusal } from "@/screens/groupSettings/labelSelection";
 import { managedGroup, PersonMemberActions } from "@/screens/groupSettings/MemberMenu";
+import { Notice } from "@/screens/groupSettings/Notice";
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { useMessagePerson } from "@/screens/messages/useMessagePerson";
 import { HouseholdDetail, PersonDetail } from "@/screens/PersonDetail";
@@ -28,7 +30,7 @@ import { useSaveEveryone } from "@/screens/saveEveryone";
 import { directoryOpenPath, paneDates, scopeChoice, scopedDirectory } from "@/screens/scopedDirectory";
 import { householdOf, saveFromDirectory, useDirectory } from "@/screens/useDirectory";
 import { useGroupDates } from "@/screens/useGroupDates";
-import { useGroupRoster } from "@/screens/useGroupRoster";
+import { useRosterFilter } from "@/screens/useRosterFilter";
 import type { CelebrationWhen } from "@/shared/celebrations";
 import { daysUntilNextOccurrence, formatDaysUntil, formatOccurrence } from "@/shared/directoryDates";
 import { scopeValue } from "@/shared/directoryScope";
@@ -67,7 +69,6 @@ export default function Directory() {
   const [includeNonAttendees, setIncludeNonAttendees] = useState(false);
   const [query, setQuery] = useState("");
   const [gender, setGender] = useState<GenderFilter>("all");
-  const chosenFilter = useStore(directoryFilter);
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const saveEveryone = useSaveEveryone(group.groupId);
@@ -110,8 +111,8 @@ export default function Directory() {
     (key) =>
       directoryOpenPath(key, { pageGroupId: group.groupId, membersView: view === "members", scopedGroupId, churchWide }) as Href,
   );
-  const addsMembers = view === "members" && !!managedGroup(groups, scopedGroupId);
-  const roster = useGroupRoster(view === "members" ? scopedGroupId : null);
+  const managesMembers = view === "members" && !!managedGroup(groups, scopedGroupId);
+  const { roster, filter, awaitingRoster } = useRosterFilter(view === "members" ? scopedGroupId : null);
   const groupDates = useGroupDates(scopedGroupId);
   const [refreshes, setRefreshes] = useState(0);
   const refreshAll = () => {
@@ -127,21 +128,8 @@ export default function Directory() {
     latestRefreshAll.current = refreshAll;
   });
   useEffect(() => rosterChanges.subscribe(() => latestRefreshAll.current()), []);
-  const chosen = filterFor(chosenFilter, scopedGroupId);
-  // The Filter sheet reads teams and labels for itself, so it can offer one this screen's read hasn't seen.
-  const refreshRoster = roster.refresh;
-  const filterSeen = useRef(chosenFilter);
-  useEffect(() => {
-    if (filterSeen.current === chosenFilter) return;
-    filterSeen.current = chosenFilter;
-    if (!isEmptyFilter(chosen)) refreshRoster();
-    // Only a new choice reads the roster again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosenFilter]);
-  const filter = roster.roster ? chosen : EMPTY_FILTER;
-  // A chosen filter cannot be applied until the roster that knows it is read, and the list would pass for its result.
-  const awaitingRoster =
-    !isEmptyFilter(chosen) && (roster.loading || (roster.refreshing && !!roster.roster && !rosterKnows(roster.roster, chosen)));
+  const refusal = useStore(labelRefusal);
+  useFocusEffect(useCallback(() => () => labelRefusal.set(null), []));
   const members = membersList({
     people: scoped?.people ?? [],
     query,
@@ -187,12 +175,16 @@ export default function Directory() {
         ) : (
           <RowGroup>
             {members.list.map((person) => {
-              const household = householdOf(directory, person);
+              const familyName = householdOf(directory, person)?.family_name;
+              const detail = familyName ? `${familyName} household` : null;
+              const labels = roster.roster ? labelsIn(roster.roster.labels, roster.roster.index.labelsByProfile.get(person.id)) : [];
               return (
                 <Row
                   key={person.id}
                   label={displayName(person)}
-                  detail={household?.family_name ? `${household.family_name} household` : null}
+                  detail={detail}
+                  below={<LabelPills labels={labels} />}
+                  accessibilityLabel={spokenWithLabels(displayName(person), detail, labels)}
                   leading={<Avatar initials={initials(person)} size={40} photo={person.avatar_url} />}
                   selected={selection.selected === `person:${person.id}`}
                   onPress={() => openPersonRow(person)}
@@ -288,7 +280,7 @@ export default function Directory() {
       <TabHeader
         title="Directory"
         add={
-          addsMembers
+          managesMembers
             ? {
                 label: "Add member",
                 onPress: () =>
@@ -311,6 +303,7 @@ export default function Directory() {
         />
       ) : null}
       <Screen onRefresh={refreshAll} refreshing={refreshing} wide={selection.wide}>
+        {refusal?.on === "directory" ? <Notice notice={refusal.notice} /> : null}
         <DirectoryViewSwitcher
           value={view}
           onChange={(next) => {
@@ -347,6 +340,16 @@ export default function Directory() {
                   accessibilityLabel={isEmptyFilter(filter) ? "Filter" : `Filter, ${filterButtonLabel(filter)}`}
                   onPress={() => router.push(`/g/${group.groupId}/directory/filter?group=${scopedGroupId}` as Href)}
                 />
+                {managesMembers && roster.roster.labels.length > 0 ? (
+                  <Button
+                    kind="secondary"
+                    testID="directory-label-members"
+                    label="Label members"
+                    onPress={() =>
+                      router.push({ pathname: `/g/${group.groupId}/directory/label-members`, params: { group: scopedGroupId, gender } } as Href)
+                    }
+                  />
+                ) : null}
                 {members.filtering ? <Button kind="plain" label="Clear filters" onPress={clearFilters} /> : null}
               </AdaptiveRow>
             ) : null}
@@ -410,5 +413,5 @@ export default function Directory() {
 
 const styles = StyleSheet.create({
   controls: { gap: space.md },
-  filters: { gap: space.sm },
+  filters: { gap: space.sm, flexWrap: "wrap" },
 });

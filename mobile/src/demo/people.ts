@@ -78,6 +78,8 @@ export type DemoPeopleHooks = {
   /** Whether the person was moved back to pending. */
   pending: (profileId: string) => boolean;
   signsIn: (profileId: string) => boolean;
+  /** Whether the viewer manages the group's members, as a leader or with the permission. */
+  manages: (groupId: string) => boolean;
   /** The ids of the groups the person is in now. */
   groupsOf: (profileId: string) => string[];
   /** The email addresses the demo church holds, but for the one person named. */
@@ -337,6 +339,22 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
         if (add.includes(label.id) && !on) label.members.push(membership.profileId);
         if (remove.includes(label.id) && on) label.members = label.members.filter((id) => id !== membership.profileId);
       }
+      return { ok: true };
+    },
+
+    async labelMembers(_viewer, groupId, membershipIds, labelId, on) {
+      const refused = { ok: false as const, message: on ? "Could not apply the label." : "Could not remove the label." };
+      const label = labelsOf(groupId).find((l) => l.id === labelId);
+      const people = membershipIds.map((id) => membershipOf(groupId, id)?.profileId);
+      if (!hooks.manages(groupId) || !label) return refused;
+      if (on) {
+        // One statement on the server, so one person who has left refuses it for all of them.
+        if (people.includes(undefined)) return refused;
+        label.members = [...new Set([...label.members, ...people.filter((id) => id !== undefined)])];
+        return { ok: true };
+      }
+      if (!label.members.some((id) => people.includes(id))) return refused;
+      label.members = label.members.filter((id) => !people.includes(id));
       return { ok: true };
     },
 

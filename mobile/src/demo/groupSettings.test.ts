@@ -1,4 +1,5 @@
 import type { Viewer } from "@/data/types";
+import { sourcesDetail } from "@/screens/groupSettings/permissionsList";
 
 import { createDemoBackend } from "./backend";
 import { createDemoGroupSettingsStore } from "./groupSettings";
@@ -64,6 +65,8 @@ describe("demo group settings", () => {
       named: () => ({ first_name: "Zoe", last_name: "Dummyfield", preferred_name: null, suffix: null }),
       hasLogin: () => true,
       teams: () => [],
+      teamPermissions: () => [],
+      setTeamPermissions: () => {},
       changed: () => {},
       granted: () => {},
       grants: {},
@@ -114,6 +117,30 @@ describe("demo group settings", () => {
     await backend.savePermissions(viewer, GROUP_B, HENRY, ["announcements"], new Set(["announcements", "calendar"]));
     await backend.savePermissions(viewer, GROUP_B, HENRY, ["announcements"], new Set(["giving"]));
     expect((await backend.groupPermissions(viewer, GROUP_B)).find((p) => p.id === HENRY)?.permissions).toEqual(["calendar", "giving"]);
+  });
+
+  it("gives a team's permissions to the people on it, says where they come from, and ends them with the team", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    const group = (await backend.memberships(viewer)).find((g) => g.groupId === GROUP_B)!;
+    const form = { name: "Events", description: "", color: "#B85C38", icon: "users", is_serving_role: false };
+    await backend.servingSaveTeam(GROUP_B, null, form, 0);
+    const [team] = (await backend.servingTeamsAdmin(viewer, group)).teams;
+    await backend.servingSetMember({ id: HENRY, name: "Henry Mockingham" }, team, true);
+    await expect(backend.saveTeamPermissions(viewer, GROUP_B, team.id, [], new Set(["calendar"] as const))).resolves.toEqual({ ok: true });
+    const read = await backend.servingTeamsAdmin(viewer, group);
+    expect(read.teamPermissions).toEqual({ [team.id]: ["calendar"] });
+    expect(read.permissionTeamIds).toEqual([team.id]);
+    expect(await backend.servingPermissionTeams(viewer, group)).toEqual([team.id]);
+    const henry = async () => (await backend.groupPermissions(viewer, GROUP_B)).find((p) => p.id === HENRY);
+    expect(sourcesDetail((await henry())!)).toBe("Calendar (from Events team)\nAnnouncements (given directly)");
+
+    await backend.auth.signInWithPassword({ email: MEMBER, password: SEED_PASSWORD });
+    const member = (await backend.viewer())!;
+    const own = (await backend.memberships(member)).find((g) => g.groupId === GROUP_B)!;
+    expect(own.permissions).toEqual(["calendar"]);
+    await expect(backend.saveTeamPermissions(member, GROUP_B, team.id, ["calendar"], new Set())).resolves.toMatchObject({ ok: false });
+    await backend.servingDeleteTeam(GROUP_B, team.id);
+    expect((await backend.memberships(member)).find((g) => g.groupId === GROUP_B)!.permissions).toEqual([]);
   });
 
   it("turns the prayer team on and off with one of the group's teams", async () => {

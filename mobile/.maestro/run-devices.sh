@@ -19,7 +19,8 @@
 #   once, at the default text size, in light mode. A group that runs as several
 #   roles runs only as a leader; its member and church admin runs wait for the
 #   nightly --all run. The tabs, setup and directory flows still run as a
-#   member.
+#   member. A run a group marks "largest" is made at the largest accessibility
+#   text size instead.
 #   With --touched as well (npm run ios:check with no group named), a shared
 #   path under mobile/src/ that would run every group counts as "with" instead,
 #   and a change that names no group runs $wide_groups. A screen, route or
@@ -103,6 +104,7 @@ fail_usage() {
 # order the groups run in. Blank and # lines are skipped; the rest are:
 #   pr|LABEL|FLOW|ROLE    a run every kind of run makes
 #   full|LABEL|FLOW|ROLE  a run a pull request and --groups leave to --all
+#   largest|LABEL|FLOW|ROLE  a run every kind of run makes, at the largest text size
 #   dark                  --all repeats the group in dark mode
 #   helper|FLOW           a flow the group's flows run, which never runs alone
 # LABEL follows the shape in the run's name, and ROLE is member, leader, admin
@@ -117,10 +119,10 @@ if compgen -G "$HERE/groups/*.txt" >/dev/null; then
       if (name !~ /^[a-z][a-z0-9-]*$/ || name ~ /^(all|tabs|setup|reduce-transparency)$/) bad("a group cannot be named " name)
     }
     /^[[:space:]]*(#|$)/ { next }
-    ($1 == "pr" || $1 == "full") && NF == 4 && $2 != "" && $3 ~ /\.yaml$/ && ($4 == "" || $4 ~ /^(member|leader|admin)$/) { print name "|" $0; next }
+    ($1 == "pr" || $1 == "full" || $1 == "largest") && NF == 4 && $2 != "" && $3 ~ /\.yaml$/ && ($4 == "" || $4 ~ /^(member|leader|admin)$/) { print name "|" $0; next }
     $1 == "dark" && NF == 1 { print name "|" $0; next }
     $1 == "helper" && NF == 2 && $2 ~ /\.yaml$/ { print name "|" $0; next }
-    { bad("line " FNR " is not a pr, full, dark or helper line: " $0) }
+    { bad("line " FNR " is not a pr, full, largest, dark or helper line: " $0) }
     function bad(why) { print "run-devices.sh: " FILENAME ": " why > "/dev/stderr"; failed = 1; exit 2 }
     END { exit failed ? 2 : 0 }' "$HERE"/groups/*.txt) || exit 2
 fi
@@ -128,7 +130,7 @@ fi
 group_field() {
   awk -F'|' -v kind="$1" -v field="$2" '$2 ~ kind && !seen[$field]++ { printf "%s%s", sep, $field; sep = " " }' <<<"$group_rows"
 }
-file_groups=$(group_field '^(pr|full)$' 1)
+file_groups=$(group_field '^(pr|full|largest)$' 1)
 dark_groups=$(group_field '^dark$' 1)
 every_group="setup${file_groups:+ $file_groups} reduce-transparency"
 # What a pull request or --groups all runs when every group is called for.
@@ -136,7 +138,7 @@ pr_every_group="${every_group% reduce-transparency}"
 # Every flow file a group runs, and the ones other flows run and that never run
 # alone. A .yaml here that is in neither list runs by itself, as a member,
 # whenever every group runs, so a new flow is never skipped.
-group_flows="tabs.yaml setup.yaml $(group_field '^(pr|full)$' 4)"
+group_flows="tabs.yaml setup.yaml $(group_field '^(pr|full|largest)$' 4)"
 helper_flows="open-tab.yaml sign-in.yaml wait-for-home.yaml $(group_field '^helper$' 3)"
 
 if $groups_given; then
@@ -170,6 +172,9 @@ fi
 # What --touched runs for a shared change that names no group: Home and the
 # lists, forms and pages most screens are built like.
 wide_groups="roles directory events"
+
+# The largest of the phone's accessibility text sizes.
+largest_text=accessibility-extra-extra-extra-large
 
 # Changed path to flow groups: "groups|pattern", the first matching line wins.
 # "all" runs every group, "none" adds nothing to the tab flow, "with" adds
@@ -304,7 +309,7 @@ groups_for() {
 # "tabs flow" for the tab flow's.
 flow_map="tabs tabs.yaml
 setup setup.yaml
-$(awk -F'|' '$2 == "pr" && !seen[$1 " " $4]++ { print $1, $4 }' <<<"$group_rows")"
+$(awk -F'|' '($2 == "pr" || $2 == "largest") && !seen[$1 " " $4]++ { print $1, $4 }' <<<"$group_rows")"
 
 # Sets $found to the groups that run a flow file, directly or through the
 # flows that run it: "none" when only the tab flow does, and "all" when
@@ -647,8 +652,8 @@ run_flow() {
 }
 
 # A pull request runs only the lines its group files mark "pr": for most
-# groups the leader, who sees the most. The lines marked "full" come in the
-# nightly --all run.
+# groups the leader, who sees the most. It also runs those marked "largest".
+# The lines marked "full" come in the nightly --all run.
 one_role=false
 if { $changed_given || $groups_given; } && ! $all; then
   one_role=true
@@ -659,11 +664,13 @@ runs_as() { ! $one_role || [ "$1" != full ]; }
 # the labels of a run in another mode, such as -dark, and keeps the run to the
 # groups that repeat in it.
 run_groups() {
-  local udid=$1 slug=$2 suffix=$3 status=0 group kind label flow role
+  local udid=$1 slug=$2 suffix=$3 status=0 group kind label flow role size
   # On descriptor 3, so a flow that reads its input cannot eat the list.
   while IFS='|' read -r group kind label flow role <&3; do
+    size=large
     case "$kind" in
       pr) ;;
+      largest) size=$largest_text ;;
       full) runs_as full || continue ;;
       *) continue ;;
     esac
@@ -678,7 +685,7 @@ run_groups() {
       admin) set -- ROLE=admin EMAIL=admin@local.dev ;;
       *) set -- ;;
     esac
-    run_flow "$udid" "$slug-$label$suffix" large "$flow" "$@" || status=1
+    run_flow "$udid" "$slug-$label$suffix" "$size" "$flow" "$@" || status=1
   done 3<<<"$group_rows"
   return "$status"
 }
@@ -739,7 +746,7 @@ fi
 run_shape() {
   local udid=$1 slug=$2 status=0 size sizes=large label name
   if $all; then
-    sizes="large accessibility-extra-extra-extra-large"
+    sizes="large $largest_text"
   fi
   for size in $sizes; do
     label="$slug-$([ "$size" = large ] && echo default || echo largest-text)"

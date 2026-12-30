@@ -83,7 +83,9 @@ check "the setup group runs setup.yaml" 1 "$(android "$tmp/free" --groups setup 
 check "no Reduce Transparency run when every group runs" 0 "$(grep -c reduce-transparency <<<"$ALL" || true)"
 check "no Reduce Transparency run when it is named" "pixel-8-default large tabs.yaml" \
   "$(android "$tmp/free" --groups reduce-transparency)"
-check "no run is at another text size or in dark mode" 0 "$(awk '$2 != "large" || $1 ~ /-dark$/' <<<"$ALL" | grep -c . || true)"
+check "only the runs marked largest are at another text size" "$(sed -n 's/^largest|\([^|]*\)|.*/pixel-8-\1/p' "$HERE"/groups/*.txt)" \
+  "$(awk '$2 != "large" { print $1 }' <<<"$ALL")"
+check "no run repeats a group in dark mode" 0 "$(grep -c -- '-dark ' <<<"$ALL" || true)"
 check "an unknown group is refused" 2 "$(android "$tmp/free" --groups nope >/dev/null; echo $?)"
 
 # A held group's runs are gone and every other run stays.

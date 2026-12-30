@@ -1,0 +1,13 @@
+# Signs in to the demo build as EMAIL, the church admin, and takes a screenshot of
+# each page of Label members and Team permissions in light mode. Its group runs
+# it at the largest text size, where nothing on them may be cut off. SHOT names
+# the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: steps/label-and-team-permissions-pages.yaml
+    env:
+      SHOT: ${SHOT}

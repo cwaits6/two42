@@ -1,0 +1,258 @@
+# Signs in to the demo build as EMAIL and walks labelling several members and giving a team
+# permissions. A leader and the church admin, who leads the group the app opens on in the
+# demo, open Label members from the Directory, choose two people, put a label on both and see
+# it under a name in the list. They then add a team, put someone on it, give it a role's
+# permissions, and see them on the team's card and on the person's row in Permissions. A
+# member has neither, which the flow checks. ROLE is "member", "leader" or "admin"; SHOT
+# names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+# The two groups have different people and labels. The second person sorts above the first.
+- evalScript: "${output.first = ROLE == 'admin' ? 'a0000000-0000-0000-0000-000000000108' : 'a0000000-0000-0000-0000-000000000118'}"
+- evalScript: "${output.second = ROLE == 'admin' ? 'a0000000-0000-0000-0000-000000000112' : 'a0000000-0000-0000-0000-000000000117'}"
+- evalScript: "${output.firstName = ROLE == 'admin' ? 'Ethan Placeholder' : 'Isaac Seedly'}"
+- evalScript: "${output.secondName = ROLE == 'admin' ? 'Chloe Mockingham' : 'Caleb Dummyfield'}"
+- evalScript: "${output.label = ROLE == 'admin' ? 'New here' : 'Tuesday table'}"
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-directory
+- extendedWaitUntil:
+    visible:
+      id: "directory-filter"
+    timeout: 60000
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - assertNotVisible:
+          id: "directory-label-members"
+      # A row is read as one: the name, the household, then the labels, which every member of the group sees.
+      - scrollUntilVisible:
+          element:
+            text: "Ava Sampleton.*Greeter.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-1-directory
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-group
+      - extendedWaitUntil:
+          visible: "About"
+          timeout: 30000
+      - assertNotVisible:
+          id: "group-settings"
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      - tapOn:
+          id: "directory-label-members"
+      - extendedWaitUntil:
+          visible: "0 selected"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "label-person-${output.second}"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "label-person-${output.second}"
+      - extendedWaitUntil:
+          visible: "1 selected"
+          timeout: 10000
+      - scrollUntilVisible:
+          element:
+            id: "label-person-${output.first}"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "label-person-${output.first}"
+      - extendedWaitUntil:
+          visible: "2 selected"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1-label-members
+      - tapOn:
+          id: "label-members-labels"
+      - extendedWaitUntil:
+          visible:
+            id: "label-choice-${output.label}"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-2-label-choices
+      - tapOn:
+          id: "label-choice-${output.label}"
+      - tapOn:
+          id: "label-choices-done"
+      - extendedWaitUntil:
+          notVisible:
+            id: "label-choices-done"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible:
+            id: "label-person-${output.first}"
+            text: ".*${output.label}.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3-labelled
+      - tapOn: "Done"
+      - extendedWaitUntil:
+          visible:
+            id: "directory-label-members"
+          timeout: 30000
+      # A row is read as one: the name, the household, then the labels.
+      - scrollUntilVisible:
+          element:
+            text: "${output.secondName}.*${output.label}.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - scrollUntilVisible:
+          element:
+            text: "${output.firstName}.*${output.label}.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-4-directory
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-group
+      - scrollUntilVisible:
+          element:
+            id: "group-settings"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "group-settings"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-teams"
+          timeout: 30000
+      - tapOn:
+          id: "settings-teams"
+      - extendedWaitUntil:
+          visible: "Greeters, setup and other serving teams in .*"
+          timeout: 30000
+      - tapOn: "Add team"
+      - extendedWaitUntil:
+          visible:
+            id: "team-name"
+          timeout: 30000
+      - tapOn:
+          id: "team-name"
+      - inputText: "Hosts"
+      - pressKey: Enter
+      - runFlow: steps/keyboard-closed.yaml
+      - tapOn: "Add"
+      - extendedWaitUntil:
+          visible: "Team added."
+          timeout: 30000
+      # The demo numbers the teams it adds, so the new team's id is known.
+      - scrollUntilVisible:
+          element:
+            id: "teams-team-b0000000-0000-0000-0000-000000000003"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "teams-team-b0000000-0000-0000-0000-000000000003"
+      - extendedWaitUntil:
+          visible:
+            id: "roster-add"
+          timeout: 30000
+      - tapOn:
+          id: "roster-add"
+      # Neither person has a spouse in the group, so adding them asks nothing more.
+      - scrollUntilVisible:
+          element:
+            id: "roster-add-${output.first}"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "roster-add-${output.first}"
+      - extendedWaitUntil:
+          visible: "Added ${output.firstName} to Hosts\\."
+          timeout: 30000
+      - runFlow: steps/back.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "roster-menu-.*"
+          timeout: 30000
+      - runFlow: steps/back.yaml
+      - scrollUntilVisible:
+          element:
+            id: "teams-menu-b0000000-0000-0000-0000-000000000003"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "teams-menu-b0000000-0000-0000-0000-000000000003"
+      - tapOn: "Team permissions"
+      - extendedWaitUntil:
+          visible: "Permissions for Hosts team"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "role-Welcomer"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "role-Welcomer"
+      - scrollUntilVisible:
+          element:
+            text: "Ticked: Welcomer"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-5-team-permissions
+      - scrollUntilVisible:
+          element:
+            id: "team-permissions-save"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "team-permissions-save"
+      - extendedWaitUntil:
+          visible: "Permissions saved."
+          timeout: 30000
+      # The team's card is read as one, and ends with what its members get.
+      - scrollUntilVisible:
+          element:
+            text: "Hosts, .*Members get: Members"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-6-members-get
+      - runFlow: steps/back.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "settings-permissions"
+          timeout: 30000
+      - tapOn:
+          id: "settings-permissions"
+      - scrollUntilVisible:
+          element:
+            id: "permissions-${output.first}"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - assertVisible:
+          id: "permissions-${output.first}"
+          text: "[\\s\\S]*Members \\(from Hosts team\\)[\\s\\S]*"
+      - takeScreenshot: ${SHOT}-7-permissions

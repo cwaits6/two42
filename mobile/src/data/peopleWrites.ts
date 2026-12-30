@@ -336,6 +336,49 @@ export async function setMemberLabels(
   return first ? { ok: false, message: first, added, removed } : { ok: true };
 }
 
+/** The ids of a delete travel in its URL, so a large group's go in turns. */
+const REMOVE_AT_ONCE = 100;
+
+export async function labelMembers(
+  client: SupabaseClient,
+  viewer: Viewer,
+  groupId: string,
+  membershipIds: string[],
+  labelId: string,
+  on: boolean,
+): Promise<WriteResult> {
+  if (membershipIds.length === 0) return { ok: true };
+  const where = { route: "/g/[groupId]/directory", step: "group_member_labels" };
+  if (on) {
+    const { error } = await client.from("group_member_labels").upsert(
+      membershipIds.map((id) => ({ group_id: groupId, group_member_id: id, label_id: labelId, applied_by: viewer.userId })),
+      { onConflict: "group_member_id,label_id", ignoreDuplicates: true },
+    );
+    if (!error) return { ok: true };
+    logError("Label apply failed", error, where);
+    return refused("Could not apply the label.");
+  }
+  let removed = 0;
+  for (let from = 0; from < membershipIds.length; from += REMOVE_AT_ONCE) {
+    const { data, error } = await client
+      .from("group_member_labels")
+      .delete()
+      .eq("org_id", viewer.orgId)
+      .eq("group_id", groupId)
+      .eq("label_id", labelId)
+      .in("group_member_id", membershipIds.slice(from, from + REMOVE_AT_ONCE))
+      .select("group_member_id");
+    if (error) {
+      logError("Label remove failed", error, where);
+      return { ...refused("Could not remove the label."), ...(removed > 0 && { changed: true as const }) };
+    }
+    removed += (data as unknown[] | null)?.length ?? 0;
+  }
+  if (removed > 0) return { ok: true };
+  logError("Label remove failed", "no row", where);
+  return refused("Could not remove the label.");
+}
+
 export async function removeGroupMember(client: SupabaseClient, viewer: Viewer, groupId: string, membershipId: string): Promise<WriteResult> {
   const { data, error } = await client
     .from("group_members")

@@ -1,0 +1,178 @@
+# Walks the pages of Label members and Team permissions as the church admin,
+# who leads the group the demo opens on, and takes a screenshot of each: the
+# Directory's three buttons and labels, Label members, its Labels sheet, Team
+# permissions from its top to its save button, and the team's card. Every row
+# and button is scrolled wholly into view first, since at the largest text size
+# little fits on a screen. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: ../open-tab.yaml
+    env:
+      TAB: tab-directory
+- scrollUntilVisible:
+    element:
+      text: "Female .*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Female .*"
+# A gender choice adds the third button.
+- scrollUntilVisible:
+    element:
+      text: "Clear filters"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-1-directory-buttons
+- scrollUntilVisible:
+    element:
+      id: "directory-label-members"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "directory-label-members"
+- extendedWaitUntil:
+    visible: "0 selected"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-label-members
+# Chloe Mockingham, who has a label already.
+- scrollUntilVisible:
+    element:
+      id: "label-person-a0000000-0000-0000-0000-000000000112"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "label-person-a0000000-0000-0000-0000-000000000112"
+- extendedWaitUntil:
+    visible: "1 selected"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-3-one-selected
+- tapOn:
+    id: "label-members-labels"
+- extendedWaitUntil:
+    visible:
+      id: "label-choice-.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4-label-choices
+- scrollUntilVisible:
+    element:
+      id: "label-choice-New here"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "label-choice-New here"
+- scrollUntilVisible:
+    element:
+      id: "label-choices-done"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-5-label-choices-end
+- tapOn:
+    id: "label-choices-done"
+- extendedWaitUntil:
+    notVisible:
+      id: "label-choices-done"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "label-person-a0000000-0000-0000-0000-000000000112"
+      text: ".*New here.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-6-labelled
+- tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "label-members-bar"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Chloe Mockingham.*New here.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-7-directory-labels
+- runFlow:
+    file: ../open-tab.yaml
+    env:
+      TAB: tab-group
+- scrollUntilVisible:
+    element:
+      id: "group-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-teams"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-teams"
+- scrollUntilVisible:
+    element:
+      id: "teams-menu-b0000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "teams-menu-b0000000-0000-0000-0000-000000000001"
+- runFlow: more-choices.yaml
+- tapOn: "Team permissions"
+- extendedWaitUntil:
+    visible: "Permissions for Serving Team.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-8-team-permissions
+- scrollUntilVisible:
+    element:
+      id: "role-Welcomer"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "role-Welcomer"
+- takeScreenshot: ${SHOT}-9-roles
+- scrollUntilVisible:
+    element:
+      id: "permission-members"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-10-permissions
+- scrollUntilVisible:
+    element:
+      id: "team-permissions-save"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-11-save
+- tapOn:
+    id: "team-permissions-save"
+- extendedWaitUntil:
+    notVisible:
+      id: "team-permissions-save"
+    timeout: 30000
+# The message is at the top of Teams, which is still scrolled to the team.
+- scrollUntilVisible:
+    element:
+      text: "Permissions saved."
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+# The card can be taller than the screen; its last line is what members get.
+- scrollUntilVisible:
+    element:
+      text: "Serving Team, .*Members get: Members"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-12-members-get
