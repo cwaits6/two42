@@ -93,6 +93,8 @@ export type MessagesServer = {
   registerDevice(deviceId: string, credentialKey: Uint8Array): Promise<boolean>;
   /** False only when the server may still hold the device; one it has no record of is removed. */
   removeDevice(deviceId: string): Promise<boolean>;
+  /** Notes when the person signed out by hand on this device and its messages were locked, or with null that it is in use again. */
+  setSignedOut(deviceId: string, lockedAt: string | null): Promise<boolean>;
   /** The person the client's session is for now; null when signed out. */
   signedInAs(): Promise<string | null>;
   uploadKeyPackages(deviceId: string, keyPackages: Uint8Array[]): Promise<boolean>;
@@ -621,6 +623,26 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
         return false;
       }
       return true;
+    },
+
+    async setSignedOut(deviceId, lockedAt) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+      let result;
+      try {
+        result = await client
+          .rpc("device_set_signed_out", {
+            _device_id: deviceId,
+            // The function takes null; the generated types can't say so.
+            _locked_at: lockedAt as string,
+          })
+          .abortSignal(controller.signal);
+      } finally {
+        clearTimeout(timer);
+      }
+      const { error } = result;
+      if (error) warn("Device not marked signed out", error, "device_set_signed_out");
+      return !error;
     },
 
     async uploadKeyPackages(deviceId, keyPackages) {

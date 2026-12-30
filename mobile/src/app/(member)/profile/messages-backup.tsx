@@ -2,10 +2,12 @@ import { Redirect, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
+import type { Viewer } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
 import { BackupFlow } from "@/screens/messages/backup/BackupFlow";
 import { BACKUP_COPY as COPY } from "@/screens/messages/backup/copy";
 import { KeyPage } from "@/screens/messages/backup/KeyPage";
+import { WhenUnlocked } from "@/screens/messages/lock/LockedMessages";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
@@ -18,6 +20,15 @@ import { Text } from "@/ui/Text";
 /** Settings › Messages backup: turn it on or off, restore one this phone hasn't, see the key, and make a new one. */
 export default function MessagesBackup() {
   const viewer = useViewer();
+  if (viewer.role === "pending") return <Redirect href="/" />;
+  return (
+    <WhenUnlocked viewer={viewer} title={COPY.settingsTitle}>
+      <BackupSettings viewer={viewer} />
+    </WhenUnlocked>
+  );
+}
+
+function BackupSettings({ viewer }: { viewer: Viewer }) {
   const { state, reload, refresh } = useLoad(() => backend.backupStatus(viewer), [viewer.userId], "/profile/messages-backup");
   const [choosing, setChoosing] = useState<"offer" | "newKey" | "restore" | "restoreKey" | { key: string; stored: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,8 +43,6 @@ export default function MessagesBackup() {
     const timer = setInterval(refresh, 5000);
     return () => clearInterval(timer);
   }, [waiting, refresh]);
-
-  if (viewer.role === "pending") return <Redirect href="/" />;
 
   const stored = status?.state === "off" ? status.stored : undefined;
   const restorable = stored === "unknown" ? undefined : stored;

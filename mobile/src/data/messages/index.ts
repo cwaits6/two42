@@ -4,6 +4,8 @@ import { logError, logWarn } from "@/log";
 import type { MessageShare, SharedConversation } from "@/push/messageShare";
 import { createStore } from "@/shared/store";
 
+import type { NativeLock } from "../../../modules/two42-lock";
+
 import {
   backupKeyIdName,
   backupKeyName,
@@ -27,8 +29,10 @@ import { messagesExport } from "./export";
 import { createMessageFiles, type Folder, type MessageFiles } from "./files";
 import { toBytea } from "./identity";
 import { createPhotos, type PhotoDeps, type Photos } from "./photos";
+import { createKeeper, type SavedSession } from "./lock";
 import { openKey, sealKey, type Passkeys, type PasskeySecret } from "./passkey";
 import { MESSAGES_ROUTE, type Listed, type MessagesServer, type Scope, type StoredBackup } from "./server";
+import type { SignInAnswer } from "./signInState";
 import {
   firstUnreadId,
   isClosed,
@@ -78,6 +82,7 @@ const NAMES_AT_ONCE = 100;
 
 const NOT_SAVED = "Couldn’t save. Check your connection and try again.";
 const NOT_AVAILABLE = "Messages isn’t available on this phone yet.";
+const LOCKED = "Your messages are locked on this phone.";
 const NOT_SET_UP = "Couldn’t set up Messages. Check your connection and try again.";
 const NOT_EXPORTED = "Couldn’t export your messages. Check your connection and try again.";
 const NOT_BACKED_UP = "Couldn’t back up your messages. Try again.";
@@ -111,6 +116,15 @@ export type MessagesDeps = {
   later?: (run: () => void, ms: number) => () => void;
   /** Hands the notification service extension what it opens pushes with; null in a build without it. */
   share?: MessageShare | null;
+  /** Takes the notifications already showing off the phone, once nobody or someone else is signed in. */
+  dismissNotifications: () => Promise<void>;
+  /** Null where the lock isn't built in; Messages then doesn't open, since signing out couldn't lock it. */
+  lock: NativeLock | null;
+  /** The sign-in saved on this phone, read again each time. */
+  saved: () => Promise<SavedSession>;
+  signInState: (profileId: string, sessionId: string | null) => Promise<SignInAnswer>;
+  /** The server the phone talks to; an answer from another one deletes nothing. */
+  url: string;
 };
 
 type Session = { profileId: string; orgId: string; device: OpenDevice; files: MessageFiles; engine: Engine; photos: Photos | null;
@@ -215,8 +229,6 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   let session: Session | null = null;
   // The setup still running, and whose it is: a session is only ever handed to its own person.
   let opening: { profileId: string; promise: Promise<Session | null> } | null = null;
-  // A sign-out's cleanup still running; the same person setting up again waits for it.
-  const forgetting = new Map<string, Promise<void>>();
   // A restore writing a person's files while no session is open for them.
   const restoring = new Map<string, Promise<void>>();
   // Settled once `seen` is set: a person may leave the key page before the keychain has answered.
@@ -232,13 +244,34 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   // A group's name, "<team> · <group>" or "<event> · <group>", by conversation.
   const titles = new Map<string, string>();
   let stopLive: (() => void) | null = null;
+  /** The conversations whose pushes the extension can name. */
+  let pushable = new Set<string>();
+
+  // `close` and `opening` are only asked for once Messages is in use.
+  const keeper =
+    mls && folder && deps.lock
+      ? createKeeper({
+          native: deps.lock,
+          mls,
+          folder,
+          server,
+          share: deps.share ?? null,
+          dismissNotifications: deps.dismissNotifications,
+          saved: deps.saved,
+          signInState: deps.signInState,
+          url: deps.url,
+          now,
+          close,
+          opening: (profileId) => (opening?.profileId === profileId ? opening.promise : null),
+        })
+      : null;
 
   function changed(conversationId: string): void {
     for (const listener of open.get(conversationId) ?? []) listener();
     for (const watcher of watchers) watcher();
   }
 
-  /** Ends the session on this phone without deleting anything: signing its person out does that. */
+  /** Ends the session on this phone without deleting anything. */
   async function closeSession(): Promise<void> {
     const s = session;
     if (!s) return;
@@ -250,6 +283,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     peopleOf.clear();
     listed.clear();
     titles.clear();
+    pushable = new Set();
     s.photos?.close();
     s.backup.cancel?.();
     s.backup.stop();
@@ -260,7 +294,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   async function setUp(viewer: Viewer): Promise<Session | null> {
     for (;;) {
       if (session?.profileId === viewer.userId) return session;
-      if (!mls || !folder) return null;
+      if (!keeper) return null;
       const running = opening;
       if (running && running.profileId !== viewer.userId) {
         // Another person's setup finishes first; this person's starts after it.
@@ -281,11 +315,12 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   }
 
   async function openSession(viewer: Viewer): Promise<Session | null> {
-    if (!mls || !folder) return null;
-    await forgetting.get(viewer.userId);
+    if (!mls || !folder || !keeper) return null;
+    // First, before anything is waited for: messages being locked or deleted wait only for a setup that began before them.
+    if (!(await keeper.enter(viewer.userId))) return null;
     // An engine opened mid-restore could save its copy of a conversation over the restored one.
     await restoring.get(viewer.userId);
-    // Another person's session ends here; signing them out deletes what it kept.
+    // Another person's session ends here; what it kept is locked or deleted once their sign-in ended.
     if (session && session.profileId !== viewer.userId) await closeSession();
     const saved = createMessageFiles(folder, viewer.userId);
     // Every saved change of a conversation keeps the backup current.
@@ -303,6 +338,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     };
     const device = await openOrCreateDevice(viewer.userId, { mls, files, server, newId: deps.newId });
     if (!device) return null;
+    await keeper.opened(viewer.userId, device.deviceId);
     if (deps.share) {
       const key = await mls.loadState(storeKeyName(viewer.userId)).catch(() => null);
       if (key) await deps.share.open(viewer.userId, key);
@@ -398,7 +434,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     const passkeys =
       row && row !== "none" && row.keyId === fetched.keyId ? row.passkeys.map((one) => (one.id === expected?.by ? one : { ...one, unproven: true })) : [];
     // Signed out, or another person's Messages opened, while the backup was fetched and opened.
-    if (session !== s || forgetting.has(viewer.userId)) return failed(NOT_RESTORED);
+    if (session !== s || keeper?.leaving(viewer.userId)) return failed(NOT_RESTORED);
     const files = s.files;
     const writing = (async () => {
       // Closed first, so no engine holds a copy of a file while it is written.
@@ -418,6 +454,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         decided: true,
         keyId: fetched.keyId,
         fresh: false,
+        notNowOnHome: record.notNowOnHome,
       });
     })();
     const tracked = writing.catch(() => undefined);
@@ -438,7 +475,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     const restored = await queued(s, failed(NOT_RESTORED), () => restoreFrom(s, m, viewer, key, expected));
     if (!restored.ok) return restored;
     // Another person's Messages that opened meanwhile stays open; this person's opens when next used.
-    if (!session && !forgetting.has(viewer.userId)) await setUp(viewer);
+    if (!session && !keeper?.leaving(viewer.userId)) await setUp(viewer);
     for (const watcher of watchers) watcher();
     return { ok: true };
   }
@@ -616,6 +653,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           decided: true,
           keyId,
           fresh: false,
+          notNowOnHome: before.notNowOnHome,
         };
         if (replaced === "saved") {
           s.backup.answered = keyId;
@@ -904,19 +942,43 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     if (session !== s) return;
     await eachAtMost(due, SYNC_AT_ONCE, (row) => s.engine.sync(row.id, row.kind));
     if (session === s) await forgetLeft(s, rows).catch(() => undefined);
+    if (session === s) await nameForPushes(s, rows).catch(() => undefined);
+  }
+
+  /** What a push from the conversation shows. It names its conversation and its sender for everything but a direct message. */
+  const pushFrom = (row: Listed, file: ConversationFile, people: ChatPerson[]): SharedConversation[] =>
+    file.group.groupId
+      ? [{ id: row.id, kind: row.kind === "direct" ? "direct" : "chat", group: file.group.groupId, title: titled(row, file, people) }]
+      : [];
+
+  async function shareNames(s: Session, pushed: SharedConversation[]): Promise<void> {
+    if (!deps.share || session !== s) return;
+    pushable = new Set(pushed.map((p) => p.id));
+    await deps.share.names(s.profileId, pushed, Object.fromEntries([...names].map(([id, p]) => [id, p.name])));
+  }
+
+  /** So a push shows its message on a phone whose Messages tab was never opened. */
+  async function nameForPushes(s: Session, rows: Listed[]): Promise<void> {
+    if (!deps.share) return;
+    if (rows.some((row) => isShared(row.kind) && !titles.has(row.id))) await readTitles(s, rows);
+    const pushed: SharedConversation[] = [];
+    for (const row of rows) {
+      const file = await s.engine.file(row.id, row.kind);
+      if (session !== s) return;
+      if (file.group.groupId) pushed.push(...pushFrom(row, file, await others(s, row.id)));
+    }
+    await shareNames(s, pushed);
   }
 
   /**
-   * Opens Messages on a phone that was set up before, so membership changes the server queued are
-   * committed whenever the app is in front, not only once the Messages tab is shown. A phone that
-   * never was makes no keys here: the first open of Messages does that.
+   * Opens Messages, setting this phone up first if it isn't, so messages and their notifications arrive
+   * and membership changes the server queued are committed without the Messages tab ever being shown.
    */
   async function resume(viewer: Viewer, watcher: () => void): Promise<void> {
-    if (!mls || !folder) return;
+    if (!keeper) return;
     try {
-      const record = await createMessageFiles(folder, viewer.userId).device();
-      if (!record?.registered || !(await server.enabled(viewer.orgId))) return;
-      // Signed out, or the group left, while those were read.
+      if (!(await server.enabled(viewer.orgId))) return;
+      // Signed out, or the group left, while that was read.
       if (!watchers.has(watcher)) return;
       await setUp(viewer);
     } catch (error) {
@@ -936,7 +998,14 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         (conversationId) => {
           const known = listed.get(conversationId);
           // A conversation this phone hasn't heard of is one it was just added to.
-          void (known ? s.engine.sync(conversationId, known.kind) : catchUpAll(s)).catch(() => undefined);
+          const caughtUp = known
+            ? s.engine.sync(conversationId, known.kind).then(async () => {
+                if (!deps.share || pushable.has(conversationId)) return;
+                // The first sync of a new conversation is what lets this phone in.
+                if ((await s.engine.file(conversationId, known.kind)).group.groupId) await nameForPushes(s, [...listed.values()]);
+              })
+            : catchUpAll(s);
+          void caughtUp.catch(() => undefined);
         },
         // Nothing stored before the join is broadcast, so a join catches up again.
         () => void catchUpAll(s).catch(() => undefined),
@@ -995,46 +1064,43 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     };
   }
 
-  async function forget(profileId: string): Promise<void> {
-    deps.passkeys?.forgetSignIn();
-    if (!mls || !folder) return;
-    // This person's setup still running finishes first, so what it opens is closed here.
-    if (opening?.profileId === profileId) await opening.promise.catch(() => null);
-    const restore = restoring.get(profileId);
-    if (restore) await restore;
-    let files: MessageFiles;
-    if (session?.profileId === profileId) {
-      const s = session;
-      files = s.files;
-      // A change still waiting for its upload is stored first: the stored backup is what a new phone restores.
-      const waiting = s.backup.cancel !== null || s.backup.failed;
-      s.backup.cancel?.();
-      s.backup.cancel = null;
-      if (waiting && !(await storeBackup(s)) && s.backup.failed) {
-        logWarn("Backup not stored before sign-out", undefined, { route: MESSAGES_ROUTE, step: "forget" });
-      }
-      await closeSession();
-      // Backup work already begun ends first, so no key or record it writes outlives the sign-out.
-      await s.backup.running;
-    } else {
-      files = createMessageFiles(folder, profileId);
+  /**
+   * Ends a person's Messages in this app without deleting anything. `before` is their setup that was
+   * running, which finishes first so what it opens is closed here.
+   */
+  async function close(profileId: string, before: Promise<unknown> | null, flush: boolean): Promise<void> {
+    await before?.catch(() => null);
+    await restoring.get(profileId);
+    const s = session;
+    if (s?.profileId !== profileId) return;
+    // A change still waiting for its upload is stored first: the stored backup is what a new phone restores.
+    const waiting = flush && (s.backup.cancel !== null || s.backup.failed);
+    s.backup.cancel?.();
+    s.backup.cancel = null;
+    if (waiting && !(await storeBackup(s)) && s.backup.failed) {
+      logWarn("Backup not stored before sign-out", undefined, { route: MESSAGES_ROUTE, step: "sign_out" });
     }
-    const record = await files.device().catch(() => null);
-    // Works only while still signed in; a phone the server keeps is one nobody can add messages for.
-    // An unregistered record is removed too: its registration may have reached the server unanswered.
-    if (record) await server.removeDevice(record.deviceId).catch(() => undefined);
-    // Each step runs even if the other fails, so as little as possible stays behind.
-    // The stored backup stays: it is what a sign-in on a new phone restores.
-    const results = await Promise.allSettled([
-      files.wipe(),
-      mls.deleteState(storeKeyName(profileId)),
-      mls.deleteState(backupKeyName(profileId)),
-      mls.deleteState(backupKeyIdName(profileId)),
-      deps.share?.forget(profileId) ?? Promise.resolve(),
-    ]);
-    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-    if (failed) {
-      throw new Error(logError("Messages not deleted from the phone", failed.reason, { route: MESSAGES_ROUTE, step: "forget" }));
+    if (session === s) await closeSession();
+    // Backup work already begun ends first, so no key or record it writes outlives the sign-out.
+    await s.backup.running;
+  }
+
+  /** What was locked is back: catches up on what was sent meanwhile, and stores a backup that couldn't be stored at sign-out. */
+  async function afterUnlock(viewer: Viewer): Promise<void> {
+    if (watchers.size === 0 || !(await server.enabled(viewer.orgId))) return;
+    const s = await setUp(viewer);
+    if (s) scheduleBackup(s);
+    for (const watcher of watchers) watcher();
+  }
+
+  /** False when it can't be read: the warning then says nothing about backup. */
+  async function backupIsOff(profileId: string): Promise<boolean> {
+    if (!mls || !folder) return false;
+    try {
+      const record = await createMessageFiles(folder, profileId).backupRecord();
+      return !record.on && !(await mls.loadState(backupKeyIdName(profileId)));
+    } catch {
+      return false;
     }
   }
 
@@ -1044,8 +1110,9 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     messagesEnabled: (viewer) => server.enabled(viewer.orgId),
 
     async setUpMessages(viewer) {
-      if (!mls || !folder) return refused(NOT_AVAILABLE);
-      return (await setUp(viewer)) ? { ok: true } : refused(NOT_SET_UP);
+      if (!keeper) return refused(NOT_AVAILABLE);
+      if (await setUp(viewer)) return { ok: true };
+      return refused((await keeper.state(viewer.userId)) === "locked" ? LOCKED : NOT_SET_UP);
     },
 
     async conversations(viewer) {
@@ -1063,10 +1130,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         const people = await others(s, row.id);
         // A conversation the viewer opened and never wrote in is not listed.
         if (file.messages.length === 0 && !file.group.groupId && row.createdBy === s.profileId) continue;
-        // A push names its conversation and its sender for everything but a direct message, a shared chat included.
-        if (file.group.groupId) {
-          pushed.push({ id: row.id, kind: row.kind === "direct" ? "direct" : "chat", group: file.group.groupId, title: titled(row, file, people) });
-        }
+        pushed.push(...pushFrom(row, file, people));
         built.push({
           id: row.id,
           kind: row.kind,
@@ -1078,9 +1142,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
           notJoinedFor: notJoinedFor(file, row, s.profileId, people, now()),
         });
       }
-      if (deps.share && session === s) {
-        await deps.share.names(s.profileId, pushed, Object.fromEntries([...names].map(([id, p]) => [id, p.name])));
-      }
+      await shareNames(s, pushed);
       return built.sort((a, b) => b.at.localeCompare(a.at));
     },
 
@@ -1373,13 +1435,71 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     },
 
     async forgetMessages(profileId) {
-      if (!mls || !folder) return;
-      const run = forget(profileId);
-      const tracked = run.catch(() => undefined).finally(() => {
-        if (forgetting.get(profileId) === tracked) forgetting.delete(profileId);
-      });
-      forgetting.set(profileId, tracked);
-      return run;
+      deps.passkeys?.forgetSignIn();
+      try {
+        await keeper?.forget(profileId);
+      } catch (error) {
+        throw new Error(logError("Messages not deleted from the phone", { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step: "forget" }));
+      }
+    },
+
+    signOutChoice: async (profileId) => keeper?.choice(profileId) ?? "none",
+
+    async leaveMessages(profileId, how) {
+      deps.passkeys?.forgetSignIn();
+      try {
+        await keeper?.end(profileId, how);
+      } catch (error) {
+        // The next sweep finishes it.
+        logWarn("Messages not all locked or deleted at sign-out", { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step: "sign_out" });
+      }
+    },
+
+    async sweepMessages() {
+      await keeper?.sweep();
+    },
+
+    messagesLock: async (viewer) => keeper?.state(viewer.userId) ?? "open",
+
+    async unlockMessages(viewer, tryAgain) {
+      if (!keeper) return "open";
+      const { state, opened } = await keeper.unlock(viewer.userId, tryAgain);
+      if (opened) void afterUnlock(viewer).catch(() => undefined);
+      return state;
+    },
+
+    async messagesNotices(viewer) {
+      if (!keeper) return { notice: null, warning: "none" };
+      const { notice, warn } = await keeper.notices(viewer.userId);
+      return { notice, warning: !warn ? "none" : (await backupIsOff(viewer.userId)) ? "backupOff" : "backupOn" };
+    },
+
+    async noticeShown(viewer) {
+      await keeper?.noticeShown(viewer.userId);
+    },
+
+    async dismissPasscodeWarning(viewer) {
+      await keeper?.dismissWarning(viewer.userId);
+    },
+
+    async offerRestoreOnHome(viewer) {
+      try {
+        if (!keeper || !mls || !(await server.enabled(viewer.orgId))) return false;
+        const s = await setUp(viewer);
+        if (!s) return false;
+        const record = await backupRecordOf(s);
+        if (record.on || record.decided || record.notNowOnHome || (await heldKeyId(s, mls))) return false;
+        const stored = await server.storedBackup(s.orgId, s.profileId);
+        return session === s && stored !== null && stored !== "none";
+      } catch {
+        return false;
+      }
+    },
+
+    async dismissRestoreOnHome(viewer) {
+      const s = await setUp(viewer);
+      if (!s) return;
+      await queued(s, undefined, async () => s.files.saveBackupRecord({ ...(await backupRecordOf(s)), notNowOnHome: true })).catch(() => undefined);
     },
 
     async backupPrompt(viewer) {

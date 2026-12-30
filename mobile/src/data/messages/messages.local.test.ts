@@ -17,7 +17,7 @@ import { createMessages } from "./index";
 import { createMessagesServer } from "./server";
 import type { Passkeys } from "./passkey";
 import { fakePasskeys } from "./testPasskeys";
-import { fakeMls } from "./testWorld";
+import { fakeMls, lockDeps } from "./testWorld";
 
 const url = process.env.LOCAL_SUPABASE_URL;
 const key = process.env.LOCAL_SUPABASE_KEY;
@@ -60,13 +60,15 @@ async function member(email: string) {
   if (error || !data.user) throw new Error(`Could not sign in the seeded member: ${error?.code}`);
   const profile = await client.from("profiles").select("id, org_id, first_name").eq("id", data.user.id).single();
   const row = profile.data as { id: string; org_id: string; first_name: string };
+  const signedIn = () => ({ userId: row.id, sessionId: null });
   const folder = memoryFolder();
-  const { mls } = fakeMls((path) => folder.files.set(path.slice(folder.root().length + 1), "(encrypted store)"));
+  const { mls, stores } = fakeMls((path) => folder.files.set(path.slice(folder.root().length + 1), "(encrypted store)"));
   const messages = createMessages({
     server: createMessagesServer(client),
     mls,
     folder,
     passkeys: null,
+    ...lockDeps(folder, stores, signedIn),
     foreground: { active: () => true, listen: () => () => undefined },
     newId: randomUUID,
   });
@@ -74,11 +76,13 @@ async function member(email: string) {
   /** Another phone the member signs in on: the same session, with nothing kept from the first. */
   const newPhone = (passkeys: Passkeys | null = null) => {
     const other = memoryFolder();
+    const module = fakeMls((path) => other.files.set(path.slice(other.root().length + 1), "(encrypted store)"));
     return createMessages({
       server: createMessagesServer(client),
-      mls: fakeMls((path) => other.files.set(path.slice(other.root().length + 1), "(encrypted store)")).mls,
+      mls: module.mls,
       folder: other,
       passkeys,
+      ...lockDeps(other, module.stores, signedIn),
       foreground: { active: () => true, listen: () => () => undefined },
       newId: randomUUID,
     });

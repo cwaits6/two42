@@ -2,12 +2,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 
+import { createSupabasePeople } from "./peopleSupabase";
 import {
   addGroupMember,
   addInviteLink,
   addLabel,
   addMemberWithoutAccount,
   deleteLabel,
+  labelMembers,
   removeGroupMember,
   reviewJoinRequest,
   revokeInviteLink,
@@ -301,5 +303,72 @@ describe("saveMemberSince", () => {
     const { client } = recordingClient(() => failed("XX000"));
     await expect(saveMemberSince(client, "g1", "p1", null)).resolves.toEqual({ ok: false, message: "Couldn't save Member since. Try again." });
     expect(logError).toHaveBeenCalled();
+  });
+});
+
+describe("labelMembers", () => {
+  it("reaches the group, label and member the screen named, through the backend", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(createSupabasePeople(client).labelMembers(viewer, "g1", ["m1"], "l1", true)).resolves.toEqual({ ok: true });
+    expect(statements).toEqual([
+      expect.objectContaining({
+        table: "group_member_labels",
+        values: [{ group_id: "g1", group_member_id: "m1", label_id: "l1", applied_by: "u1" }],
+      }),
+    ]);
+  });
+
+  it("applies the label to every member in one statement, leaving one who already has it alone", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(labelMembers(client, viewer, "g1", ["m1", "m2"], "l1", true)).resolves.toEqual({ ok: true });
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({
+      table: "group_member_labels",
+      op: "upsert",
+      values: [
+        { group_id: "g1", group_member_id: "m1", label_id: "l1", applied_by: "u1" },
+        { group_id: "g1", group_member_id: "m2", label_id: "l1", applied_by: "u1" },
+      ],
+      // No one may update a label's row, so without this one person who has it would refuse the whole write.
+      options: { onConflict: "group_member_id,label_id", ignoreDuplicates: true },
+    });
+  });
+
+  it("removes the label within the church, the group and the members chosen", async () => {
+    const { client, statements } = recordingClient(() => ok([{ group_member_id: "m1" }]));
+    await expect(labelMembers(client, viewer, "g1", ["m1", "m2"], "l1", false)).resolves.toEqual({ ok: true });
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({ table: "group_member_labels", op: "delete", columns: "group_member_id" });
+    for (const filter of [["org_id", "o1"], ["group_id", "g1"], ["label_id", "l1"]]) expect(has(statements[0], "eq", ...filter)).toBe(true);
+    expect(has(statements[0], "in", "group_member_id", ["m1", "m2"])).toBe(true);
+  });
+
+  it("removes from a large group in turns, and is refused only when none of them touched a row", async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `m${i}`);
+    const some = recordingClient((s) => (has(s, "in", "group_member_id", ids.slice(100)) ? ok([{}]) : ok([])));
+    await expect(labelMembers(some.client, viewer, "g1", ids, "l1", false)).resolves.toEqual({ ok: true });
+    expect(some.statements).toHaveLength(2);
+    const none = recordingClient(() => ok([]));
+    await expect(labelMembers(none.client, viewer, "g1", ids, "l1", false)).resolves.toEqual({ ok: false, message: "Could not remove the label." });
+  });
+
+  it("says part of it landed when a later turn fails", async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `m${i}`);
+    const { client } = recordingClient((s) => (has(s, "in", "group_member_id", ids.slice(0, 100)) ? ok([{}]) : failed()));
+    await expect(labelMembers(client, viewer, "g1", ids, "l1", false)).resolves.toEqual({
+      ok: false,
+      message: "Could not remove the label.",
+      changed: true,
+    });
+  });
+
+  it("says so when the label isn't applied, and writes nothing for no one", async () => {
+    await expect(labelMembers(recordingClient(() => failed("42501")).client, viewer, "g1", ["m1"], "l1", true)).resolves.toEqual({
+      ok: false,
+      message: "Could not apply the label.",
+    });
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(labelMembers(client, viewer, "g1", [], "l1", true)).resolves.toEqual({ ok: true });
+    expect(statements).toEqual([]);
   });
 });

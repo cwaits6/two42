@@ -53,6 +53,11 @@ export interface PushNotice {
   title: string;
   body: string;
   data: PushData;
+  /**
+   * What a phone whose sign-in has ended gets instead of `data`. Its keys may still be on the phone until
+   * the app next runs there, so what they open is never sent to it.
+   */
+  signedOutData?: PushData;
   /** Lets the phone's notification service extension rewrite the text before it shows. */
   mutableContent?: boolean;
   /** Groups the phone's notifications that share it, as one conversation's messages. */
@@ -86,6 +91,10 @@ export interface PushDevicesClient {
     select(columns: string): DevicesChain;
     delete(): ForgetChain;
   };
+  rpc(
+    fn: "push_devices_signed_in",
+    args: { _org_id: string; _tokens: string[] },
+  ): PromiseLike<{ data: string[] | null; error: QueryError }>;
 }
 
 /** What one push() call delivered. */
@@ -275,6 +284,19 @@ export function createExpoPusher(
     }
   }
 
+  /** Of these phones, the ones still signed in. None when it can't be told, which costs a push its text and nothing else. */
+  async function signedIn(orgId: string, tokens: string[]): Promise<Set<string>> {
+    if (tokens.length === 0) return new Set();
+    try {
+      const { data, error } = await supabase.rpc("push_devices_signed_in", { _org_id: orgId, _tokens: tokens });
+      if (error) logError("push_devices_signed_in failed", error, { ids: { org: orgId } });
+      return new Set(data ?? []);
+    } catch (err) {
+      logError("push_devices_signed_in failed", err, { ids: { org: orgId } });
+      return new Set();
+    }
+  }
+
   async function send(orgId: string, toggle: PushSwitch | null, notices: PushNotice[]): Promise<PushResult> {
     const result: PushResult = { sent: 0, failed: 0, unknown: 0 };
     if (notices.length === 0) return result;
@@ -311,7 +333,13 @@ export function createExpoPusher(
       }
       const batch = addressed.filter((a) => owners.get(a.message.to) === a.notice.profileId);
       if (batch.length === 0) continue;
-      const tickets = await post<Ticket[]>(SEND_URL, batch.map((a) => a.message));
+      const live = await signedIn(orgId, batch.flatMap((a) => (a.notice.signedOutData ? [a.message.to] : [])));
+      const tickets = await post<Ticket[]>(
+        SEND_URL,
+        batch.map(({ notice, message }) =>
+          notice.signedOutData && !live.has(message.to) ? { ...message, data: notice.signedOutData } : message
+        ),
+      );
       if (tickets === "refused" || tickets === "late") {
         result.failed += batch.length;
         for (const a of batch) tally(a.notice).unsent++;

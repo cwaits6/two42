@@ -2504,12 +2504,13 @@ caller-supplied values are the token and the platform, both checked by the
 table (`23514`). A caller with no profile is refused (`42501`).
 `register_push_device` upserts on the token, which is unique. A token the same
 person registers again keeps every switch as it was, `messages` included, so
-registering again never resets a preference. A token on file for someone else
+registering again never resets a preference. It also stores the caller's own
+`session_id` from their access token, never one they pass. A token on file for someone else
 is one phone that another person signed in on: it moves to the caller's person
 and org, and its `messages` switch goes back on. A new or moved phone takes
 `event_reminders` and `announcements` from the person's own
 `notification_choices`, and registering clears `is_paused` (the current body is
-in `20261231210000_requests_to_answer.sql`).
+in `20270101190000_messages_signed_out_phones.sql`).
 `unregister_push_device`
 deletes only a row carrying the caller's own `profile_id` and org.
 `search_path = ''`; EXECUTE revoked from `public, anon` and granted to
@@ -3212,6 +3213,7 @@ or its owner is pending, since it hands out no package.
 | `team_chat_set(_team_id, _on)` | a team lead, someone with the teams permission in the team's group, or a church admin | the team is in the caller's org |
 | `device_register(_device_id, _credential_key)` † | an approved member, for themself | the device id is new, or already theirs with the same key (`MS005` otherwise, one answer for both); at most five devices, under an advisory lock |
 | `device_remove(_device_id)` | the device's owner | the device is theirs, in the caller's org (`MS006`) |
+| `device_set_signed_out(_device_id, _locked_at)` | the device's owner, with Messages off too | the device is theirs, in the caller's org (`MS006`). Notes when the person signed out by hand on it, never later than now, and keeps an earlier time already there; null clears it. From `20270101190000_messages_signed_out_phones.sql`, which also has `device_register()` clear it |
 | `key_packages_upload(_device_id, _key_packages)` † | the device's owner | the device is theirs, in the caller's org; each package at most 4,096 bytes; at most 100 unclaimed; a package the device uploaded before is skipped, claimed or not |
 | `key_packages_remaining(_device_id)` | the device's owner | counts only when the device is `auth.uid()`'s; returns a number, never a package |
 | `key_packages_claim(_conversation_id, _profile_id, _device_id)` † | someone who can post in the conversation | the conversation is in the caller's org, the caller can post in it, and the named person can read it, by `conversation_reader()` (`MS003`, one answer for every refusal), asked again after taking the claimer's lock; each package is stamped claimed as it is returned, under `for update skip locked`; at most two a day for one device and conversation, 20 a day for one device across all conversations, 1,000 an hour in all (`MS002`), and a call that reaches 1,000 stops there |
@@ -3230,6 +3232,28 @@ carries `_org_id`, is an application row and is marked; then it returns
 muted it and members who blocked the sender, as profile ids only. Added by
 `20261231020000_message_pushes.sql`.
 
+`push_devices_signed_in(_org_id, _tokens)`, the same grants, is called by
+`supabase/functions/_shared/expo-push.ts` for `send-message-pushes`, just before
+each batch, with the org the run is for. It returns those of the given push tokens
+that are on a `push_devices` row of `_org_id` and whose sign-in is still in
+`auth.sessions`; the rest get the push without its encrypted message. Added by
+`20270101190000_messages_signed_out_phones.sql`.
+
+**Function anyone may call, signed in or not** (granted to `anon` and
+`authenticated`). `sign_in_state(_profile_id, _session_id)` answers `active`,
+`ended` or `no_account`, for a phone that finds itself signed out and must know
+before it deletes messages. It is `SECURITY DEFINER` to read `auth.users` and
+`auth.sessions`, and reads no org-owned table, so it has no tenant anchor. It
+returns one word about two random ids the caller already holds, so it can't be
+used to list anyone. An unknown person reads as `no_account`, a sign-in that isn't
+theirs as `ended`, and a missing id as `active`, which deletes nothing.
+
+**`private.remove_signed_out_devices()`**, revoked from `public` and run by the
+`remove-signed-out-devices-nightly` cron job as its owner, deletes the `devices`
+rows with a `signed_out_at` 90 days back or more, for every church. Each delete
+carries the row's own `org_id`, and the triggers on `devices` queue the phone's
+removal from its conversations.
+
 `conversation_list()` and `mls_messages_fetch()` are `SECURITY INVOKER`: they
 read `conversations`, `conversation_members`, `mls_messages` and `devices`
 through their policies. `messages_caller_org()`, `messageable_people()` and
@@ -3243,7 +3267,9 @@ the column list of every table), `messages_realtime_suite.sql` (the
 `realtime.messages` policy, who is told and what is broadcast), `messages_storage_suite.sql`
 (the storage policies and the pending file removals) and
 `messages_deletion_suite.sql` (`delete_person()`, `device_remove()` and
-deleting a conversation), `messages_sender_devices_suite.sql`
+deleting a conversation), `messages_signed_out_phones_suite.sql` (a phone signed
+out by hand, its removal after 90 days, `sign_in_state()` and
+`push_devices_signed_in()`), `messages_sender_devices_suite.sql`
 (`conversation_devices()`: a reader gets the pairs, someone who left still
 resolves as a sender, anyone else gets nothing) and `message_pushes_suite.sql`
 (the notify mark, the push request a marked row makes and what it carries,
@@ -3398,7 +3424,7 @@ tries an hour, the wait, the cascade with the profile).
 
 ### Passkeys
 
-`supabase/migrations/20270101190000_passkey_sign_in.sql` adds
+`supabase/migrations/20270101200000_passkey_sign_in.sql` adds
 `messages_backup_passkeys`, one row for each passkey that opens a person's
 backup: its credential id, the backup's `key_id` and the Messages key sealed
 with that passkey's secret. It carries `org_id` with the fail-closed default,

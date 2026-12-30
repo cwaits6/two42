@@ -5,6 +5,7 @@ import { Platform } from "react-native";
 import type { OpenConversation } from "@/data/messages/types";
 import { useGroup } from "@/member/GroupContext";
 import { Conversation } from "@/screens/messages/Conversation";
+import { WhenUnlocked } from "@/screens/messages/lock/LockedMessages";
 import { useConversation } from "@/screens/messages/useConversation";
 import { useConversationSafety } from "@/screens/messages/useConversationSafety";
 import { useStore } from "@/shared/store";
@@ -19,6 +20,15 @@ function Title({ conversation }: { conversation: OpenConversation }) {
 }
 
 export default function ConversationScreen() {
+  const { viewer } = useGroup();
+  return (
+    <WhenUnlocked viewer={viewer} title="Messages">
+      <OpenedConversation />
+    </WhenUnlocked>
+  );
+}
+
+function OpenedConversation() {
   const { conversationId } = useLocalSearchParams<{ conversationId: string }>();
   const { viewer, group } = useGroup();
   const router = useRouter();

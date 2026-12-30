@@ -29,6 +29,7 @@ jest.mock("@/services", () => {
       verifySetupLink: jest.fn(),
       setUpAccount: jest.fn(),
       teamGroup: jest.fn(),
+      signOutChoice: jest.fn(async () => "none"),
     },
   };
 });

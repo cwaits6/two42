@@ -221,6 +221,14 @@ describe("the Contacts permission", () => {
   });
 });
 
+describe("the Face ID permission", () => {
+  it("says why the app asks, in the words the system prompt shows", () => {
+    const { built } = loadConfig({});
+    const plugins = (built as { plugins?: unknown[] }).plugins ?? [];
+    expect(plugins).toContainEqual(["expo-secure-store", { faceIDPermission: "two42 uses Face ID to open your messages when you sign back in." }]);
+  });
+});
+
 describe("payment apps", () => {
   it("lists Venmo's link scheme, so the app can ask whether Venmo is on the phone", () => {
     const { built } = loadConfig({}) as { built: { ios?: { infoPlist?: { LSApplicationQueriesSchemes?: string[] } } } };

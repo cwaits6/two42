@@ -39,8 +39,9 @@ create function pg_temp.problems(_now timestamptz) returns text language sql sta
 $$;
 
 -- A whole clean window: every hourly firing from 04:00 to 09:00, the nightly
--- fill at 08:00, which makes no request, and the nightly cleanup at 09:00, each
--- run succeeded and each request answered 200.
+-- removal of signed-out phones at 07:00 and the nightly fill at 08:00, which
+-- make no request, and the nightly cleanup at 09:00, each run succeeded and
+-- each request answered 200.
 do $$
 declare h int;
 begin
@@ -49,6 +50,7 @@ begin
     perform pg_temp.answered(make_timestamptz(2031, 3, 5, h, 0, 0, 'UTC'), 200);
     perform pg_temp.pushed(make_timestamptz(2031, 3, 5, h, 0, 0, 'UTC'));
   end loop;
+  perform pg_temp.ran('remove-signed-out-devices-nightly', '2031-03-05T07:00:00Z');
   perform pg_temp.ran('fill-every-date-answers-nightly', '2031-03-05T08:00:00Z');
   perform pg_temp.ran('clean-up-expired-data-nightly', '2031-03-05T09:00:00Z');
   perform pg_temp.answered('2031-03-05T09:00:00Z', 200);
@@ -57,7 +59,7 @@ end $$;
 select is(pg_temp.problems('2031-03-05T09:30:00Z'), '[]', 'a clean six hours reports no problem');
 select is(
   (select count(*)::int from jsonb_object_keys(private.scheduled_jobs_check('2031-03-05T09:30:00Z') -> 'jobs')),
-  14, 'six hourly firings, six announcement firings, the nightly fill and the nightly cleanup are each checked');
+  15, 'six hourly firings, six announcement firings, the nightly removal, the nightly fill and the nightly cleanup are each checked');
 select is(
   private.scheduled_jobs_check('2031-03-05T09:30:00Z') -> 'responses' -> '09:00',
   '{"200": 5}'::jsonb, 'the 09:00 firing''s five responses are counted');
@@ -178,6 +180,7 @@ begin
       perform pg_temp.answered(make_timestamptz(2031, 6, 4, h, 10, 0, 'UTC'), 200);
     end if;
   end loop;
+  perform pg_temp.ran('remove-signed-out-devices-nightly', '2031-06-04T07:00:00Z');
   perform pg_temp.ran('fill-every-date-answers-nightly', '2031-06-04T08:00:00Z');
   perform pg_temp.ran('clean-up-expired-data-nightly', '2031-06-04T09:00:00Z');
   perform pg_temp.answered('2031-06-04T09:00:00Z', 200);

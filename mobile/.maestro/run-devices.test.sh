@@ -766,6 +766,15 @@ $new_area")
 iphone-standard-other-area large other-area.yaml" "$("$ADD/run-devices.sh" --groups all --dry-run 2>/dev/null)"
 check "an added group marked dark repeats in dark mode" "iphone-standard-other-area-dark large other-area.yaml" \
   "$("$ADD/run-devices.sh" --all --dry-run 2>/dev/null | grep other-area-dark)"
+printf '%s\n' "largest|other-area-largest-text|other-area.yaml|leader" >"$ADD/groups/150-other-area.txt"
+largest_area="iphone-standard-other-area-largest-text accessibility-extra-extra-extra-large other-area.yaml $leader"
+check "a run marked largest is made at the largest text size" "$tabs
+$largest_area" "$("$ADD/run-devices.sh" --groups other-area --dry-run 2>/dev/null)"
+printf '%s\n' mobile/.maestro/other-area.yaml >"$tmp/paths"
+check "the flow of a run marked largest selects its group" "$tabs
+$largest_area" "$("$ADD/run-devices.sh" --changed "$tmp/paths" --dry-run 2>/dev/null)"
+check "the full run makes a run marked largest once" "$largest_area" \
+  "$("$ADD/run-devices.sh" --all --dry-run 2>/dev/null | grep other-area)"
 printf '%s\n' "sometimes|other-area|other-area.yaml|" >"$ADD/groups/150-other-area.txt"
 if "$ADD/run-devices.sh" --groups tabs --dry-run >/dev/null 2>&1; then
   fail "a group file with a line of no known kind is refused"
@@ -783,7 +792,7 @@ if live --groups tabs >/dev/null; then
 else
   fail "every group file reads"
 fi
-named_flows=$(grep -hE '^(pr|full|helper)\|' "$HERE"/groups/*.txt | awk -F'|' '{ print ($1 == "helper") ? $2 : $3 }' | sort -u)
+named_flows=$(grep -hE '^(pr|full|largest|helper)\|' "$HERE"/groups/*.txt | awk -F'|' '{ print ($1 == "helper") ? $2 : $3 }' | sort -u)
 for name in $named_flows; do
   [ -f "$HERE/$name" ] || fail "a group names $name, and this folder has no such flow"
 done

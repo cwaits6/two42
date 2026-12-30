@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react-native";
+import { act, render, screen, within } from "@testing-library/react-native";
 import { Platform, Text } from "react-native";
 
 import ConversationScreen from "@/app/(member)/g/[groupId]/messages/[conversationId]/index";
@@ -30,8 +30,8 @@ jest.mock("expo-router", () => {
 jest.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 64 }));
 jest.mock("expo-blur", () => ({ BlurView: () => null }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock("@/member/GroupContext", () => ({ useGroup: () => ({ viewer: {}, group: { groupId: "g1" } }) }));
-jest.mock("@/services", () => ({ backend: {} }));
+jest.mock("@/member/GroupContext", () => ({ useGroup: () => ({ viewer: { userId: "me" }, group: { groupId: "g1" } }) }));
+jest.mock("@/services", () => ({ backend: jest.requireActual("./lock/testOpenLock").openLock() }));
 jest.mock("@/ui/Avatar", () => ({ Avatar: () => null }));
 jest.mock("@/ui/Icon", () => ({ Icon: () => null, useToolbarIcon: () => () => undefined }));
 jest.mock("@/ui/reactions/reactionUsage", () => ({
@@ -121,6 +121,7 @@ describe("Messages on Android", () => {
   it("gives the top bar its Details button only once the messages are ready", async () => {
     mockState = { status: "loading" };
     const shown = await render(<ConversationScreen />);
+    await act(async () => {});
     expect(screen.queryByText("Details")).toBeNull();
     mockState = { status: "ready", data: conversation };
     await shown.rerender(<ConversationScreen />);

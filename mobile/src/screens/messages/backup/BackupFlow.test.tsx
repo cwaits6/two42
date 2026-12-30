@@ -402,6 +402,33 @@ describe("restoring with a passkey", () => {
   });
 });
 
+describe("a restore asked for on Home", () => {
+  it("starts by itself, once, and says it has", async () => {
+    withPasskey.mockResolvedValue({ ok: false, why: "declined" });
+    const onRestoreStarted = jest.fn();
+    await open("restore", { startRestore: true, onRestoreStarted });
+    await act(async () => {});
+    expect(withPasskey.mock.calls).toEqual([[viewer]]);
+    expect(onRestoreStarted).toHaveBeenCalledTimes(1);
+    await screen.rerender(<BackupFlow viewer={viewer} prompt="restore" onDone={jest.fn()} startRestore={false} onRestoreStarted={onRestoreStarted} />);
+    expect(withPasskey).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was restored. Tap Restore my messages to try again.");
+  });
+
+  it("goes to the key entry for a backup only a key opens", async () => {
+    const onRestoreStarted = jest.fn();
+    await open("restoreKey", { startRestore: true, onRestoreStarted });
+    expect(screen.getByTestId("backup-key-field")).toBeTruthy();
+    expect(withPasskey).not.toHaveBeenCalled();
+    expect(onRestoreStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a tap otherwise", async () => {
+    await open("restore");
+    expect(withPasskey).not.toHaveBeenCalled();
+  });
+});
+
 describe("restoring with a key", () => {
   it("shows at once when no passkey opens the backup", async () => {
     await open("restoreKey");

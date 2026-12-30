@@ -197,11 +197,11 @@ export type MessagesBackend = {
   /**
    * Listens for new messages while the app is in front, and catches up each
    * time it returns there. `onChange` runs when any conversation changed.
-   * A phone that was set up before opens its Messages here; one that never was waits for the
-   * Messages tab. Returns the stop.
+   * Sets this phone up for Messages first if it isn't, so messages and notifications arrive before
+   * the tab is opened. Returns the stop.
    */
   watchMessages(viewer: Viewer, onChange: () => void): () => void;
-  /** Deletes every message and key this phone holds for the person: on sign-out and with the account. */
+  /** Deletes every message and key this phone holds for the person, with their account. */
   forgetMessages(profileId: string): Promise<void>;
   /**
    * The viewer's conversations as this phone holds them, opened, as a JSON file.
@@ -209,7 +209,7 @@ export type MessagesBackend = {
    * register the phone; the export itself only reads the list and names from the server.
    */
   exportMessages(viewer: Viewer): Promise<Exported>;
-} & BackupBackend;
+} & BackupBackend & LockBackend;
 
 export type Exported = { ok: true; json: string } | { ok: false; message: string };
 
@@ -305,4 +305,44 @@ export type BackupBackend = {
   openBackupWith(viewer: Viewer, passkey: { id: string; secret: Uint8Array }): Promise<boolean>;
   /** Start fresh: Messages won't ask to restore again. Settings still can, while the backup is stored. */
   startFresh(viewer: Viewer): Promise<void>;
+};
+
+/** What the person is told once about messages this phone no longer has. */
+export type MessagesNotice = "noPasscode" | "passcodeRemoved" | "expired";
+
+/**
+ * What signing out does to the person's messages on this phone: `lock` keeps them locked, `delete`
+ * because the phone has no passcode, `none` when it holds none.
+ */
+export type SignOutChoice = "none" | "lock" | "delete";
+
+/** `warning`: this phone has no passcode, so the messages on it may be deleted; `backupOff` when backup would help too. */
+export type MessagesNotices = { notice: MessagesNotice | null; warning: "none" | "backupOn" | "backupOff" };
+
+/** A signed-out person's messages, locked on this phone. Where the lock isn't built in, Messages doesn't open. */
+export type LockBackend = {
+  /** For the sign-out page. */
+  signOutChoice(profileId: string): Promise<SignOutChoice>;
+  /**
+   * While signing out by hand. `delete` once the person chose it or was told of it; `keep` locks their
+   * messages and never deletes them.
+   */
+  leaveMessages(profileId: string, how: "keep" | "delete"): Promise<void>;
+  /**
+   * Locks or deletes what this phone holds for people whose sign-in ended, finishes what was cut short,
+   * and ends the 90 days. Run on launch, on return to the front and on each change of session.
+   */
+  sweepMessages(): Promise<void>;
+  /** Whether the person's messages are locked here. Shows no prompt. */
+  messagesLock(viewer: Viewer): Promise<"open" | "locked">;
+  /** Asks for Face ID, Touch ID or the passcode once for each sign-in, or whenever they tap Try again. */
+  unlockMessages(viewer: Viewer, tryAgain: boolean): Promise<"open" | "locked">;
+  messagesNotices(viewer: Viewer): Promise<MessagesNotices>;
+  /** The notice was on screen, so it isn't shown again. */
+  noticeShown(viewer: Viewer): Promise<void>;
+  dismissPasscodeWarning(viewer: Viewer): Promise<void>;
+  /** Whether Home offers to restore: a stored backup this phone hasn't restored, passed on or started fresh from. */
+  offerRestoreOnHome(viewer: Viewer): Promise<boolean>;
+  /** Not now on Home. */
+  dismissRestoreOnHome(viewer: Viewer): Promise<void>;
 };

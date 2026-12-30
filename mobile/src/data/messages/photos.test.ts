@@ -351,7 +351,7 @@ describe("photos between two phones", () => {
     annSide.send("", [], { photos: [{ uri: "file:///picked.jpg", w: 10, h: 10 }] });
     await settled();
     expect([...ann.folder.files.keys()].some((k) => k.startsWith(`${ANN}/photos/`))).toBe(true);
-    await a.forgetMessages(ANN);
+    await a.leaveMessages(ANN, "delete");
     expect([...ann.folder.files.keys()].some((k) => k.startsWith(`${ANN}/photos/`))).toBe(false);
   });
 });

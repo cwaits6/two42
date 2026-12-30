@@ -62,6 +62,23 @@ describe("the details a pushed message is opened with", () => {
     expect(files.has("current.json")).toBe(false);
   });
 
+  it("leaves the person signed in now when someone else's details go", async () => {
+    const { folder, keychain, files, keys } = fakes();
+    const share = createMessageShare(folder, keychain)!;
+    const other = "c0000000-0000-0000-0000-000000000002";
+    await share.open(PERSON, new Uint8Array([1]));
+    await share.forget(other);
+    expect(JSON.parse(files.get("current.json")!)).toEqual({ v: 1, profileId: PERSON });
+    expect(keys.has(`${GROUP}/${shareKeyName(PERSON)}`)).toBe(true);
+  });
+
+  it("clears a person an earlier run left behind, while nobody is signed in", async () => {
+    const { folder, keychain, files } = fakes();
+    files.set("current.json", JSON.stringify({ v: 1, profileId: PERSON }));
+    await createMessageShare(folder, keychain)!.clear();
+    expect(files.has("current.json")).toBe(false);
+  });
+
   it("still forgets who is signed in when the key will not delete", async () => {
     const { folder, keychain, files } = fakes();
     const share = createMessageShare(folder, keychain)!;

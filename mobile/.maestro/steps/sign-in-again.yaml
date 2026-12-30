@@ -1,0 +1,62 @@
+# Signs in as EMAIL from the sign-in screen a sign-out leaves, without
+# restarting the app: the demo keeps what is on the phone only while it runs.
+# The fields are filled the way sign-in.yaml fills them, for its reasons.
+appId: app.two42.mobile
+---
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-email"
+    timeout: 60000
+- tapOn:
+    id: "sign-in-email"
+- inputText: ${EMAIL.slice(0, 1)}
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-email"
+      text: ${EMAIL.slice(0, 1)}
+    timeout: 15000
+- inputText: ${EMAIL.slice(1)}
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-email"
+      text: ${EMAIL}
+    timeout: 15000
+- pressKey: Enter
+# iOS reports no focus for a field; the keyboard's return key reads Go
+# only once Password has it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "Go"
+          timeout: 15000
+# Android reports the focus itself.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "sign-in-password"
+            focused: true
+          timeout: 15000
+- inputText: "p"
+# A password field reads as one dot for each character.
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-password"
+      text: "."
+    timeout: 15000
+- inputText: "assword123"
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-password"
+      text: ".{11}"
+    timeout: 15000
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "sign-in-submit"
+    timeout: 45000

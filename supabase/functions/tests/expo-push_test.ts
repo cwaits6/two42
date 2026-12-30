@@ -12,6 +12,8 @@ interface Device {
   event_reminders?: boolean;
   announcements?: boolean;
   paused?: boolean;
+  /** Its sign-in has ended. */
+  signedOut?: boolean;
 }
 
 interface Recorded {
@@ -19,10 +21,18 @@ interface Recorded {
   filters: string[];
 }
 
-/** `maxRows` stands in for a project's PostgREST row cap. */
-function fakeClient(devices: Device[], opts: { maxRows?: number } = {}) {
+/** `maxRows` stands in for a project's PostgREST row cap; `signInsUnread` fails the question of who is signed in. */
+function fakeClient(devices: Device[], opts: { maxRows?: number; signInsUnread?: "error" | "throws" } = {}) {
   const queries: Recorded[] = [];
+  const signInsAsked: Array<{ _org_id: string; _tokens: string[] }> = [];
   const client = {
+    rpc(_fn: string, args: { _org_id: string; _tokens: string[] }) {
+      signInsAsked.push(args);
+      if (opts.signInsUnread === "throws") throw new Error("no answer");
+      if (opts.signInsUnread === "error") return Promise.resolve({ data: null, error: { message: "down" } });
+      const live = devices.filter((d) => d.org === args._org_id && args._tokens.includes(d.token) && !d.signedOut);
+      return Promise.resolve({ data: live.map((d) => d.token), error: null });
+    },
     from() {
       const start = (op: Recorded["op"]) => {
         const recorded: Recorded = { op, filters: [] };
@@ -83,7 +93,7 @@ function fakeClient(devices: Device[], opts: { maxRows?: number } = {}) {
       return { select: () => start("select"), delete: () => start("delete") };
     },
   } as unknown as PushDevicesClient;
-  return { client, queries };
+  return { client, queries, signInsAsked };
 }
 
 type Ticket = { status: "ok"; id: string } | { status: "error"; details: { error: string } };
@@ -164,6 +174,52 @@ Deno.test("each phone a person has gets the notice, with its data for the app", 
   assertEquals(sends[0].map((m) => m.to), ["ExponentPushToken[ann-1]", "ExponentPushToken[ann-2]"]);
   assertEquals(sends[0][0].data, { kind: "event_reminder", groupId: "g1", eventId: "e1" });
   assertEquals(sends[0][0].title, "Supper");
+});
+
+const sealed = (profileId: string): PushNotice => ({
+  profileId,
+  title: "",
+  body: "New message",
+  data: { kind: "message", conversationId: "c1", seq: 7, ciphertext: "aGVsbG8=" },
+  signedOutData: { kind: "message", conversationId: "c1", seq: 7 },
+});
+
+Deno.test("a phone whose sign-in has ended gets the notice without what it could open", async () => {
+  const { client, signInsAsked } = fakeClient([
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann-1]" },
+    { org: "org-a", profile: "ann", token: "ExponentPushToken[ann-2]", signedOut: true },
+  ]);
+  const { fetchFn, sends } = expo();
+  const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+  await pusher.push("org-a", null, [sealed("ann")]);
+
+  assertEquals(sends[0].map((m) => m.data), [
+    { kind: "message", conversationId: "c1", seq: 7, ciphertext: "aGVsbG8=" },
+    { kind: "message", conversationId: "c1", seq: 7 },
+  ]);
+  assertEquals(signInsAsked, [{ _org_id: "org-a", _tokens: ["ExponentPushToken[ann-1]", "ExponentPushToken[ann-2]"] }]);
+  assertEquals(pusher.totals.sent, 2);
+});
+
+for (const signInsUnread of ["error", "throws"] as const) {
+  Deno.test(`when nobody can say who is signed in (${signInsUnread}), every phone gets the notice without it`, async () => {
+    const { client } = fakeClient([{ org: "org-a", profile: "ann", token: "ExponentPushToken[ann]" }], { signInsUnread });
+    const { fetchFn, sends } = expo();
+    const pusher = createExpoPusher(client, { fetch: fetchFn });
+
+    await pusher.push("org-a", null, [sealed("ann")]);
+
+    assertEquals(sends[0][0].data, { kind: "message", conversationId: "c1", seq: 7 });
+  });
+}
+
+Deno.test("a notice with nothing to hide doesn't ask who is signed in", async () => {
+  const { client, signInsAsked } = fakeClient([{ org: "org-a", profile: "ann", token: "ExponentPushToken[ann]", signedOut: true }]);
+  const { fetchFn, sends } = expo();
+  await createExpoPusher(client, { fetch: fetchFn }).push("org-a", "event_reminders", [notice("ann")]);
+  assertEquals(sends[0][0].data, notice("ann").data);
+  assertEquals(signInsAsked, []);
 });
 
 Deno.test("a phone with the kind's switch off gets nothing, and the other switch does not matter", async () => {

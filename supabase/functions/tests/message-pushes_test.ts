@@ -29,6 +29,8 @@ interface Device {
   profile: string;
   token: string;
   messages?: boolean;
+  /** Its sign-in has ended. */
+  signedOut?: boolean;
 }
 
 /** A fake of the two reads the push makes, and of push_devices, recording every filter. */
@@ -100,7 +102,11 @@ function fakeClient(opts: {
       };
       return chain;
     },
-    rpc(_fn: string, args: { _message_id: string; _org_id: string }) {
+    rpc(fn: string, args: { _message_id: string; _org_id: string; _tokens: string[] }) {
+      if (fn === "push_devices_signed_in") {
+        const live = (opts.devices ?? []).filter((d) => args._org_id === ORG && args._tokens.includes(d.token) && !d.signedOut);
+        return Promise.resolve({ data: live.map((d) => d.token), error: null });
+      }
       rpcArgs.push(args);
       let after: string | null = null;
       let limit = Infinity;
@@ -215,6 +221,15 @@ Deno.test("a push carries ids, a number and the ciphertext, groups by conversati
     mutableContent: true,
     threadId: CONVERSATION,
   });
+});
+
+Deno.test("a phone that was signed out gets New message and nothing it could open", async () => {
+  const { outcome, sends } = run(
+    fakeClient({ recipients: [person(1)], devices: [{ profile: person(1), token: "a", signedOut: true }] }),
+  );
+  await outcome;
+  assertEquals(sends[0][0].body, FALLBACK_BODY);
+  assertEquals(sends[0][0].data, { kind: "message", conversationId: CONVERSATION, seq: 7 });
 });
 
 Deno.test("a row too long for a push is left out of it", () => {

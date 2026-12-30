@@ -204,7 +204,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     "expo-router",
     "expo-localization",
-    "expo-secure-store",
+    ["expo-secure-store", { faceIDPermission: "two42 uses Face ID to open your messages when you sign back in." }],
     [
       "expo-splash-screen",
       {

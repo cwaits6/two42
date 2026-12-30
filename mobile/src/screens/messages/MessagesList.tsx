@@ -5,6 +5,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-nat
 import type { ConversationRow } from "@/data/messages/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, radius, READABLE_WIDTH, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
@@ -16,19 +17,25 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { BackupFlow } from "./backup/BackupFlow";
+import { AbovePage } from "./backup/Page";
 import { useBackupPrompt } from "./backup/useBackupPrompt";
 import { rowLabel, rowSubtitle, rowTime, unreadBadge } from "./listRows";
+import { restoreAsked } from "./lock/lockState";
+import { MessagesNotice, PasscodeWarning, useMessagesNotices } from "./lock/MessagesNotices";
 import { messagesChanged, useMessagesOpened } from "./messagesState";
 import { nameInitials } from "./people";
 import { useMessagesSetup } from "./useMessagesSetup";
 
 const ROUTE = "/g/[groupId]/messages";
+const restoreStarted = () => restoreAsked.set(null);
 
 /** Every direct message and chat the member is in, from all their groups, newest first. */
 export function MessagesList() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const setup = useMessagesSetup(viewer, useMessagesOpened(viewer));
+  const { notices, dismiss } = useMessagesNotices(viewer);
+  const wanted = useStore(restoreAsked) === viewer.userId;
   const backup = useBackupPrompt(viewer, setup.state.status === "ready");
   // The list waits for a restore, so conversations aren't read before their history is back.
   const ready = setup.state.status === "ready" && backup.prompt === "none";
@@ -58,7 +65,19 @@ export function MessagesList() {
   const now = new Date();
 
   if (backup.prompt !== "none" && backup.prompt !== "checking") {
-    return <BackupFlow key={backup.prompt} viewer={viewer} prompt={backup.prompt} onDone={backup.done} onHold={backup.hold} />;
+    return (
+      <AbovePage.Provider value={<MessagesNotice notice={notices.notice} />}>
+        <BackupFlow
+          key={backup.prompt}
+          viewer={viewer}
+          prompt={backup.prompt}
+          onDone={backup.done}
+          onHold={backup.hold}
+          startRestore={wanted}
+          onRestoreStarted={restoreStarted}
+        />
+      </AbovePage.Provider>
+    );
   }
 
   return (
@@ -71,6 +90,8 @@ export function MessagesList() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.clay} />}
       ListHeaderComponent={
         <View style={styles.head}>
+          <MessagesNotice notice={notices.notice} />
+          <PasscodeWarning warning={notices.warning} onDismiss={dismiss} />
           {setup.state.status === "failed" ? (
             <Card style={styles.failed}>
               <Text variant="bodyStrong" color={colors.danger} style={styles.center} accessibilityRole="alert">

@@ -23,6 +23,9 @@ export type DemoGroupSettingsHooks = {
   named: (profileId: string) => Names;
   hasLogin: (profileId: string) => boolean;
   teams: (groupId: string) => { id: string; name: string; memberIds: string[] }[];
+  /** What a team gives its members, held with the teams. */
+  teamPermissions: (teamId: string) => GroupPermission[];
+  setTeamPermissions: (teamId: string, permissions: GroupPermission[]) => void;
   /** What a save changed, for the demo backend's other reads of the group. */
   changed: (groupId: string, change: { name?: string; description?: string | null; color?: string; isPrivate?: boolean; policy?: JoinPolicy }) => void;
   granted: (groupId: string, profileId: string, permissions: GroupPermission[]) => void;
@@ -92,6 +95,16 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
   const leads = (groupId: string) => hooks.roster(groupId).some((m) => m.profileId === hooks.me() && m.leader);
   const refused = (message: string): WriteResult => ({ ok: false, message });
 
+  /** What is held once a save's own changes, from `before` to `after`, are applied to it. */
+  const changed = (now: Iterable<GroupPermission>, before: readonly GroupPermission[], after: ReadonlySet<GroupPermission>) => {
+    const held = new Set(now);
+    for (const permission of GROUP_PERMISSIONS) {
+      if (after.has(permission) && !before.includes(permission)) held.add(permission);
+      if (!after.has(permission) && before.includes(permission)) held.delete(permission);
+    }
+    return held;
+  };
+
   const backend: GroupSettingsBackend = {
     async groupDetails(_viewer, groupId) {
       const { name, description, fields } = state(groupId);
@@ -153,20 +166,28 @@ export function createDemoGroupSettingsStore(hooks: DemoGroupSettingsHooks): Dem
       const rows = members.flatMap((m) =>
         [...(grants.get(`${groupId}:${m.profile_id}`) ?? [])].map((permission) => ({ profile_id: m.profile_id, permission })),
       );
-      return permissionPeople(members, rows);
+      const teams = hooks.teams(groupId);
+      return permissionPeople(members, rows, {
+        names: teams.map(({ id, name }) => ({ id, name })),
+        grants: teams.flatMap((t) => hooks.teamPermissions(t.id).map((permission) => ({ team_id: t.id, permission }))),
+        seats: teams.flatMap((t) => t.memberIds.map((profile_id) => ({ team_id: t.id, profile_id }))),
+      });
     },
     async savePermissions(_viewer, groupId, personId, before, after) {
       const member = hooks.roster(groupId).find((m) => m.profileId === personId);
       if (!leads(groupId) || !member || member.leader || !hooks.hasLogin(personId)) {
         return refused("Couldn't save the permissions. Reload the page and try again.");
       }
-      const held = new Set(grants.get(`${groupId}:${personId}`) ?? []);
-      for (const permission of GROUP_PERMISSIONS) {
-        if (after.has(permission) && !before.includes(permission)) held.add(permission);
-        if (!after.has(permission) && before.includes(permission)) held.delete(permission);
-      }
+      const held = changed(grants.get(`${groupId}:${personId}`) ?? [], before, after);
       grants.set(`${groupId}:${personId}`, held);
       hooks.granted(groupId, personId, [...held]);
+      return { ok: true };
+    },
+    async saveTeamPermissions(_viewer, groupId, teamId, before, after) {
+      if (!leads(groupId) || !hooks.teams(groupId).some((t) => t.id === teamId)) {
+        return refused("Couldn't save the permissions. Reload the page and try again.");
+      }
+      hooks.setTeamPermissions(teamId, [...changed(hooks.teamPermissions(teamId), before, after)]);
       return { ok: true };
     },
   };

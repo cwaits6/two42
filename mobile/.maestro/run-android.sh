@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Installs the demo APK on a new Pixel 8 emulator (1080 x 2400 at 420 dpi) and
 # runs the flows in this folder on it: the runs run-devices.sh makes on a pull
-# request, each group as its "pr" lines say, once, at the default text size,
-# in light mode. Screenshots land in OUT/screenshots; devices.txt records the
-# emulator, the list of skipped steps and held groups, and the flows chosen.
+# request, each group as its "pr" and "largest" lines say, once, in light mode,
+# at the default text size, or for a "largest" line the largest one.
+# Screenshots land in OUT/screenshots; devices.txt records the emulator, the list of skipped steps and held groups, and the flows chosen.
 # The runs are run-devices.sh's own: this script asks it for its --dry-run
 # list with the same selection and relabels each line for the Pixel 8, so a
 # group, a path row or a role is written once, for both phones.
@@ -80,7 +80,7 @@ fail() {
 # "group label" for every run a group file names, then tabs and setup.
 labels=$(awk -F'|' '
   FNR == 1 { name = FILENAME; sub(/.*\//, "", name); sub(/\.txt$/, "", name); sub(/^[0-9]+-/, "", name) }
-  $1 == "pr" || $1 == "full" { print name, $2 }' "$HERE"/groups/*.txt 2>/dev/null || true)
+  $1 == "pr" || $1 == "full" || $1 == "largest" { print name, $2 }' "$HERE"/groups/*.txt 2>/dev/null || true)
 group_names=$(awk '!seen[$1]++ { print $1 }' <<<"$labels")
 
 # Checks android-holds.txt and sets $held to the held groups.
@@ -347,11 +347,10 @@ if [ "$size" != 1080x2400 ] || [ "$density" != 420 ]; then
   exit 1
 fi
 
-# Light mode and the default text size, whatever the image starts with. The
+# Light mode, whatever the image starts with; each run sets its text size. The
 # system's animations stay on: with them off the app behaves as it does under
 # Reduce Motion, where a message takes no swipe.
 device cmd uimode night no >/dev/null
-device settings put system font_scale 1.0
 if ! "$adb" -s "$serial" install -r "$APK" >"$OUT/install.log" 2>&1; then
   cat "$OUT/install.log"
   echo "$slug: the APK did not install" | tee -a "$OUT/devices.txt"
@@ -362,8 +361,15 @@ fi
 # answering, the CLI can report the error and never exit.
 limit=900
 run_once() {
-  local label=$1 flow=$2 status=0 started shots check pair extra=()
-  shift 2
+  local label=$1 size=$2 flow=$3 status=0 started shots check pair scale=1.0 extra=()
+  shift 3
+  # The largest size newer Android versions offer; this one takes it too.
+  [ "$size" = large ] || scale=2.0
+  # Said here, as the caller's `if` turns off `set -e` in this function.
+  if ! device settings put system font_scale "$scale"; then
+    echo "$label: could not set the text size" | tee -a "$OUT/devices.txt"
+    return 1
+  fi
   for pair in "$@"; do extra+=(-e "$pair"); done
   started=$(date +%s)
   # In the background and waited for, so a signal to this script is acted on
@@ -398,17 +404,17 @@ run_once() {
 mkdir -p "$OUT/screenshots"
 failed=0
 # On descriptor 3, so a flow that reads its input cannot eat the list.
-while read -r label _ flow pairs <&3; do
+while read -r label size flow pairs <&3; do
   [ -n "$label" ] || continue
   # shellcheck disable=SC2086 # the pairs are KEY=VALUE words
-  if ! run_once "$label" "$flow" $pairs; then
+  if ! run_once "$label" "$size" "$flow" $pairs; then
     # One more attempt, as on the iPhone: the driver on a shared runner stalls
     # now and then. The first attempt's Maestro output is kept.
     echo "$label: retrying" | tee -a "$OUT/devices.txt"
     rm -rf "$OUT/maestro-$label-first-try"
     mv "$OUT/maestro-$label" "$OUT/maestro-$label-first-try" 2>/dev/null || true
     # shellcheck disable=SC2086
-    run_once "$label" "$flow" $pairs || failed=1
+    run_once "$label" "$size" "$flow" $pairs || failed=1
   fi
 done 3<<<"$runs"
 

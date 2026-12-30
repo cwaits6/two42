@@ -7,6 +7,7 @@ sources:
   - "mobile/src/data/messages/backup.ts"
   - "mobile/src/data/messages/passkey.ts"
   - "mobile/src/data/messages/index.ts"
+  - "mobile/src/screens/home/RestoreMessagesCard.tsx"
   - "mobile/modules/two42-credentials/**"
   - "mobile/src/screens/passkeys/PasskeyClosed.tsx"
   - "mobile/src/auth/passkeys.ts"
@@ -67,12 +68,14 @@ Then tap **Done**. If you leave the page without copying or sharing the key or t
 ## Restore your messages on a new phone
 
 1. Install two42 on the new phone and sign in.
-2. Tap **Messages**. It shows **Restore your messages**.
+2. **Home** shows "two42 has a backup of your messages that this phone hasn't restored."
 3. Tap **Restore my messages**, and confirm with Face ID, Touch ID or your passcode.
 
 If you sign in with a passkey that opens your backup, there is nothing more to do: your messages come back with that same Face ID.
 
-The steps are the same if you delete two42 and install it again on the same phone.
+If you tap **Not now**, Home doesn't offer it again on that phone. **Messages** still shows **Restore your messages**, and so does **Settings** › **Messages backup**. Home offers it once more if your messages are later deleted from the phone after you were signed out.
+
+The steps are the same if you delete two42 and install it again on the same phone. If you only signed out, there is usually nothing to restore: your messages are still on the phone, locked. See [When you sign out](/docs/use/messages#when-you-sign-out).
 
 Your conversations come back with their replies, reactions and photos. Each person shows by the name and photo you can see in two42 now, not the ones from when the backup was made. That includes someone who [hides their details from the directory](/docs/use/directory#hide-my-details-from-the-directory), while they share a group with you.
 
@@ -109,7 +112,7 @@ Open the profile menu, tap **Settings**, and under **Messages** tap **Messages b
 - **Make a new key** makes a new key and a new backup locked with it. Your old key stops working, so save the new one where you keep your keys. If a passkey opens your backup, your phone asks for it, and it opens the new backup too. If you cancel, nothing changes and your old key still works. If more than one passkey opens your backup, your phone asks for each in turn, and those you don't confirm no longer open it. If you confirm none, nothing changes. If you already changed or turned off your backup on another phone, this phone makes no new key and turns its own backup off.
 - **Turn off backup** deletes your backup from two42, and backup stops on your other phones that share it. A new phone can't restore your messages until you turn backup on again. If another phone has stored a newer backup since, that one stays: backup turns off on this phone only, and the app says so. To delete the newer backup, turn off backup on that phone. Your passkey stays in your password app, and you can still sign in with it, so turning backup on again uses the same one.
 
-Signing out deletes your messages and the key from this phone, but keeps your backup on two42, so you can restore it when you sign in again.
+Signing out locks your messages and your Messages key on this phone. When you sign in again and confirm with Face ID, Touch ID or your passcode, they are back and backup is still on. That is separate from your passkey. If you choose **Delete my messages from this phone** as you sign out, or the phone has no passcode, they are deleted from the phone. Your backup on two42 stays either way, so you can restore it when you sign in again. See [When you sign out](/docs/use/messages#when-you-sign-out).
 
 ### If you delete a passkey
 

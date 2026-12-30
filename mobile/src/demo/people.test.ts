@@ -112,6 +112,29 @@ describe("demo people pages", () => {
     });
   });
 
+  it("labels several members at once where the Directory reads it, and takes the label off again", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    const admin = await backend.memberAdmin(viewer, GROUP_B);
+    const [first, second] = admin.memberships;
+    const label = admin.labels[0].id;
+    await expect(backend.labelMembers(viewer, GROUP_B, [first.id, second.id], label, true)).resolves.toEqual({ ok: true });
+    const { labelsByProfile } = (await backend.groupRoster(viewer, GROUP_B)).index;
+    for (const { profileId } of [first, second]) expect(labelsByProfile.get(profileId)?.has(label)).toBe(true);
+    await expect(backend.labelMembers(viewer, GROUP_B, [first.id, second.id], label, false)).resolves.toEqual({ ok: true });
+    await expect(backend.labelMembers(viewer, GROUP_B, [first.id], label, false)).resolves.toEqual({ ok: false, message: "Could not remove the label." });
+    await expect(backend.labelMembers(viewer, GROUP_B, [first.id, "gone"], label, true)).resolves.toEqual({ ok: false, message: "Could not apply the label." });
+    expect((await backend.memberAdmin(viewer, GROUP_B)).applied[first.profileId]).toBeUndefined();
+  });
+
+  it("refuses to label members for someone who does not manage them", async () => {
+    const { backend, viewer } = await signIn("henry.mockingham@example.test");
+    const admin = await backend.memberAdmin(viewer, GROUP_B);
+    await expect(backend.labelMembers(viewer, GROUP_B, [admin.memberships[0].id], admin.labels[0].id, true)).resolves.toEqual({
+      ok: false,
+      message: "Could not apply the label.",
+    });
+  });
+
   it("shows the Directory what the people pages wrote", async () => {
     const { backend, viewer } = await signIn(LEADER);
     const { requests } = await backend.joinRequests(viewer, GROUP_B);

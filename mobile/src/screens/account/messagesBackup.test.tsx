@@ -17,7 +17,7 @@ jest.mock("expo-router", () => ({
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock("@/services", () => ({
   account: { signInEmail: jest.fn(async () => "henry@example.test") },
-  backend: { passkeys: { ready: jest.fn(async () => ({ on: false, can: false })), state: jest.fn(), delete: jest.fn() }, backupStatus: jest.fn(), backupKey: jest.fn(), turnOnBackup: jest.fn(), makeNewKey: jest.fn(), turnOffBackup: jest.fn(), restoreWithPasskey: jest.fn(), keySeen: jest.fn(async () => {}) },
+  backend: { ...jest.requireActual("@/screens/messages/lock/testOpenLock").openLock(), passkeys: { ready: jest.fn(async () => ({ on: false, can: false })), state: jest.fn(), delete: jest.fn() }, backupStatus: jest.fn(), backupKey: jest.fn(), turnOnBackup: jest.fn(), makeNewKey: jest.fn(), turnOffBackup: jest.fn(), restoreWithPasskey: jest.fn(), keySeen: jest.fn(async () => {}) },
   session: { get: jest.fn(() => ({ status: "signedIn", userId: "u1", recovering: false })) },
 }));
 jest.mock("@/screens/messages/messagesState", () => ({ useMessagesEnabled: () => true }));

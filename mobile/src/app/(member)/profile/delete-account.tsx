@@ -2,7 +2,7 @@ import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
-import { signOutHere } from "@/auth/signOutHere";
+import { signOutNow } from "@/auth/signOutHere";
 import { useViewer } from "@/member/MemberContext";
 import { backend, session } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
@@ -40,13 +40,14 @@ function CopyList({ heading, items }: { heading: string; items: string[] }) {
 /**
  * Signs this phone out of the account the delete was for, and only that one: another account
  * signed in meanwhile stays. Only a confirmed deletion skips telling the server, whose push
- * registration went with the account; otherwise this is the ordinary sign-out, with its warning.
+ * registration went with the account; otherwise this is the ordinary sign-out, with its warning,
+ * and their messages stay locked on this phone until the server says the account is gone.
  */
 async function signOutOf(userId: string, deleted: boolean) {
   const now = session.get();
   if (now.status !== "signedIn" || now.userId !== userId) return;
   if (!deleted) {
-    await signOutHere();
+    await signOutNow();
     return;
   }
   // What this phone kept for the account goes with it.

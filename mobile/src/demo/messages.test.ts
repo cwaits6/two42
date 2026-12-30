@@ -387,20 +387,40 @@ describe("the demo Messages backend", () => {
     await expect(backend.openConversation(viewer, DEMO_CONVERSATIONS.chat)).rejects.toThrow();
   });
 
-  it("goes back to the fixtures once the person's messages are forgotten", async () => {
+  it.each(["signing out", "deleting the account"])("goes back to the fixtures once the person's messages are deleted by %s", async (how) => {
     const { backend } = setup();
     await backend.leaveChat(viewer, DEMO_CONVERSATIONS.chat);
     await backend.startDirect(viewer, ZOE);
-    await backend.forgetMessages(ME);
+    await (how === "signing out" ? backend.leaveMessages(ME, "delete") : backend.forgetMessages(ME));
     expect((await backend.conversations(viewer)).map((r) => r.id)).toEqual(Object.values(DEMO_CONVERSATIONS));
   });
 
-  it("offers to restore the stored backup after signing out and back in", async () => {
+  it("offers to restore the stored backup after signing out with messages deleted, and back in", async () => {
     const { backend } = setup();
     await backend.turnOnBackup(viewer, "key");
-    await backend.forgetMessages(ME);
+    await backend.leaveMessages(ME, "delete");
     await expect(backend.backupStatus(viewer)).resolves.toMatchObject({ state: "off" });
     await expect(backend.backupPrompt(viewer)).resolves.toBe("restoreKey");
+    await expect(backend.offerRestoreOnHome(viewer)).resolves.toBe(true);
+    await backend.dismissRestoreOnHome(viewer);
+    await expect(backend.offerRestoreOnHome(viewer)).resolves.toBe(false);
+    await expect(backend.backupPrompt(viewer)).resolves.toBe("restoreKey");
+  });
+
+  it("locks what the phone holds at sign-out, and Try again brings it back as it was", async () => {
+    const { backend } = setup();
+    await expect(backend.signOutChoice(ME)).resolves.toBe("none");
+    await backend.turnOnBackup(viewer, "key");
+    await backend.leaveChat(viewer, DEMO_CONVERSATIONS.chat);
+    await expect(backend.signOutChoice(ME)).resolves.toBe("lock");
+    await backend.leaveMessages(ME, "keep");
+    await expect(backend.unlockMessages(viewer, false)).resolves.toBe("locked");
+    await expect(backend.messagesLock(viewer)).resolves.toBe("locked");
+    await expect(backend.offerRestoreOnHome(viewer)).resolves.toBe(false);
+    await expect(backend.unlockMessages(viewer, true)).resolves.toBe("open");
+    await expect(backend.messagesLock(viewer)).resolves.toBe("open");
+    expect((await backend.conversations(viewer)).map((r) => r.id)).not.toContain(DEMO_CONVERSATIONS.chat);
+    await expect(backend.backupStatus(viewer)).resolves.toMatchObject({ state: "on" });
   });
 });
 
@@ -607,7 +627,7 @@ describe("the demo backup", () => {
     const { backend } = setup();
     await backend.turnOnBackup(viewer, "passkey");
     await expect(backend.backupStatus(viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
-    await backend.forgetMessages(ME);
+    await backend.leaveMessages(ME, "delete");
     await expect(backend.backupPrompt(viewer)).resolves.toBe("restore");
     await expect(backend.restoreWithPasskey(viewer)).resolves.toEqual({ ok: true });
     const held = await backend.backupKey(viewer);

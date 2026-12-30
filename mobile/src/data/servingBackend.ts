@@ -3,6 +3,7 @@ import type { TeamAccess } from "@/shared/teamRequests";
 import type { ServingCard } from "@/shared/servingCards";
 import type { TeamDatesSettings } from "@/shared/servingDates";
 
+import type { GroupPermission } from "./groupPermissions";
 import type { GroupMembership, Viewer } from "./types";
 
 export type ServingPerson = {
@@ -149,6 +150,11 @@ export type ServingTeamsAdminRead = {
   ledTeamIds: string[];
   /** The group's teams that give their members permissions; undefined when that couldn't be read. */
   permissionTeamIds: string[] | undefined;
+  /**
+   * What each of those teams gives, by team id; undefined when that couldn't be read. A permission
+   * this app doesn't know is left out here, while its team still counts in `permissionTeamIds`.
+   */
+  teamPermissions: Record<string, GroupPermission[]> | undefined;
   /** The group's serving email setting; null when it couldn't be read. */
   linkMode: ServingLinkMode | null;
 };

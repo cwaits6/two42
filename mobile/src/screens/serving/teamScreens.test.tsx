@@ -4,7 +4,9 @@ import { ActionSheetIOS, Alert } from "react-native";
 import type { ServingTeamRead, ServingTeamRow, ServingTeamsAdminRead } from "@/data/servingBackend";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
+import { publishServingChange } from "@/member/servingChanges";
 import { backend } from "@/services";
+import { failureMessage } from "@/shared/errorCopy";
 
 import { EmailTeamForm } from "./EmailTeamForm";
 import { RosterAdd } from "./RosterAdd";
@@ -104,6 +106,7 @@ const admin = (over: Partial<ServingTeamsAdminRead> = {}): ServingTeamsAdminRead
   prayerTeamId: "t2",
   ledTeamIds: [],
   permissionTeamIds: [],
+  teamPermissions: {},
   linkMode: "signed",
   ...over,
 });
@@ -145,6 +148,17 @@ describe("Teams", () => {
     expect(screen.getByText("Serving emails")).toBeTruthy();
   });
 
+  it("shows what a form left when its save ended after this page was back in view", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin());
+    await withGroup(<TeamsAdmin />);
+    await screen.findByText("Serving role");
+    const message = "Couldn't save the permissions. Reload the page and try again.";
+    teamsPageNotice.leave({ ok: false, message });
+    await act(async () => publishServingChange());
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(b.servingTeamsAdmin).toHaveBeenCalledTimes(2);
+  });
+
   it("says there are no teams yet and offers Add team", async () => {
     b.servingTeamsAdmin.mockResolvedValue(admin({ teams: [], counts: {} }));
     await withGroup(<TeamsAdmin />);
@@ -162,16 +176,46 @@ describe("Teams", () => {
     expect(await screen.findByText("No one is on this team yet. Use Add person to build the roster.")).toBeTruthy();
     expect(b.servingTeamRoster).toHaveBeenCalledWith(viewer, leader, "t1");
     await fireEvent.press(screen.getByLabelText("Actions for Serving Team"));
-    expect(sheet.mock.calls[0][0].options).toEqual(["Members", "Team settings", "Edit", "Move down", "Cancel"]);
+    expect(sheet.mock.calls[0][0].options).toEqual(["Members", "Team settings", "Team permissions", "Edit", "Move down", "Cancel"]);
     await fireEvent.press(screen.getByLabelText("Actions for Prayer"));
-    expect(sheet.mock.calls[1][0].options).toEqual(["Members", "Edit", "Move up", "Cancel"]);
+    expect(sheet.mock.calls[1][0].options).toEqual(["Members", "Team permissions", "Edit", "Move up", "Cancel"]);
+    sheet.mockRestore();
+  });
+
+  it("gives only a leader Team permissions, and shows everyone what a team gives in the list's order", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin({ permissionTeamIds: ["t1", "t2"], teamPermissions: { t1: ["announcements", "calendar"] } }));
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(2));
+    const shown = await withGroup(<TeamsAdmin />);
+    expect(await screen.findByText("Members get: Calendar, Announcements")).toBeTruthy();
+    expect(screen.getAllByText(/^Members get/)).toHaveLength(1);
+    expect(screen.getByTestId("teams-team-t1").props.accessibilityLabel).toContain("3 members, Members get: Calendar, Announcements");
+    await fireEvent.press(screen.getByLabelText("Actions for Serving Team"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/g1/group/settings/team-permissions", params: { teamId: "t1" } });
+    await shown.unmount();
+
+    sheet.mockClear();
+    sheet.mockImplementation(() => {});
+    await withGroup(<TeamsAdmin />, teamsManager);
+    expect(await screen.findByText("Members get: Calendar, Announcements")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Actions for Serving Team"));
+    expect(sheet.mock.calls[0][0].options).not.toContain("Team permissions");
+    sheet.mockRestore();
+  });
+
+  it("offers no Team permissions, and says why, when they couldn't be read", async () => {
+    b.servingTeamsAdmin.mockResolvedValue(admin({ permissionTeamIds: undefined, teamPermissions: undefined }));
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation(() => {});
+    await withGroup(<TeamsAdmin />);
+    expect(await screen.findByText(failureMessage("load team permissions"))).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Actions for Serving Team"));
+    expect(sheet.mock.calls[0][0].options).not.toContain("Team permissions");
     sheet.mockRestore();
   });
 
   it("moves a team down by swapping it with the next", async () => {
     b.servingTeamsAdmin.mockResolvedValue(admin());
     b.servingMoveTeam.mockResolvedValue({ ok: true, message: "" });
-    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(3));
+    const sheet = jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_o, pick) => pick(4));
     await withGroup(<TeamsAdmin />);
     await fireEvent.press(await screen.findByLabelText("Actions for Serving Team"));
     await waitFor(() => expect(b.servingMoveTeam).toHaveBeenCalled());

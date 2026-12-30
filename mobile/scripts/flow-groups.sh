@@ -19,7 +19,7 @@ for label in "$@"; do
     default) group="tabs" ;;
     default-setup) group="setup" ;;
     *)
-      group=$(awk -F'|' -v l="$name" '$1 == "pr" && $2 == l { f = FILENAME; sub(/.*\//, "", f); sub(/^[0-9]+-/, "", f); sub(/\.txt$/, "", f); print f; exit }' groups/*.txt)
+      group=$(awk -F'|' -v l="$name" '($1 == "pr" || $1 == "largest") && $2 == l { f = FILENAME; sub(/.*\//, "", f); sub(/^[0-9]+-/, "", f); sub(/\.txt$/, "", f); print f; exit }' groups/*.txt)
       ;;
   esac
   [ -n "$group" ] || {

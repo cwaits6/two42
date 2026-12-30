@@ -88,7 +88,7 @@ import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
 import { createDemoChurchGroups } from "./churchAdminGroups";
 import { createDemoChurchSettings } from "./churchSettings";
 import { createDemoGroupSettingsStore } from "./groupSettings";
-import { createDemoServingStore, DEMO_WELCOME_TEAM, demoGroupTeams, demoTeamGroup } from "./serving";
+import { createDemoServingStore, DEMO_WELCOME_TEAM, demoTeamGroup } from "./serving";
 import { createDemoTeamPages } from "./teamPage";
 import { createDemoCancelledEvents } from "./cancelledEvents";
 import { createDemoEventAnswers } from "./eventAnswers";
@@ -967,9 +967,16 @@ export function createDemoBackend(): Backend {
     groupIds: () => groupsOf(me()).map((g) => g.id),
   });
   const inGroup = (groupId: string) => everyone().filter((p) => groupsOf(p).some((g) => g.id === groupId));
-  /** A leader holds every permission; anyone else only those Group settings gave them. */
+  /** What a member holds in a group: their own permissions and those of the teams they are on. */
+  const permissionsIn = (groupId: string, profileId: string): GroupPermission[] => [
+    ...new Set([
+      ...(savedGrants.get(`${groupId}:${profileId}`) ?? []),
+      ...serving.teamsIn(groupId).flatMap((t) => (t.memberIds.includes(profileId) ? serving.permissionsOf(t.id) : [])),
+    ]),
+  ];
+  /** A leader holds every permission; anyone else only those Group settings gave them or their teams. */
   const managesWith = (groupId: string, permission: GroupPermission) =>
-    managesIn(groupId) || (savedGrants.get(`${groupId}:${me().id}`) ?? []).includes(permission);
+    managesIn(groupId) || permissionsIn(groupId, me().id).includes(permission);
   // A seeded person signs in when the seed gave them an address; anyone added since, when they were given a login, address or not.
   const signsIn = (p: Person) => newAccounts.has(p.id) || (ACCOUNTS.includes(p) && !!p.email);
   const memberSignsIn = (id: string) => churchAdmin.ownAccounts().includes(id) || everyone().some((p) => p.id === id && signsIn(p));
@@ -1150,7 +1157,7 @@ export function createDemoBackend(): Backend {
           .filter(
             (p) =>
               groupsOf(p).some((own) => own.id === groupId && own.leader) ||
-              (savedGrants.get(`${groupId}:${p.id}`) ?? []).includes("calendar") ||
+              permissionsIn(groupId, p.id).includes("calendar") ||
               eventMakers.get(e.id) === p.id ||
               (eventCoHosts.get(e.id) ?? []).includes(p.id),
           )
@@ -1503,7 +1510,9 @@ export function createDemoBackend(): Backend {
     named,
     hasLogin: (id) => everyone().some((p) => p.id === id && signsIn(p)),
     teams: (groupId) =>
-      demoGroupTeams(groupId).map((t) => ({ ...t, memberIds: t.memberIds.filter((id) => !state.deletedAccounts.has(id)) })),
+      serving.teamsIn(groupId).map((t) => ({ ...t, memberIds: t.memberIds.filter((id) => !state.deletedAccounts.has(id)) })),
+    teamPermissions: serving.permissionsOf,
+    setTeamPermissions: serving.setPermissions,
     changed: (groupId, change) => savedGroups.set(groupId, { ...savedGroups.get(groupId), ...change }),
     granted: (groupId, profileId, permissions) => savedGrants.set(`${groupId}:${profileId}`, permissions),
     grants: {
@@ -1613,7 +1622,7 @@ export function createDemoBackend(): Backend {
           signsIn(p) &&
           churchAdmin.roleOf(p.id) !== "pending" &&
           (groupsOf(p).some((own) => own.id === groupId && own.leader) ||
-            (savedGrants.get(`${groupId}:${p.id}`) ?? []).includes("calendar") ||
+            permissionsIn(groupId, p.id).includes("calendar") ||
             (rootEventId ? eventMakers.get(rootEventId) === p.id || (eventCoHosts.get(rootEventId) ?? []).includes(p.id) : p.id === me().id)),
       )
       .map((p) => p.id);
@@ -1797,6 +1806,7 @@ export function createDemoBackend(): Backend {
       hidden: (profileId) => profileOf(profileId).is_unlisted === true,
       pending: (profileId) => churchAdmin.roleOf(profileId) === "pending",
       signsIn: (profileId) => memberSignsIn(profileId),
+      manages: (groupId) => managesWith(groupId, "members"),
       groupsOf: (profileId) => groupsOf(anyone(profileId)).map((g) => g.id),
       emails: (except) =>
         everyone()
@@ -1973,7 +1983,7 @@ export function createDemoBackend(): Backend {
         groupId: g.id,
         name: savedGroups.get(g.id)?.name ?? allGroups().find((group) => group.id === g.id)!.name,
         isLeader: g.leader,
-        permissions: savedGrants.get(`${g.id}:${me().id}`) ?? [],
+        permissions: permissionsIn(g.id, me().id),
         color: savedGroups.get(g.id)?.color ?? "#B85C38",
       }));
     },

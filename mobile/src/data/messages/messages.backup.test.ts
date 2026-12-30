@@ -397,14 +397,14 @@ describe("backing up", () => {
     const first = c.backups.get(ANN);
     benSide.send("Just before sign-out", []);
     await settled();
-    await a.forgetMessages(ANN);
+    await a.leaveMessages(ANN, "delete");
     expect(c.backups.get(ANN)).not.toBe(first);
   });
 
-  it("keeps the stored backup at sign-out, and the key leaves the phone", async () => {
+  it.each(["delete", "keep"] as const)("keeps the stored backup at sign-out, and the key leaves the phone (%s)", async (how) => {
     const { c, ann, a } = await talking();
     await a.turnOnBackup(ann.viewer, "key");
-    await a.forgetMessages(ANN);
+    await a.leaveMessages(ANN, how);
     expect(c.backups.has(ANN)).toBe(true);
     expect(ann.keychain.has(backupKeyName(ANN))).toBe(false);
     expect(ann.folder.files.has(`${ANN}/${BACKUP_RECORD_FILE}`)).toBe(false);
@@ -706,7 +706,7 @@ describe("a backup a passkey opens", () => {
     await restarted.setUpMessages(ann.viewer);
     await expect(restarted.backupStatus(ann.viewer)).resolves.toEqual({ state: "waiting", passkeys: 1 });
     expect(c.backups.has(ANN)).toBe(false);
-    if (when === "at sign-out") await restarted.forgetMessages(ANN);
+    if (when === "at sign-out") await restarted.leaveMessages(ANN, "delete");
     else {
       ann.advance(BACKUP_AFTER_MS);
       await settled();
@@ -1001,14 +1001,15 @@ describe("signing in with a passkey on a new phone", () => {
     expect(f.native.usePasskey).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["is waiting for approval", "has Messages off", "signed in with a passkey that opens nothing", "signed out"])(
+  it.each(["is waiting for approval", "has Messages off", "signed in with a passkey that opens nothing", "signed out", "deleted their account"])(
     "restores nothing, sets nothing up and keeps no secret for a person who %s",
     async (who) => {
       const { c, next, n } = await signedIn();
       const viewer = who === "is waiting for approval" ? { ...next.viewer, role: "pending" as const } : next.viewer;
       if (who === "has Messages off") next.server.enabled = async () => false;
       if (who === "signed in with a passkey that opens nothing") c.backupPasskeys.set(ANN, []);
-      if (who === "signed out") await n.forgetMessages(ANN);
+      if (who === "signed out") await n.leaveMessages(ANN, "keep");
+      if (who === "deleted their account") await n.forgetMessages(ANN);
       const fetched = jest.spyOn(next.server, "fetchBackup");
       await n.restoreAfterSignIn(viewer);
       expect(fetched).not.toHaveBeenCalled();
@@ -1119,7 +1120,8 @@ describe("never loses a good backup", () => {
 
     it("after signing out and in again changes nothing", async () => {
       const { ann, a, kept } = await secondPhone();
-      await a.forgetMessages(ANN);
+      await a.leaveMessages(ANN, "delete");
+      ann.signsIn();
       const before = kept();
       await expect(a.turnOnBackup(ann.viewer, how)).resolves.toMatchObject({ ok: false, why: "stored" });
       expect(kept()).toEqual(before);

@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 import { Stack, useRouter, type Href } from "expo-router";
 import { Alert } from "react-native";
 
-import { signOutHere } from "@/auth/signOutHere";
+import { needsSignOutPage, signOutNow } from "@/auth/signOutHere";
 import { useViewer } from "@/member/MemberContext";
 import { waitingDetail } from "@/screens/churchAdmin/sections";
 import { useRequestsWaiting } from "@/screens/churchAdmin/useRequestsWaiting";
@@ -20,10 +20,11 @@ export default function ProfileMenu() {
   const version = Constants.expoConfig?.version;
   const waiting = useRequestsWaiting(viewer);
 
-  function signOut() {
+  async function signOut() {
+    if (await needsSignOutPage()) return router.push("/profile/sign-out");
     Alert.alert("Sign out of two42?", undefined, [
       { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: () => void signOutHere() },
+      { text: "Sign out", style: "destructive", onPress: () => void signOutNow() },
     ]);
   }
 
@@ -63,7 +64,7 @@ export default function ProfileMenu() {
           <Row icon="info" label="Open source licenses" onPress={here("licenses")} testID="profile-licenses" />
         </RowGroup>
         <RowGroup>
-          <Row icon="signOut" label="Sign out" destructive onPress={signOut} />
+          <Row icon="signOut" label="Sign out" destructive onPress={() => void signOut()} testID="profile-sign-out" />
         </RowGroup>
         {version ? (
           <Text variant="caption" color={colors.muted} style={{ textAlign: "center" }}>

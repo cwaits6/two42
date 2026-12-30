@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, StyleSheet, View, type HostInstance } from "react-native";
 
 import { colors, space } from "@/theme/tokens";
@@ -9,6 +9,9 @@ import { Text } from "@/ui/Text";
 const FOCUS_DELAY_MS = 600;
 // Longer than the gap in a double tap, so its second tap can't choose from the page that just appeared.
 export const ARRIVING_MS = 400;
+
+/** What Messages has to say above the page that takes its list's place. */
+export const AbovePage = createContext<ReactNode>(null);
 
 /**
  * One step's page. Give it a `key` of its step: every page is the same scroll view in the same
@@ -28,6 +31,7 @@ export function Page({
   focus: boolean;
   children: ReactNode;
 }) {
+  const above = useContext(AbovePage);
   const heading = useRef<HostInstance>(null);
   const [arriving, setArriving] = useState(true);
   useEffect(() => {
@@ -43,6 +47,7 @@ export function Page({
   }, [focus]);
   return (
     <Screen>
+      {above}
       <View style={styles.block} testID={testID}>
         <View ref={heading} accessible accessibilityRole="header" accessibilityLabel={title}>
           <Text variant="title">{title}</Text>

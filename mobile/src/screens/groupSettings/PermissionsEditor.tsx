@@ -1,57 +1,26 @@
 import { Redirect, Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
-import { Icon } from "@/ui/Icon";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { GROUP_PERMISSIONS, type GroupPermission } from "@/data/groupPermissions";
 import type { PermissionPerson } from "@/data/groupSettingsBackend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { PERMISSION_COPY } from "@/shared/permissions";
-import { matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/shared/roleShortcuts";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
-import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
-import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { ChoiceRows } from "./ChoiceRows";
-import { Notice, type NoticeMessage } from "./Notice";
+import { Notice } from "./Notice";
 import { permissionsSaved } from "./peopleChanges";
-import { canSave, splitPeople, teamLines, tickedLine } from "./permissionsList";
+import { PermissionChoices } from "./PermissionChoices";
+import { canSave, splitPeople, teamLines } from "./permissionsList";
 import { opensSection } from "./sections";
+import { usePermissionDraft } from "./usePermissionDraft";
 
 export const PERMISSIONS_ROUTE = "/g/[groupId]/settings/permissions";
-
-/** One permission as a checkbox, with what it lets a member do. */
-function CheckRow({ permission, checked, disabled, onToggle }: { permission: GroupPermission; checked: boolean; disabled: boolean; onToggle: () => void }) {
-  const { label, description } = PERMISSION_COPY[permission];
-  return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityLabel={label}
-      accessibilityHint={description}
-      accessibilityState={{ checked, disabled }}
-      disabled={disabled}
-      onPress={onToggle}
-      style={({ pressed }) => [styles.check, pressed && styles.pressed]}
-      testID={`permission-${permission}`}
-    >
-      <AdaptiveRow style={styles.checkMain}>
-        <Icon name={checked ? "checkboxChecked" : "checkbox"} size={24} tintColor={checked ? colors.clayText : colors.muted} />
-        <View style={styles.checkText}>
-          <Text variant="bodyStrong">{label}</Text>
-          <Text variant="caption" color={colors.muted}>
-            {description}
-          </Text>
-        </View>
-      </AdaptiveRow>
-    </Pressable>
-  );
-}
 
 /**
  * Give permissions, or one member's permissions to change. `editing` is null to choose a member
@@ -79,62 +48,14 @@ export function PermissionsEditor({
   // A partly saved new grant moves its member to the holders; they stay chosen for the retry.
   const moved = editing ? undefined : holders.find((p) => p.id === personId);
   const person = editing ?? candidates.find((p) => p.id === personId) ?? moved ?? null;
-  const [ticks, setTicks] = useState<Set<GroupPermission>>(() => new Set(editing?.permissions ?? []));
-  // What the leader started from, so a save applies only their own changes to the latest grants
-  // and keeps one another leader made after the editor opened.
-  const [opened] = useState<ReadonlySet<GroupPermission>>(() => new Set(editing?.permissions ?? []));
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<NoticeMessage | null>(null);
-  const busy = useRef(false);
-  // Every permission a save has tried to change. A failed save may have landed some of its writes,
-  // so a retry applies the ticks to these too, not only to what differs from the opened grants.
-  const attempted = useRef<Set<GroupPermission>>(new Set());
-  // After a failed save the grants on screen may be missing writes that landed, so Save waits for
-  // a read that replaces them; saving against them could write nothing and report success.
-  const [failedOn, setFailedOn] = useState<PermissionPerson | null>(null);
-  const stale = failedOn !== null && failedOn === person;
-  // The person on screen when a save fails, which a refresh during the save may have replaced.
-  const latestPerson = useRef(person);
-  useEffect(() => {
-    latestPerson.current = person;
+  const { ticks, setTicks, saving, stale, notice, save } = usePermissionDraft({
+    opened: editing?.permissions ?? [],
+    held: person?.permissions ?? [],
+    source: person,
+    write: (before, after) => backend.savePermissions(viewer, group.groupId, person?.id ?? "", before, after),
+    onSaved,
+    onFailed,
   });
-
-  function toggle(permission: GroupPermission) {
-    setTicks((held) => {
-      const next = new Set(held);
-      if (next.has(permission)) next.delete(permission);
-      else next.add(permission);
-      return next;
-    });
-  }
-
-  async function save() {
-    if (!person || busy.current || stale) return;
-    busy.current = true;
-    setSaving(true);
-    setNotice(null);
-    const after = new Set(person.permissions);
-    for (const permission of GROUP_PERMISSIONS) {
-      if (ticks.has(permission) === opened.has(permission) && !attempted.current.has(permission)) continue;
-      attempted.current.add(permission);
-      if (ticks.has(permission)) after.add(permission);
-      else after.delete(permission);
-    }
-    const result = await backend
-      .savePermissions(viewer, group.groupId, person.id, person.permissions, after)
-      .catch(() => ({ ok: false as const, message: "Couldn't save the permissions. Reload the page and try again." }));
-    busy.current = false;
-    setSaving(false);
-    if (result.ok) {
-      onSaved();
-      return;
-    }
-    setNotice({ ok: false, message: result.message });
-    setFailedOn(latestPerson.current);
-    onFailed();
-  }
-
-  const matched = matchingRoles(ticks);
   const fromTeams = person ? teamLines(person) : [];
   return (
     <View style={styles.editor}>
@@ -155,30 +76,7 @@ export function PermissionsEditor({
           testID="permission-person"
         />
       )}
-      <RowGroup title="Start from a role">
-        {ROLE_SHORTCUTS.map((role) => {
-          const on = matched.includes(role.name);
-          return (
-            <Row
-              key={role.name}
-              label={role.name}
-              selected={on}
-              disabled={saving}
-              onPress={() => setTicks((held) => toggleRole(held, role.name))}
-              trailing={on ? <Icon name="check" size={18} tintColor={colors.clayText} /> : <></>}
-              testID={`role-${role.name}`}
-            />
-          );
-        })}
-      </RowGroup>
-      <Text variant="callout" color={colors.muted} accessibilityLiveRegion="polite" testID="permissions-ticked">
-        {tickedLine(ticks)}
-      </Text>
-      <RowGroup title="Permissions">
-        {GROUP_PERMISSIONS.map((permission) => (
-          <CheckRow key={permission} permission={permission} checked={ticks.has(permission)} disabled={saving} onToggle={() => toggle(permission)} />
-        ))}
-      </RowGroup>
+      <PermissionChoices ticks={ticks} onChange={setTicks} disabled={saving} />
       {fromTeams.length > 0 ? (
         <View style={styles.fromTeams} testID="permissions-from-teams">
           <Text variant="heading" accessibilityRole="header">
@@ -263,15 +161,4 @@ export function PermissionEditorScreen() {
 const styles = StyleSheet.create({
   editor: { gap: space.lg },
   fromTeams: { gap: space.sm },
-  check: {
-    minHeight: MIN_TARGET + 8,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-    justifyContent: "center",
-  },
-  checkMain: { ...adaptiveText, gap: space.md },
-  checkText: { ...adaptiveText, gap: 2 },
-  pressed: { backgroundColor: colors.panel },
 });

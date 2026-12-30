@@ -31,6 +31,7 @@ import type { Viewer } from "./types";
 const DETAILS = "/g/[groupId]/settings/details";
 const PRIVACY = "/g/[groupId]/settings/privacy";
 const PERMISSIONS = "/g/[groupId]/settings/permissions";
+const TEAMS = "/g/[groupId]/settings/teams";
 
 const SETTINGS_COLUMNS =
   "calendar_meeting_details, calendar_event_notes, calendar_event_location, event_reminders_enabled, event_reminder_default_days, supper_club_enabled, supper_about_hosting, chat_enabled";
@@ -364,19 +365,23 @@ export async function readGroupPermissions(client: SupabaseClient, viewer: Viewe
   );
 }
 
+/** Who the permissions are given to: one member, or everyone on one team. */
+type Holder = { table: "group_member_permissions"; column: "profile_id"; id: string } | { table: "team_permissions"; column: "team_id"; id: string };
+
 /**
- * Writes the difference between a member's permissions and the new ticks, and stops at the first
+ * Writes the difference between a holder's permissions and the new ticks, and stops at the first
  * write that fails or that the policies refused: a refused insert or delete changes no row and
  * reports no error, so a short count is a failure too.
  */
-export async function savePermissions(
+async function savePermissionChanges(
   client: SupabaseClient,
   viewer: Viewer,
   groupId: string,
-  personId: string,
+  holder: Holder,
   before: readonly GroupPermission[],
   after: ReadonlySet<GroupPermission>,
 ): Promise<WriteResult> {
+  const route = holder.table === "team_permissions" ? TEAMS : PERMISSIONS;
   const message = "Couldn't save the permissions. Reload the page and try again.";
   const held = new Set(before);
   const added = GROUP_PERMISSIONS.filter((p) => after.has(p) && !held.has(p));
@@ -384,29 +389,51 @@ export async function savePermissions(
 
   if (added.length > 0) {
     const { data, error } = await client
-      .from("group_member_permissions")
-      .insert(added.map((permission) => ({ group_id: groupId, profile_id: personId, permission, granted_by: viewer.userId })))
+      .from(holder.table)
+      .insert(added.map((permission) => ({ group_id: groupId, [holder.column]: holder.id, permission, granted_by: viewer.userId })))
       .select("permission");
     if (error || (data?.length ?? 0) !== added.length) {
-      logError("Permissions grant failed", error ?? { code: "no_rows" }, { route: PERMISSIONS, step: "insert" });
+      logError("Permissions grant failed", error ?? { code: "no_rows" }, { route, step: "insert" });
       return refused(message);
     }
   }
   if (removed.length > 0) {
     const { data, error } = await client
-      .from("group_member_permissions")
+      .from(holder.table)
       .delete()
       .eq("org_id", viewer.orgId)
       .eq("group_id", groupId)
-      .eq("profile_id", personId)
+      .eq(holder.column, holder.id)
       .in("permission", removed)
       .select("permission");
     if (error || (data?.length ?? 0) !== removed.length) {
-      logError("Permissions removal failed", error ?? { code: "no_rows" }, { route: PERMISSIONS, step: "delete" });
+      logError("Permissions removal failed", error ?? { code: "no_rows" }, { route, step: "delete" });
       return { ok: false, message, ...(added.length > 0 && { changed: true as const }) };
     }
   }
   return { ok: true };
+}
+
+export function savePermissions(
+  client: SupabaseClient,
+  viewer: Viewer,
+  groupId: string,
+  personId: string,
+  before: readonly GroupPermission[],
+  after: ReadonlySet<GroupPermission>,
+): Promise<WriteResult> {
+  return savePermissionChanges(client, viewer, groupId, { table: "group_member_permissions", column: "profile_id", id: personId }, before, after);
+}
+
+export function saveTeamPermissions(
+  client: SupabaseClient,
+  viewer: Viewer,
+  groupId: string,
+  teamId: string,
+  before: readonly GroupPermission[],
+  after: ReadonlySet<GroupPermission>,
+): Promise<WriteResult> {
+  return savePermissionChanges(client, viewer, groupId, { table: "team_permissions", column: "team_id", id: teamId }, before, after);
 }
 
 export function createSupabaseGroupSettings(client: SupabaseClient): GroupSettingsBackend {
@@ -420,5 +447,6 @@ export function createSupabaseGroupSettings(client: SupabaseClient): GroupSettin
     setJoinPolicy: (viewer, groupId, policy) => setJoinPolicy(client, viewer, groupId, policy),
     groupPermissions: (viewer, groupId) => readGroupPermissions(client, viewer, groupId),
     savePermissions: (viewer, groupId, personId, before, after) => savePermissions(client, viewer, groupId, personId, before, after),
+    saveTeamPermissions: (viewer, groupId, teamId, before, after) => saveTeamPermissions(client, viewer, groupId, teamId, before, after),
   };
 }

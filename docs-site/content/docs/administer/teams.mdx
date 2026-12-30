@@ -30,6 +30,8 @@ sources:
   - "mobile/src/screens/groupSettings/PrayerTeamSection.tsx"
   - "mobile/src/screens/serving/**"
   - "mobile/src/app/(member)/g/[groupId]/group/settings/teams.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/group/settings/team-permissions.tsx"
+  - "mobile/src/screens/groupSettings/PermissionChoices.tsx"
   - "lib/groups/permissions.ts"
   - "lib/groups/permissionSources.ts"
   - "mobile/src/shared/teamPermissions.ts"
@@ -147,7 +149,7 @@ On the team's page, **Add person** opens the rest of the group. When the person 
 
 ## Give a team permissions
 
-A leader can give a team parts of a leader's job, so the people who do a job together hold its permissions for as long as they're on the team. Only a leader does this, on the web.
+A leader can give a team parts of a leader's job, so the people who do a job together hold its permissions for as long as they're on the team. Only a leader does this, on the web or in the iPhone app.
 
 1. In **Group settings** → **Teams**, choose **Team permissions** on the team's card.
 2. Under **Start from a role**, choose a role to tick its permissions, such as **Event planner**, or tick and clear permissions one by one.
@@ -297,8 +299,9 @@ Only leaders see this setting. Under **Serving emails** on **Teams**, **Let peop
 The two42 iPhone app is in testing with a closed group through TestFlight. Everything on this page is in the app too, for the same people, except putting someone on a date and **Add someone new**, which open the team on the web.
 
 - **Group settings** › **Teams** lists the group's teams with their badges and member counts. **+** opens **Add team**: a **Team name**, which is required, a **Description**, a **Color**, an **Icon** and **Serving role**, then **Add**. The app offers the web's suggested icons; a team whose icon was found by searching on the web keeps it, and searching every icon is on the web only.
-- Tap a team to open its members. **…** on a team has **Members**, **Team settings** for a serving role, **Edit**, **Move up** and **Move down**. **Delete team** is at the end of **Edit team**, and asks first with the same words as on the web.
-- On a team's members, **Add person** adds someone in the group, and **…** beside a name has **Make team lead** or **Remove as team lead**, and **Remove from team**, which asks first. The same rules hold as on the web, the prayer team's included: on a team that gives permissions, only a leader sees **Add person** and **…** beside a name. Giving a team permissions is on the web only. Coming back to a team or to **Teams** shows any change made since you left it.
+- Tap a team to open its members. **…** on a team has **Members**, **Team settings** for a serving role, **Team permissions** for a leader, **Edit**, **Move up** and **Move down**. **Delete team** is at the end of **Edit team**, and asks first with the same words as on the web.
+- On a team's members, **Add person** adds someone in the group, and **…** beside a name has **Make team lead** or **Remove as team lead**, and **Remove from team**, which asks first. The same rules hold as on the web, the prayer team's included: on a team that gives permissions, only a leader sees **Add person** and **…** beside a name. Coming back to a team or to **Teams** shows any change made since you left it.
+- **Team permissions** opens the same roles and permissions as on the web, and **Save permissions** stores them. The team's row under **Teams** then lists what its members get, such as "Members get: Calendar, Announcements". If a save fails, the page says so, reads the team's permissions again and keeps your ticks, so you can choose **Save permissions** again. **Load the latest permissions** shows only while that read hasn't worked; choose it before saving.
 - **Edit team** and **Team settings** have **People can ask to join**, with the same help text as on the web.
 - **Serving emails** and **Who has served** are under the teams. **Who has served** lists each member with their total and their turns on each team.
 - **Team settings** has a **Team chat** switch, as on the web, while the church has Messages on. It gives everyone on the team one chat in the app; turning it off hides the chat and stops new messages, and keeps the messages already sent for when it is back on. A team lead, a leader, a member with **Manage teams** or a church admin can change it. See [Group chats and team chats](/docs/use/messages#group-chats-and-team-chats).

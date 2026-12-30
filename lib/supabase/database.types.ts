@@ -607,14 +607,14 @@ isOneToOne: false
                   ]
                 },"devices": {
                   Row: {
-                    "created_at": string,"credential_key": string,"id": string,"last_seen_at": string,"org_id": string,"profile_id": string
+                    "created_at": string,"credential_key": string,"id": string,"last_seen_at": string,"org_id": string,"profile_id": string,"signed_out_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"credential_key": string,"id": string,"last_seen_at"?: string,"org_id"?: string,"profile_id": string
+                    "created_at"?: string,"credential_key": string,"id": string,"last_seen_at"?: string,"org_id"?: string,"profile_id": string,"signed_out_at"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"credential_key"?: string,"id"?: string,"last_seen_at"?: string,"org_id"?: string,"profile_id"?: string
+                    "created_at"?: string,"credential_key"?: string,"id"?: string,"last_seen_at"?: string,"org_id"?: string,"profile_id"?: string,"signed_out_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -3507,14 +3507,14 @@ isOneToOne: false
                   ]
                 },"push_devices": {
                   Row: {
-                    "announcements": boolean,"created_at": string,"event_reminders": boolean,"expo_push_token": string,"id": string,"is_paused": boolean,"last_seen_at": string,"messages": boolean,"org_id": string,"platform": string,"profile_id": string
+                    "announcements": boolean,"created_at": string,"event_reminders": boolean,"expo_push_token": string,"id": string,"is_paused": boolean,"last_seen_at": string,"messages": boolean,"org_id": string,"platform": string,"profile_id": string,"session_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token": string,"id"?: string,"is_paused"?: boolean,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform": string,"profile_id": string
+                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token": string,"id"?: string,"is_paused"?: boolean,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform": string,"profile_id": string,"session_id"?: string | null
                   }
                   Update: {
-                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token"?: string,"id"?: string,"is_paused"?: boolean,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform"?: string,"profile_id"?: string
+                    "announcements"?: boolean,"created_at"?: string,"event_reminders"?: boolean,"expo_push_token"?: string,"id"?: string,"is_paused"?: boolean,"last_seen_at"?: string,"messages"?: boolean,"org_id"?: string,"platform"?: string,"profile_id"?: string,"session_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -5668,6 +5668,9 @@ isOneToOne: false
 "device_remove":
 { Args: { "_device_id": string }; Returns: undefined
                            },
+"device_set_signed_out":
+{ Args: { "_device_id": string,"_locked_at": string }; Returns: undefined
+                           },
 "discoverable_groups":
 { Args: Record<PropertyKey, never>; Returns: {
               "color": string,"description": string,"id": string,"is_private": boolean,"join_policy": string,"member_count": number,"name": string,"request_status": string,"viewer_role": string
@@ -6628,6 +6631,9 @@ isOneToOne: false
 "provision_organization":
 { Args: { "_name": string,"_owner_email": string }; Returns: string
                            },
+"push_devices_signed_in":
+{ Args: { "_org_id": string,"_tokens": (string)[] }; Returns: string[]
+                           },
 "queued_emails_due":
 { Args: { "_limit": number,"_now": string,"_org_id": string,"_stale_before": string }; Returns: {
               "id": string
@@ -6816,6 +6822,9 @@ isOneToOne: false
                            },
 "shares_group_with_household":
 { Args: { "_family_id": string }; Returns: boolean
+                           },
+"sign_in_state":
+{ Args: { "_profile_id": string,"_session_id": string }; Returns: string
                            },
 "social_profile_links":
 { Args: { "_profiles": Json }; Returns: Json
