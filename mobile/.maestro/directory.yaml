@@ -183,6 +183,10 @@ appId: app.two42.mobile
     direction: UP
     timeout: 30000
     visibilityPercentage: 100
+# The scroll can stop with the photo under the header, which would take the tap.
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 60%"
 - tapOn: "View photo of Henry Mockingham"
 - extendedWaitUntil:
     visible:
