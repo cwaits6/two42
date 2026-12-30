@@ -37,25 +37,26 @@ function fakeAuth(saved: { user: { id: string } } | null = null) {
 }
 
 const redirectTo = "two42://auth/callback";
+const passkeySignIn = async () => ({ ok: true }) as const;
 
 describe("session store", () => {
   it("restores a saved session on launch", async () => {
     const { auth } = fakeAuth({ user: { id: "u1" } });
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     expect(store.get()).toEqual({ status: "loading" });
     await store.start();
     expect(store.get()).toEqual({ status: "signedIn", userId: "u1", recovering: false });
   });
 
   it("is signed out on launch with nothing saved", async () => {
-    const store = createSessionStore(fakeAuth().auth, { redirectTo });
+    const store = createSessionStore(fakeAuth().auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(store.get()).toEqual({ status: "signedOut" });
   });
 
   it("signs in, trimming the email", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.signIn("  maya@example.com ", "pw")).toEqual({ ok: true });
     expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "maya@example.com", password: "pw" });
@@ -65,7 +66,7 @@ describe("session store", () => {
   it("says the credentials don't match without saying which", async () => {
     const { auth } = fakeAuth();
     auth.signInWithPassword.mockResolvedValueOnce({ error: { code: "invalid_credentials", status: 400 } } as never);
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.signIn("a@b.co", "x")).toEqual({ ok: false, message: messages.badCredentials });
     expect(store.get()).toEqual({ status: "signedOut" });
@@ -78,7 +79,7 @@ describe("session store", () => {
   ])("logs a failure that isn't wrong credentials and doesn't call it one (%o)", async (error, message) => {
     const { auth } = fakeAuth();
     auth.signInWithPassword.mockResolvedValueOnce({ error } as never);
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     expect(await store.signIn("a@b.co", "x")).toEqual({ ok: false, message });
     expect(logWarn).toHaveBeenCalledWith("Sign in failed", error, { route: "/sign-in" });
   });
@@ -86,7 +87,7 @@ describe("session store", () => {
   it("tells a network failure apart from wrong credentials", async () => {
     const { auth } = fakeAuth();
     auth.signInWithPassword.mockResolvedValueOnce({ error: { name: "AuthRetryableFetchError", status: 0 } } as never);
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     expect(await store.signIn("a@b.co", "x")).toEqual({ ok: false, message: messages.unreachable });
   });
 
@@ -101,7 +102,7 @@ describe("session store", () => {
       order.push("signOut");
       return { error: null };
     }) as never);
-    const store = createSessionStore(auth, { redirectTo, beforeSignOut });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn, beforeSignOut });
     await store.start();
     expect(await store.signOut()).toEqual({ ok: true });
     expect(order).toEqual(["cleanup", "signOut"]);
@@ -111,7 +112,7 @@ describe("session store", () => {
 
   it("signs out every session, which signs the in-app browser out of the web too", async () => {
     const { auth } = fakeAuth({ user: { id: "u1" } });
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     await store.signOut();
     expect(auth.signOut).toHaveBeenCalledTimes(1);
@@ -123,7 +124,7 @@ describe("session store", () => {
     ["throws", async () => Promise.reject(new Error("offline"))],
   ])("signs out but says notifications may continue when the cleanup %s", async (_, beforeSignOut) => {
     const { auth } = fakeAuth({ user: { id: "u1" } });
-    const store = createSessionStore(auth, { redirectTo, beforeSignOut });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn, beforeSignOut });
     await store.start();
     expect(await store.signOut()).toEqual({ ok: false, message: messages.pushStillOn });
     expect(store.get()).toEqual({ status: "signedOut" });
@@ -132,7 +133,7 @@ describe("session store", () => {
   it("forgets the saved session on this phone when the server sign-out fails", async () => {
     const { auth } = fakeAuth({ user: { id: "u1" } });
     auth.signOut.mockImplementationOnce((async () => ({ error: { name: "AuthRetryableFetchError", status: 0 } })) as never);
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.signOut()).toEqual({ ok: true });
     expect(auth.signOut).toHaveBeenNthCalledWith(2, { scope: "local" });
@@ -142,14 +143,14 @@ describe("session store", () => {
   it("is signed out on launch when reading the saved session throws", async () => {
     const { auth } = fakeAuth();
     auth.getSession.mockRejectedValueOnce(new Error("storage unavailable"));
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(store.get()).toEqual({ status: "signedOut" });
   });
 
   it("sends the reset link back into the app", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     expect(await store.sendPasswordReset(" maya@example.com")).toEqual({ ok: true });
     expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("maya@example.com", { redirectTo });
   });
@@ -157,14 +158,14 @@ describe("session store", () => {
   it("confirms the reset link when auth refuses it, so the answer never shows the account exists", async () => {
     const { auth } = fakeAuth();
     auth.resetPasswordForEmail.mockResolvedValueOnce({ error: { name: "AuthApiError", status: 429 } } as never);
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     expect(await store.sendPasswordReset("maya@example.com")).toEqual({ ok: true });
   });
 
   it("says two42 is unreachable when the reset request never arrives", async () => {
     const { auth } = fakeAuth();
     auth.resetPasswordForEmail.mockResolvedValueOnce({ error: { name: "AuthRetryableFetchError", status: 0 } } as never);
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     expect(await store.sendPasswordReset("maya@example.com")).toEqual({
       ok: false,
       message: "Couldn't reach two42. Check your connection and try again.",
@@ -173,7 +174,7 @@ describe("session store", () => {
 
   it("opens a PKCE reset link into Set password", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.openAuthLink("two42://auth/callback?code=abc")).toEqual({ ok: true, next: "setPassword" });
     expect(auth.exchangeCodeForSession).toHaveBeenCalledWith("abc");
@@ -182,7 +183,7 @@ describe("session store", () => {
 
   it("opens a token reset link into Set password", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     await store.openAuthLink("two42://auth/callback#access_token=a&refresh_token=r&type=recovery");
     expect(auth.setSession).toHaveBeenCalledWith({ access_token: "a", refresh_token: "r" });
@@ -191,7 +192,7 @@ describe("session store", () => {
 
   it("refuses a link with neither a code nor tokens, or one the server rejects", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.openAuthLink("two42://auth/callback?error=access_denied")).toEqual({
       ok: false,
@@ -207,7 +208,7 @@ describe("session store", () => {
 
   it("checks a new password before saving it, and leaves recovery only when told to", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     await store.openAuthLink("two42://auth/callback?code=abc");
     expect(await store.updatePassword("short", "short")).toEqual({ ok: false, message: messages.passwordTooShort });
@@ -226,7 +227,7 @@ describe("session store", () => {
 
   it("remembers once that a password was typed, already as the member area opens", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     const seen: boolean[] = [];
     store.subscribe(() => {
@@ -239,7 +240,7 @@ describe("session store", () => {
 
   it("forgets it when the password was wrong, at sign-out, and for a reset link", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     auth.signInWithPassword.mockResolvedValueOnce({ error: { code: "invalid_credentials" } } as never);
     await store.signIn("maya@example.com", "wrong");
@@ -266,7 +267,7 @@ describe("session store", () => {
 
   it("marks a recovery the auth client reports itself", async () => {
     const { auth, emit } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     emit("PASSWORD_RECOVERY", { user: { id: "u1" } });
     expect(store.get()).toMatchObject({ recovering: true });
@@ -286,7 +287,7 @@ describe("callbackParams", () => {
 describe("openAuthLink", () => {
   it("calls a damaged link expired", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.openAuthLink("two42://auth/callback?code=%E0%A4%A")).toEqual({
       ok: false,
@@ -301,7 +302,7 @@ describe("openAuthLink", () => {
       emit("SIGNED_IN", { user: { id: "u1" } });
       return { data: { redirectType: null }, error: null };
     });
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.openAuthLink("two42://auth/callback?code=abc")).toEqual({ ok: true, next: "emailChanged" });
     expect(store.get()).toEqual({ status: "signedIn", userId: "u1", recovering: false });
@@ -309,7 +310,7 @@ describe("openAuthLink", () => {
 
   it("opens a token link without a recovery type as an email change", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.openAuthLink("two42://auth/callback#access_token=a&refresh_token=r&type=email_change")).toEqual({
       ok: true,
@@ -320,7 +321,7 @@ describe("openAuthLink", () => {
 
   it("reports the first of two email change links without signing in", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(await store.openAuthLink("two42://auth/callback?message=Confirmation+link+accepted")).toEqual({
       ok: true,
@@ -332,7 +333,7 @@ describe("openAuthLink", () => {
 
   it("calls a link with an error expired even when it carries a message", async () => {
     const { auth } = fakeAuth();
-    const store = createSessionStore(auth, { redirectTo });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn });
     await store.start();
     expect(
       await store.openAuthLink("two42://auth/callback?error=access_denied&message=Link+expired&code=abc"),
@@ -346,7 +347,7 @@ describe("forgetHere", () => {
     const { auth } = fakeAuth({ user: { id: "u1" } });
     const beforeSignOut = jest.fn(async () => true);
     const forgetDevice = jest.fn(async () => undefined);
-    const store = createSessionStore(auth, { redirectTo, beforeSignOut, forgetDevice });
+    const store = createSessionStore(auth, { redirectTo, passkeySignIn, beforeSignOut, forgetDevice });
     await store.start();
     await store.forgetHere();
     expect(store.get()).toEqual({ status: "signedOut" });
@@ -360,6 +361,7 @@ describe("forgetHere", () => {
     auth.signOut.mockRejectedValueOnce(new Error("keychain"));
     const store = createSessionStore(auth, {
       redirectTo,
+      passkeySignIn,
       forgetDevice: async () => {
         throw new Error("keychain");
       },

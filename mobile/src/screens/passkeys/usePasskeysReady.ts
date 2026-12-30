@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { backend } from "@/services";
 
-export type PasskeysReady = { on: boolean; can: boolean };
+export type PasskeysReady = { on: boolean | null; can: boolean };
 
 /** Whether passkeys are on and this phone can use one; null until known, when nothing about them shows. */
 export function usePasskeysReady(): PasskeysReady | null {

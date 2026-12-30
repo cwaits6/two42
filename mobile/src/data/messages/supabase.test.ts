@@ -49,3 +49,17 @@ it("the app makes and uses passkeys through the phone, the web app's host and th
   await expect(restored.restoreWithPasskey(next.viewer)).resolves.toEqual({ ok: true });
   expect(f.native.usePasskey).toHaveBeenCalledWith("app.two42.io", Buffer.alloc(32, 5).toString("base64url"), PASSKEY_SALT, f.registered);
 });
+
+it.each([
+  ["the server doesn't know it", { data: false, error: null }, "deleted"],
+  ["the server knows it", { data: true, error: null }, "failed"],
+  ["the lookup fails", { data: null, error: { code: "57014" } }, "failed"],
+])("the app looks a refused passkey up by its id, and answers for when %s", async (_when, answer, why) => {
+  const f = (mockPhone.passkeys = fakePasskeys());
+  await f.passkeys().add();
+  const [id] = f.registered.splice(0);
+  const rpc = jest.fn(async () => answer);
+  const client = { auth: { passkey: f.auth }, rpc } as unknown as SupabaseClient;
+  await expect(createPhonePasskeys(client).signIn()).resolves.toEqual({ ok: false, why });
+  expect(rpc.mock.calls).toEqual([["passkey_registered", { _credential_id: id }]]);
+});

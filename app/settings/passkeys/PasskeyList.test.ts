@@ -114,6 +114,27 @@ describe("PasskeyList", () => {
     await vi.waitFor(() => expect(credentials.create).toHaveBeenCalledTimes(1));
   });
 
+  it("warns from what the server says when Add is pressed, not from an older page", async () => {
+    await show();
+    fake.state.passkeys = [];
+    fake.state.deleted_opens_backup = true;
+    await press(COPY.add);
+    expect(text()).toContain(COPY.warnTitle);
+    await press(COPY.cancel);
+    fake.failing.add("own_passkey_state");
+    await press(COPY.add);
+    expect(alerts()).toEqual([COPY.notAdded]);
+    expect(credentials.create).not.toHaveBeenCalled();
+  });
+
+  it("reads the list again after a failed add", async () => {
+    fake.passkey.verifyRegistration.mockResolvedValueOnce({ data: null, error: { code: "unexpected_failure" } });
+    await show();
+    await press(COPY.add);
+    expect(alerts()).toEqual([COPY.notAdded]);
+    expect(document.querySelectorAll("li")).toHaveLength(2);
+  });
+
   it("still lists and deletes in a browser that can't use a passkey, with no way to add one", async () => {
     removePasskeyBrowser();
     await show();

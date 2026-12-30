@@ -30,12 +30,13 @@ export type NoSecret = { ok: false; why: "declined" | "needs_key" | "try_again" 
 export type SignedIn = { ok: true } | { ok: false; why: "cancelled" | "deleted" | "failed" };
 
 /**
- * A passkey made to sign in with. `secret` is null when the password app didn't give it, and
+ * `too_old` on an iPhone that can't be told of the passkeys already on the account, so it can't add
+ * another beside them. In a passkey made to sign in with, `secret` is null when the password app didn't give it, and
  * `onUse` when it may still give it once the passkey is used.
  */
 export type Added =
   | { ok: true; id: string; secret: Uint8Array | null; onUse: boolean }
-  | { ok: false; why: "cancelled" | "excluded" | "full" | "failed" };
+  | { ok: false; why: "cancelled" | "excluded" | "full" | "too_old" | "failed" };
 
 export type Passkeys = {
   /** Whether this phone can make and use a passkey for the web app's host. */
@@ -145,7 +146,8 @@ const codeOf = (error: AuthFailure) => error.code ?? String(error.status ?? "unk
 /** Supabase answers a passkey it doesn't know with either, and other failures with the first. */
 const NOT_VERIFIED = new Set(["webauthn_verification_failed", "webauthn_credential_not_found"]);
 
-const NOT_ADDED: Partial<Record<string, "full" | "excluded">> = {
+const NOT_ADDED: Partial<Record<string, "full" | "excluded" | "too_old">> = {
+  TooOld: "too_old",
   too_many_passkeys: "full",
   webauthn_credential_exists: "excluded",
 };
@@ -260,8 +262,11 @@ export function createPasskeys({ native, host, auth, registered, random, now = D
         if (made.result === "excluded") return { ok: false, why: "excluded" };
         if (made.result === "failed") return notAdded("make", made.code);
         if (made.result !== "ok") return { ok: false, why: "cancelled" };
-        const saved = await auth().verifyRegistration({ challengeId, credential: registration(made) });
-        if (saved.error) return notAdded("save", codeOf(saved.error));
+        const refusal: AuthFailure | null = await auth()
+          .verifyRegistration({ challengeId, credential: registration(made) })
+          .then(({ error }) => error, () => ({}));
+        // With no code the server gave no answer of its own, and may have saved it.
+        if (refusal && (refusal.code || !(await registered(made.id).catch(() => null)))) return notAdded("save", codeOf(refusal));
         offerNew = false;
         const secret = secretBytes(made.secret);
         return { ok: true, id: made.id, secret, onUse: !secret && made.secretSupported };

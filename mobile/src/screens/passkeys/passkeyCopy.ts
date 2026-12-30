@@ -29,6 +29,9 @@ export const PASSKEY_COPY = {
   deleteAllBody: "If someone else got into your account, they may have added a passkey.",
   deleteAllConfirm: "Delete passkeys",
   keepAll: "Keep them",
+  unreadTitle: "Couldn't check your passkeys",
+  unreadBody: "If someone else got into your account, they may have added a passkey. Try again, or check later in Settings, under Passkeys.",
+  tryAgain: "Try again",
   warnTitle: "Restore your messages first?",
   warnBody:
     "A passkey you deleted still opens your Messages backup. A new passkey may replace it in your password app, and the new one won't open the backup. Restore your messages in the phone app or get a key there first.",
@@ -39,3 +42,6 @@ export const CLOSED_COPY = {
   body: "You can sign in with this passkey, but it doesn't open your Messages backup. Get a key to keep, so you can still restore your messages.",
   getKey: "Get a key to keep",
 } as const;
+
+/** What only an iPhone that already has a passkey on the account says: before iOS 17.4 it could replace that one. */
+export const TOO_OLD = "This iPhone needs iOS 17.4 or later to add another passkey.";

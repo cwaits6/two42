@@ -163,7 +163,8 @@ describe("the Passkeys page", () => {
     await press("Add a passkey");
     expect(await screen.findByText("Passkey added.")).toBeTruthy();
     expect(Alert.alert).not.toHaveBeenCalled();
-    expect(passkeys.state).toHaveBeenCalledTimes(2);
+    // On opening, again before adding, and after.
+    expect(passkeys.state).toHaveBeenCalledTimes(3);
   });
 
   it("lists and deletes, with no way to add, on a phone that can't use one", async () => {
@@ -207,6 +208,38 @@ describe("the Passkeys page", () => {
     await press("Add a passkey");
     expect(Alert.alert).not.toHaveBeenCalled();
     expect(passkeys.add).toHaveBeenCalledTimes(2);
+  });
+
+  it("warns from what the server says when Add is pressed, not from an older list", async () => {
+    has({ ...PASSKEY, opensBackup: true });
+    await render(<PasskeyList viewer={viewer} />);
+    await press(/^Delete Apple Passwords/);
+    passkeys.state.mockRejectedValue(new Error("offline"));
+    await answer("Delete passkey");
+    // Gone from the list even though it couldn't be read again.
+    expect(await screen.findByText("You have no passkeys.")).toBeTruthy();
+    await press("Add a passkey");
+    expect(await screen.findByText("Couldn't add a passkey. Try again.")).toBeTruthy();
+    expect(passkeys.add).not.toHaveBeenCalled();
+    passkeys.state.mockResolvedValue({ passkeys: [], deletedOpensBackup: true, offerDue: false });
+    await press("Add a passkey");
+    expect(alerted()[0]).toBe("Restore your messages first?");
+    expect(passkeys.add).not.toHaveBeenCalled();
+  });
+
+  it("reads the list again after a failed add, and asks an old iPhone for no other try", async () => {
+    await render(<PasskeyList viewer={viewer} />);
+    await screen.findByText("You have no passkeys.");
+    passkeys.add.mockImplementationOnce(async () => {
+      has(PASSKEY);
+      return { ok: false, why: "failed" };
+    });
+    await press("Add a passkey");
+    expect(await screen.findByText("Apple Passwords")).toBeTruthy();
+    expect(screen.getByText("Couldn't add a passkey. Try again.")).toBeTruthy();
+    passkeys.add.mockResolvedValueOnce({ ok: false, why: "too_old" });
+    await press("Add a passkey");
+    expect(await screen.findByText("This iPhone needs iOS 17.4 or later to add another passkey.")).toBeTruthy();
   });
 
   it("offers a key when the new passkey doesn't open the backup", async () => {
@@ -284,8 +317,10 @@ describe("after a password change or reset", () => {
 
     for (const nothing of [
       () => has(),
-      () => passkeys.ready.mockResolvedValue({ on: false, can: true }),
-      () => passkeys.state.mockRejectedValue(new Error("unread")),
+      () => {
+        passkeys.ready.mockResolvedValue({ on: false, can: true });
+        passkeys.state.mockRejectedValue(new Error("unread"));
+      },
     ]) {
       jest.mocked(session.finishRecovery).mockClear();
       nothing();
@@ -294,6 +329,25 @@ describe("after a password change or reset", () => {
       expect(session.finishRecovery).toHaveBeenCalledTimes(1);
       await shown.unmount();
     }
+  });
+
+  it.each([
+    ["the list", () => passkeys.state.mockRejectedValue(new Error("unread"))],
+    ["whether passkeys are on", () => (has(PASSKEY), passkeys.ready.mockResolvedValue({ on: null, can: true }))],
+  ])("says so when %s couldn't be read, tries again, and lets the person go on", async (_what, unread) => {
+    unread();
+    await reset();
+    expect(await screen.findByText("Couldn't check your passkeys")).toBeTruthy();
+    expect(screen.getByText(/check later in Settings, under Passkeys\.$/)).toBeTruthy();
+    expect(session.finishRecovery).not.toHaveBeenCalled();
+    await press("Try again");
+    expect(screen.getByText("Couldn't check your passkeys")).toBeTruthy();
+    await press("Not now");
+    expect(session.finishRecovery).toHaveBeenCalledTimes(1);
+    passkeys.ready.mockResolvedValue({ on: true, can: true });
+    has(PASSKEY);
+    await press("Try again");
+    expect(screen.getByText("Delete your passkeys too?")).toBeTruthy();
   });
 });
 

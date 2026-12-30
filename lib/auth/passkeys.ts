@@ -1,7 +1,7 @@
 import type { AuthPasskeyApi } from "@supabase/supabase-js";
 import { logWarn } from "@/lib/log";
 
-/** Longer than this without an answer counts as passkeys being off, so nobody waits for them. */
+/** Longer than this without an answer, and nothing about passkeys shows, so nobody waits for them. */
 export const PASSKEYS_WAIT_MS = 3_000;
 
 export const PASSKEY_COPY = {
@@ -34,6 +34,9 @@ export const PASSKEY_COPY = {
   deleteAllBody: "If someone else got into your account, they may have added a passkey.",
   deleteAllConfirm: "Delete passkeys",
   keepAll: "Keep them",
+  unreadTitle: "Couldn't check your passkeys",
+  unreadBody: "If someone else got into your account, they may have added a passkey. Try again, or check later in Settings, under Passkeys.",
+  tryAgain: "Try again",
   warnTitle: "Restore your messages first?",
   warnBody:
     "A passkey you deleted still opens your Messages backup. A new passkey may replace it in your password app, and the new one won't open the backup. Restore your messages in the phone app or get a key there first.",
@@ -56,19 +59,32 @@ export type PasskeyState = {
   offerDue: boolean;
 };
 
-/** Whether the server has passkeys on. Anything but a clear yes is a no. */
-export async function passkeysOn(waitMs: number = PASSKEYS_WAIT_MS): Promise<boolean> {
+/** What `asked` answers, or `late` when it takes longer than `ms`. The request itself is not stopped. */
+async function within<T, L>(ms: number, asked: PromiseLike<T>, late: L): Promise<T | L> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<L>((resolve) => {
+    timer = setTimeout(() => resolve(late), ms);
+  });
+  try {
+    return await Promise.race([asked, waited]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Whether the server has passkeys on; null when it didn't say so soon enough. */
+export async function passkeysOn(waitMs: number = PASSKEYS_WAIT_MS): Promise<boolean | null> {
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
   try {
     const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/settings`, {
       headers: { apikey: key },
       signal: AbortSignal.timeout(waitMs),
     });
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     const settings = (await response.json()) as { passkeys_enabled?: unknown } | null;
     return settings?.passkeys_enabled === true;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -91,7 +107,7 @@ export async function canUsePasskeys(): Promise<boolean> {
 /** On at the server and usable in this browser. */
 export async function passkeysReady(): Promise<boolean> {
   const [on, can] = await Promise.all([passkeysOn(), canUsePasskeys()]);
-  return on && can;
+  return on === true && can;
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
@@ -216,21 +232,32 @@ export async function addPasskey(client: PasskeyClient): Promise<Added> {
     }
     if (!made) return { ok: false, why: "cancelled" };
     const answer = made.response as AuthenticatorAttestationResponse;
-    const saved = await client.auth.passkey.verifyRegistration({
-      challengeId,
-      credential: {
-        id: made.id,
-        rawId: made.id,
-        type: "public-key",
-        clientExtensionResults: {},
-        response: {
-          clientDataJSON: toBase64Url(answer.clientDataJSON),
-          attestationObject: toBase64Url(answer.attestationObject),
-          transports: (answer.getTransports?.() ?? []) as AuthenticatorTransport[],
+    const refusal: Failure = await client.auth.passkey
+      .verifyRegistration({
+        challengeId,
+        credential: {
+          id: made.id,
+          rawId: made.id,
+          type: "public-key",
+          clientExtensionResults: {},
+          response: {
+            clientDataJSON: toBase64Url(answer.clientDataJSON),
+            attestationObject: toBase64Url(answer.attestationObject),
+            transports: (answer.getTransports?.() ?? []) as AuthenticatorTransport[],
+          },
         },
-      },
-    });
-    return saved.error ? answered("save", (saved.error as { code?: string }).code) : { ok: true };
+      })
+      .then(
+        ({ error }) => error,
+        () => ({}),
+      );
+    if (!refusal) return { ok: true };
+    if (!refusal.code) {
+      // The server gave no answer of its own, so it may have saved it.
+      const known = await client.rpc("passkey_registered", { _credential_id: made.id });
+      if (!known.error && known.data === true) return { ok: true };
+    }
+    return answered("save", refusal.code);
   } catch (error) {
     return refused("threw", nameOf(error));
   }
@@ -268,21 +295,14 @@ export async function readPasskeyState(client: PasskeyClient): Promise<PasskeySt
 
 /** The same, for a step that must not hold the person up: null after `waitMs`. */
 export async function readPasskeyStateSoon(client: PasskeyClient, waitMs: number = PASSKEYS_WAIT_MS): Promise<PasskeyState | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), waitMs);
-  });
-  try {
-    return await Promise.race([readPasskeyState(client), late]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return within(waitMs, readPasskeyState(client), null);
 }
 
-/** Uses up the person's one offer; true when it may be shown now. */
-export async function claimPasskeyOffer(client: PasskeyClient): Promise<boolean> {
+/** Uses up the person's one offer; true when it may be shown now. No answer within `waitMs` is a no. */
+export async function claimPasskeyOffer(client: PasskeyClient, waitMs: number = PASSKEYS_WAIT_MS): Promise<boolean> {
   try {
-    const { data, error } = await client.rpc("passkey_offer_claim", { _backup_on_here: false });
+    const claim = client.rpc("passkey_offer_claim", { _backup_on_here: false });
+    const { data, error } = await within(waitMs, claim, { data: null, error: { code: "timeout" } });
     if (error) logWarn("Passkey offer not claimed", error, { route: "/add-passkey" });
     return !error && data === true;
   } catch (error) {

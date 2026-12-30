@@ -51,16 +51,16 @@ describe("whether passkeys can be used", () => {
     }
   });
 
-  it("is off when the server can't be reached, refuses, or takes too long", async () => {
+  it("isn't known when the server can't be reached, refuses, or takes too long", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
-    expect(await passkeysOn()).toBe(false);
+    expect(await passkeysOn()).toBeNull();
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
-    expect(await passkeysOn()).toBe(false);
+    expect(await passkeysOn()).toBeNull();
     vi.stubGlobal(
       "fetch",
       vi.fn((_url: string, { signal }: RequestInit) => new Promise((_, no) => signal!.addEventListener("abort", () => no(signal!.reason)))),
     );
-    expect(await passkeysOn(5)).toBe(false);
+    expect(await passkeysOn(5)).toBeNull();
   });
 
   it("needs a browser with its own passkeys or a way to a phone's", async () => {
@@ -143,6 +143,26 @@ describe("adding a passkey", () => {
   });
 });
 
+describe("a new passkey the server never answered for", () => {
+  beforeEach(() => credentials.create.mockResolvedValue(madePasskey()));
+
+  it("is added all the same when the server knows it", async () => {
+    fake.passkey.verifyRegistration.mockResolvedValueOnce({ data: null, error: { name: "AuthRetryableFetchError", status: 0 } });
+    expect(await addPasskey(client)).toEqual({ ok: true });
+    expect(fake.rpc).toHaveBeenCalledWith("passkey_registered", { _credential_id: "cred-2" });
+    fake.passkey.verifyRegistration.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await addPasskey(client)).toEqual({ ok: true });
+  });
+
+  it("isn't added when the server doesn't know it or can't say", async () => {
+    fake.passkey.verifyRegistration.mockResolvedValue({ data: null, error: { name: "AuthRetryableFetchError", status: 0 } });
+    fake.answers.registered = false;
+    expect(await addPasskey(client)).toMatchObject({ message: COPY.notAdded });
+    fake.failing.add("passkey_registered");
+    expect(await addPasskey(client)).toMatchObject({ message: COPY.notAdded });
+  });
+});
+
 describe("the person's passkeys", () => {
   it("reads each with whether it opens the backup", async () => {
     fake.state.passkeys = [onePasskey({ opens_backup: true })];
@@ -159,6 +179,7 @@ describe("the person's passkeys", () => {
   it("holds nobody up when the read never answers", async () => {
     fake.rpc.mockReturnValue(new Promise(() => {}));
     expect(await readPasskeyStateSoon(client, 5)).toBeNull();
+    expect(await claimPasskeyOffer(client, 5)).toBe(false);
   });
 
   it("claims the offer as a place where backup is not on, and shows none when that fails", async () => {

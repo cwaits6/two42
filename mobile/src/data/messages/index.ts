@@ -522,24 +522,26 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   const confirmed = (held: HeldKeyId): HeldKeyId => ({ ...held, confirmed: true, replaces: undefined });
 
   /** Whether the server has yet to say it holds the backup this phone's key opens. */
-  const unconfirmed = (s: Session, held: HeldKeyId | null) => !!held && !held.confirmed && s.backup.answered !== held.keyId;
+  const unconfirmed = (s: Session | null, held: HeldKeyId | null) => !!held && !held.confirmed && s?.backup.answered !== held.keyId;
 
   const heldKeyId = async (s: Session, m: Mls) => parseHeldKeyId(await m.loadState(backupKeyIdName(s.profileId)).catch(() => null));
 
-  /**
-   * The stored backup beside what this phone holds, null when it can't be read. `ours` when the key
-   * here opens it, or it is what this phone's own unanswered write takes the place of.
-   */
+  /** Whether the key here opens the stored backup, or that backup is what this phone's own unanswered write takes the place of. */
+  function isOurs(stored: StoredBackup | "none", held: HeldKeyId | null, record: BackupRecord | null, waiting: boolean): boolean {
+    const keyId = held?.keyId ?? record?.keyId ?? null;
+    if (keyId === null) return false;
+    if (stored === "none") return waiting;
+    return stored.keyId === keyId || (waiting && !!held?.replaces?.includes(stored.keyId));
+  }
+
+  /** The stored backup beside what this phone holds, null when it can't be read. */
   async function beside(s: Session, m: Mls) {
     const stored = await server.storedBackup(s.orgId, s.profileId).catch(() => null);
     if (stored === null) return null;
     const held = await heldKeyId(s, m);
     const record = await backupRecordOf(s).catch(() => null);
     const waiting = unconfirmed(s, held);
-    const keyId = held?.keyId ?? record?.keyId ?? null;
-    const theirs = stored === "none" ? null : stored.keyId;
-    const ours = theirs === null ? waiting : theirs === keyId || (waiting && !!held?.replaces?.includes(theirs));
-    return { stored, held, record, waiting, ours: ours && keyId !== null };
+    return { stored, held, record, waiting, ours: isOurs(stored, held, record, waiting) };
   }
 
   type Making = { what: "on"; replacing?: string } | { what: "new" };
@@ -1574,9 +1576,16 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     async backupOnHere(viewer) {
       if (!mls || !folder) return false;
       try {
-        if (parseHeldKeyId(await mls.loadState(backupKeyIdName(viewer.userId)))) return true;
-        const files = session?.profileId === viewer.userId ? session.files : createMessageFiles(folder, viewer.userId);
-        return (await files.backupRecord()).on;
+        const s = session?.profileId === viewer.userId ? session : null;
+        const held = parseHeldKeyId(await mls.loadState(backupKeyIdName(viewer.userId)));
+        const files = s?.files ?? createMessageFiles(folder, viewer.userId);
+        const record = s ? await backupRecordOf(s) : await files.backupRecord();
+        // A held key counts only beside this install's device: iOS keeps the key when the app is deleted.
+        if (!record.on && !(held && (await files.device()))) return false;
+        // Another phone may have made a new key or turned backup off, which this one finds out at its next upload.
+        const stored = await server.storedBackup(viewer.orgId, viewer.userId);
+        if (stored === null) throw new Error("The stored backup couldn't be read");
+        return isOurs(stored, held, record, unconfirmed(s, held));
       } catch (error) {
         throw new ReadError(logError("Backup on this phone read failed", { code: mlsCode(error) }, { route: MESSAGES_ROUTE, step: "backup_here" }));
       }

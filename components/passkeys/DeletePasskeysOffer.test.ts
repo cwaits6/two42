@@ -72,11 +72,34 @@ describe("DeletePasskeysOffer", () => {
   it.each([
     ["there are none", () => void (fake.state.passkeys = [])],
     ["passkeys are off", () => void stubAuthSettings(false)],
-    ["they can't be read", () => void fake.failing.add("own_passkey_state")],
+    ["passkeys are off and can't be read", () => (fake.failing.add("own_passkey_state"), void stubAuthSettings(false))],
   ])("asks nothing and goes on when %s", async (_why, set) => {
     set();
     await show();
     expect(text()).toBe("");
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the list", () => void fake.failing.add("own_passkey_state")],
+    ["whether passkeys are on", () => vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))))],
+  ])("says so when %s couldn't be read, and tries again", async (_what, unread) => {
+    unread();
+    await show();
+    expect(text()).toContain(COPY.unreadTitle);
+    expect(text()).toContain(COPY.unreadBody);
+    expect(onDone).not.toHaveBeenCalled();
+    fake.failing.clear();
+    stubAuthSettings(true);
+    await press(COPY.tryAgain);
+    expect(text()).toContain(COPY.deleteAllTitle);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("lets the person go on without checking", async () => {
+    fake.failing.add("own_passkey_state");
+    await show();
+    await press(COPY.notNow);
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

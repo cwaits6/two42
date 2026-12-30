@@ -39,21 +39,21 @@ describe("whether passkeys are on", () => {
   });
 
   it.each([
-    ["off", answers({ passkeys_enabled: false })],
-    ["missing", answers({})],
-    ["refused", answers({ passkeys_enabled: true }, false)],
-    ["unreachable", jest.fn(async () => Promise.reject(new TypeError("Network request failed")))],
-  ])("is no when the answer is %s, with no log line", async (_what, request) => {
-    await expect(passkeysOn(SETTINGS, request as unknown as typeof fetch)).resolves.toBe(false);
+    ["off", answers({ passkeys_enabled: false }), false],
+    ["missing", answers({}), false],
+    ["refused", answers({ passkeys_enabled: true }, false), null],
+    ["unreachable", jest.fn(async () => Promise.reject(new TypeError("Network request failed"))), null],
+  ])("when the answer is %s, with no log line", async (_what, request, on) => {
+    await expect(passkeysOn(SETTINGS, request as unknown as typeof fetch)).resolves.toBe(on);
     expect(logWarn).not.toHaveBeenCalled();
   });
 
-  it("is no when the answer takes too long", async () => {
+  it("isn't known when the answer takes too long", async () => {
     jest.useFakeTimers();
     try {
       const asked = passkeysOn(SETTINGS, () => new Promise(() => undefined));
       await jest.advanceTimersByTimeAsync(PASSKEYS_WAIT_MS);
-      await expect(asked).resolves.toBe(false);
+      await expect(asked).resolves.toBeNull();
     } finally {
       jest.useRealTimers();
     }
@@ -107,6 +107,28 @@ describe("the one offer", () => {
   });
 });
 
+describe("an offer the server is slow to answer", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("holds nobody up", async () => {
+    const { db, backend } = world();
+    db.rpc.mockReturnValueOnce(new Promise(() => undefined));
+    const claimed = backend.claimOffer(viewer);
+    await jest.advanceTimersByTimeAsync(PASSKEYS_WAIT_MS);
+    await expect(claimed).resolves.toBe(false);
+  });
+
+  it("isn't used up when the backup here takes too long to tell", async () => {
+    const { db, messages, backend } = world();
+    messages.backupOnHere.mockReturnValueOnce(new Promise(() => undefined));
+    const claimed = backend.claimOffer(viewer);
+    await jest.advanceTimersByTimeAsync(PASSKEYS_WAIT_MS);
+    await expect(claimed).resolves.toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe("adding a passkey", () => {
   it("leaves the backup alone while there is none here", async () => {
     const { f, messages, backend } = world();
@@ -128,6 +150,12 @@ describe("adding a passkey", () => {
     await expect(backend.add(viewer)).resolves.toEqual({ ok: true, opensBackup: true });
     expect(f.native.usePasskey).toHaveBeenCalledTimes(1);
     expect(f.native.usePasskey.mock.calls[0][3]).toEqual(f.registered);
+  });
+
+  it("tries the backup when it can't tell whether one is here", async () => {
+    const { messages, backend } = world({ opens: false });
+    messages.backupOnHere.mockRejectedValueOnce(new Error("unread"));
+    await expect(backend.add(viewer)).resolves.toEqual({ ok: true, opensBackup: false });
   });
 
   it("still adds it when it gives no secret, the second request is cancelled, or the backup can't take it", async () => {

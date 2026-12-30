@@ -302,11 +302,42 @@ describe("adding a passkey", () => {
     const passkeys = f.passkeys();
     await passkeys.add();
     await expect(passkeys.add()).resolves.toEqual({ ok: false, why: "excluded" });
-    f.behaves.next.push({ result: "declined" }, { result: "failed", code: "TooOld" });
+    f.behaves.next.push({ result: "declined" }, { result: "failed", code: "TooOld" }, { result: "failed", code: "NoWindow" });
     await expect(passkeys.add()).resolves.toEqual({ ok: false, why: "cancelled" });
+    await expect(passkeys.add()).resolves.toEqual({ ok: false, why: "too_old" });
     await expect(passkeys.add()).resolves.toEqual({ ok: false, why: "failed" });
     f.behaves.server = { name: "AuthApiError", status: 422, code: "too_many_passkeys" };
     await expect(passkeys.add()).resolves.toEqual({ ok: false, why: "full" });
+  });
+});
+
+describe("a new passkey the server never answered for", () => {
+  const LOST = { name: "AuthRetryableFetchError", status: 0 };
+
+  it.each(["an error", "a throw"])("is added all the same, with its secret, when the server knows it (%s)", async (how) => {
+    const f = fakePasskeys();
+    f.auth.verifyRegistration.mockImplementationOnce(async ({ credential }) => {
+      f.registered.push(credential.id);
+      if (how === "a throw") throw new TypeError("Network request failed");
+      return { data: null, error: LOST };
+    });
+    const added = await f.passkeys().add();
+    expect(added).toMatchObject({ ok: true, id: f.registered[0], secret: expect.any(Uint8Array) });
+    expect(logWarn).not.toHaveBeenCalled();
+  });
+
+  it("isn't added when the server doesn't know it, can't say, or refused it", async () => {
+    const f = fakePasskeys();
+    f.behaves.save = LOST;
+    await expect(f.passkeys().add()).resolves.toEqual({ ok: false, why: "failed" });
+    f.kept.clear();
+    f.behaves.lookup = false;
+    await expect(f.passkeys().add()).resolves.toEqual({ ok: false, why: "failed" });
+    f.kept.clear();
+    const registered = jest.fn(async () => true);
+    f.behaves.save = { name: "AuthApiError", status: 422, code: "too_many_passkeys" };
+    await expect(f.passkeys({ registered }).add()).resolves.toEqual({ ok: false, why: "full" });
+    expect(registered).not.toHaveBeenCalled();
   });
 });
 

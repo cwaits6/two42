@@ -120,7 +120,7 @@ export function createSessionStore(
   /** forgetDevice drops what this phone saved for notifications, with no call to the server. */
   options: {
     redirectTo: string;
-    passkeySignIn?: () => Promise<SignedIn>;
+    passkeySignIn: () => Promise<SignedIn>;
     beforeSignOut?: () => Promise<boolean>;
     forgetDevice?: () => Promise<void>;
   },
@@ -173,7 +173,7 @@ export function createSessionStore(
 
     async signInWithPasskey() {
       withPassword = false;
-      const done = (await options.passkeySignIn?.()) ?? { ok: false, why: "failed" };
+      const done = await options.passkeySignIn();
       if (done.ok) return { ok: true };
       return { ok: false, message: done.why === "cancelled" ? null : PASSKEY_COPY[done.why] };
     },

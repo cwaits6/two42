@@ -603,6 +603,23 @@ describe("a new key", () => {
     expect(screen.getByText(/Your phone asks for your passkey, so it opens the new backup too\.$/)).toBeTruthy();
   });
 
+  it("says a passkey they don't confirm stops opening it when several do, and again once one has", async () => {
+    const dropped = "A passkey you didn't confirm no longer opens your backup.";
+    await open("newKey", { passkeys: 2, onCancel: jest.fn() });
+    expect(screen.getByText(/Your phone asks for each passkey that opens your backup\. A passkey you don't confirm stops opening it\.$/)).toBeTruthy();
+    makeNewKey.mockResolvedValue({ ok: true, key: KEY, stored: true, dropped: true });
+    await tap("Make a new key");
+    expect(screen.getByTestId("messages-key")).toBeTruthy();
+    expect(screen.getByText(dropped)).toBeTruthy();
+    await screen.unmount();
+
+    makeNewKey.mockResolvedValue(MADE);
+    await open("newKey", { passkeys: 2, onCancel: jest.fn() });
+    await tap("Make a new key");
+    expect(screen.getByTestId("messages-key")).toBeTruthy();
+    expect(screen.queryByText(dropped)).toBeNull();
+  });
+
   it.each([
     [{ ok: false, why: "declined" }, "Nothing was changed. Your old key still works."],
     [

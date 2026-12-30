@@ -215,6 +215,7 @@ describe("legacy group routes and the group cookie", () => {
       `/login?redirect=%2Fg%2F${A}%2Fdashboard`
     );
     expect(location(await updateSession(get("/calendar")))).toBe("/login?redirect=%2Fcalendar");
+    expect(location(await updateSession(get("/add-passkey")))).toBe("/login?redirect=%2Fadd-passkey");
     expect(location(await updateSession(get(`/join/${Z}`)))).toBeNull();
     expect(location(await updateSession(get("/give-thanks")))).toBeNull();
   });
@@ -337,6 +338,7 @@ describe("legacy group routes and the group cookie", () => {
     signedIn({ profile: { role: "member", org_id: "org-1", setup_completed: false } });
     for (const path of [
       "/profile/setup",
+      "/add-passkey",
       "/api/profile/resolve-family",
       "/api/version",
       "/update-password",

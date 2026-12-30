@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { Passkey } from "@/auth/passkeys";
 import { Failure } from "@/screens/messages/backup/Page";
 import { backend } from "@/services";
+import { within } from "@/shared/within";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -11,32 +12,26 @@ import { Text } from "@/ui/Text";
 
 import { PASSKEY_COPY as COPY } from "./passkeyCopy";
 
-/** Longer than this for the list, and the person goes on without being asked. */
+/** Longer than this for the list counts as not being able to read it. */
 const WAIT_MS = 5_000;
 
-async function toDelete(): Promise<Passkey[]> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<Passkey[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), WAIT_MS);
-  });
-  const read = Promise.all([backend.passkeys.ready(), backend.passkeys.state()]).then(
-    ([{ on }, { passkeys }]) => (on ? passkeys : []),
-    () => [],
-  );
-  try {
-    return await Promise.race([read, late]);
-  } finally {
-    clearTimeout(timer);
-  }
+/** The passkeys to ask about, or null when it couldn't be told whether there are any. */
+async function toDelete(): Promise<Passkey[] | null> {
+  const [ready, state] = await Promise.all([
+    within(WAIT_MS, backend.passkeys.ready(), null),
+    within(WAIT_MS, backend.passkeys.state().catch(() => null), null),
+  ]);
+  if (ready?.on === false || state?.passkeys.length === 0) return [];
+  return ready?.on && state ? state.passkeys : null;
 }
 
 /**
  * After a password change or reset: offers to delete the passkeys on the
  * account, since someone who got in could have added one. Runs `onDone` at once
- * when there are none, they are off or they can't be read.
+ * when there are none or they are off, and says so when they can't be read.
  */
 export function DeletePasskeysOffer({ onDone }: { onDone: () => void }) {
-  const [passkeys, setPasskeys] = useState<Passkey[] | null>(null);
+  const [passkeys, setPasskeys] = useState<Passkey[] | "unread" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const done = useRef(onDone);
@@ -45,14 +40,17 @@ export function DeletePasskeysOffer({ onDone }: { onDone: () => void }) {
     done.current = onDone;
   }, [onDone]);
 
+  const check = useCallback(async () => {
+    const found = await toDelete();
+    if (found?.length === 0) done.current();
+    else setPasskeys(found ?? "unread");
+  }, []);
+
   useEffect(() => {
     if (asked.current) return;
     asked.current = true;
-    void toDelete().then((found) => {
-      if (found.length > 0) setPasskeys(found);
-      else done.current();
-    });
-  }, []);
+    void check();
+  }, [check]);
 
   if (!passkeys) return null;
 
@@ -63,6 +61,29 @@ export function DeletePasskeysOffer({ onDone }: { onDone: () => void }) {
     setBusy(false);
     if (gone) done.current();
     else setFailure(COPY.notDeletedAll);
+  }
+
+  async function checkAgain() {
+    setBusy(true);
+    await check();
+    setBusy(false);
+  }
+
+  if (passkeys === "unread") {
+    return (
+      <Card style={styles.card} testID="delete-passkeys-unread">
+        <Text variant="heading" accessibilityRole="header">
+          {COPY.unreadTitle}
+        </Text>
+        <Text variant="body" color={colors.subtle}>
+          {COPY.unreadBody}
+        </Text>
+        <View style={styles.actions}>
+          <Button label={COPY.tryAgain} busy={busy} onPress={() => void checkAgain()} testID="check-passkeys" />
+          <Button kind="secondary" label={COPY.notNow} disabled={busy} onPress={onDone} testID="skip-passkeys" />
+        </View>
+      </Card>
+    );
   }
 
   return (

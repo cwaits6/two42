@@ -102,6 +102,13 @@ describe("Messages backup", () => {
     expect(await screen.findByText("Backup is off on this phone.")).toBeTruthy();
   });
 
+  it("says before making a new key that each of several passkeys has to be confirmed", async () => {
+    status.mockResolvedValue({ state: "on", passkeys: 2 });
+    await render(<MessagesBackup />);
+    await fireEvent.press(await screen.findByText("Make a new key"));
+    expect(screen.getByText(/Your phone asks for each passkey that opens your backup\. A passkey you don't confirm stops opening it\.$/)).toBeTruthy();
+  });
+
   it("doesn't say backup is on while the server hasn't confirmed it", async () => {
     status.mockResolvedValue({ state: "waiting", passkeys: 1 });
     await render(<MessagesBackup />);

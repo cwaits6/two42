@@ -3,8 +3,9 @@ import type { MessagesBackend } from "@/data/messages/types";
 import type { Added, Passkeys, SignedIn } from "@/data/messages/passkey";
 import type { Viewer } from "@/data/types";
 import { logError, logWarn } from "@/log";
+import { within } from "@/shared/within";
 
-/** Longer than this without an answer counts as passkeys being off, so nobody waits for them. */
+/** Longer than this without an answer, and nothing about passkeys shows, so nobody waits for them. */
 export const PASSKEYS_WAIT_MS = 3_000;
 
 const LIST_ROUTE = "/profile/passkeys";
@@ -23,8 +24,8 @@ export type PasskeyAdded = { ok: true; opensBackup: boolean | null } | Extract<A
 
 /** Signing in with a passkey, and the passkeys on the person's account. */
 export type PasskeyBackend = {
-  /** `on`: the server has passkeys on. `can`: this phone can make and use one. */
-  ready(): Promise<{ on: boolean; can: boolean }>;
+  /** `on`: the server has passkeys on, null when it couldn't be told. `can`: this phone can make and use one. */
+  ready(): Promise<{ on: boolean | null; can: boolean }>;
   signIn(): Promise<SignedIn>;
   /** Drops what signing in with a passkey left in memory for the Messages backup. */
   forgetSignIn(): void;
@@ -47,25 +48,18 @@ export type PasskeyDb = {
 
 type Settings = { url: string; key: string };
 
-/** Anything but a clear yes, soon, is a no. */
-export async function passkeysOn({ url, key }: Settings, request: typeof fetch = fetch): Promise<boolean> {
+/** Whether the server has passkeys on; null when it didn't say so soon enough. */
+export async function passkeysOn({ url, key }: Settings, request: typeof fetch = fetch): Promise<boolean | null> {
   const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<false>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve(false);
-    }, PASSKEYS_WAIT_MS);
-  });
   const asked = (async () => {
     const response = await request(`${url}/auth/v1/settings`, { headers: { apikey: key }, signal: controller.signal });
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     return ((await response.json()) as { passkeys_enabled?: unknown } | null)?.passkeys_enabled === true;
-  })().catch(() => false);
+  })().catch(() => null);
   try {
-    return await Promise.race([asked, late]);
+    return await within(PASSKEYS_WAIT_MS, asked, null);
   } finally {
-    clearTimeout(timer);
+    controller.abort();
   }
 }
 
@@ -106,8 +100,10 @@ export function createPasskeyBackend(
 
     async claimOffer(viewer) {
       try {
-        const here = viewer ? await messages.backupOnHere(viewer) : false;
-        const { data, error } = await db.rpc("passkey_offer_claim", { _backup_on_here: here });
+        const here = viewer ? await within(PASSKEYS_WAIT_MS, messages.backupOnHere(viewer), null) : false;
+        if (here === null) return false;
+        const claim = db.rpc("passkey_offer_claim", { _backup_on_here: here });
+        const { data, error } = await within(PASSKEYS_WAIT_MS, claim, { data: null, error: { code: "timeout" } });
         if (error) logWarn("Passkey offer not claimed", error, { route: "/" });
         return !error && data === true;
       } catch (error) {
@@ -121,7 +117,8 @@ export function createPasskeyBackend(
       if (!added.ok) return added;
       const { id } = added;
       // The passkey is on the account whatever happens next, so nothing below may answer that it isn't.
-      const here = viewer ? await messages.backupOnHere(viewer).catch(() => false) : false;
+      // One that can't be told is tried, so the person is never left thinking it opens a backup it doesn't.
+      const here = viewer ? await messages.backupOnHere(viewer).catch(() => true) : false;
       if (!viewer || !here) return { ok: true, opensBackup: null };
       let { secret } = added;
       if (!secret && added.onUse) {

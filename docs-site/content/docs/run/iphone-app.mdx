@@ -579,7 +579,7 @@ If you run your own copy, use your web app's own address for the ID, with no `ht
 
 **Never change the Relying Party ID once anyone has a passkey.** Every passkey stops working for good, nobody can sign in with one, and a backup then opens only with its Messages key. Any page on that address can ask for the same passkey, so host nothing there but two42, and don't add scripts from elsewhere. When the ID isn't the address the app talks to, the app makes no passkey and shows a key instead.
 
-`APPLE_TEAM_ID` and `EXPO_PUBLIC_API_URL`, above, have to be set too, and `ANDROID_CERT_FINGERPRINTS` for the Android app. Signing in with a passkey works on every iPhone the app runs on. Passkeys for backup need iOS 18 or later; an earlier iPhone gets the key.
+`APPLE_TEAM_ID` and `EXPO_PUBLIC_API_URL`, above, have to be set too, and `ANDROID_CERT_FINGERPRINTS` for the Android app. Signing in with a passkey works on every iPhone the app runs on. Adding a second one to an account in the app needs iOS 17.4 or later. Passkeys for backup need iOS 18 or later; an earlier iPhone gets the key.
 
 ## What a test build connects to
 

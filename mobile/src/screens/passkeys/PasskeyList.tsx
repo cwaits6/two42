@@ -21,12 +21,16 @@ import { refusal } from "./refusal";
 
 /** The person's passkeys, to add to and delete from. A phone that can't use one still lists and deletes them. */
 export function PasskeyList({ viewer }: { viewer: Viewer }) {
-  const { state, reload, refresh, refreshing } = useLoad(
+  // Read together: a backup that is on here needs no warning.
+  const account = async () => {
+    const [found, backupHere] = await Promise.all([backend.passkeys.state(), backend.backupOnHere(viewer)]);
+    return { ...found, backupHere };
+  };
+  const { state, reload, refresh, refreshing, updateData } = useLoad(
     async () => {
       const ready = await backend.passkeys.ready();
       if (!ready.on) return null;
-      const [account, backupHere] = await Promise.all([backend.passkeys.state(), backend.backupOnHere(viewer)]);
-      return { ...account, can: ready.can, backupHere };
+      return { ...(await account()), can: ready.can };
     },
     [viewer.userId],
     "/profile/passkeys",
@@ -47,7 +51,12 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
     starting();
     const added = await backend.passkeys.add(viewer);
     setBusy(false);
-    if (!added.ok) return setFailure(refusal(added.why));
+    if (!added.ok) {
+      setFailure(refusal(added.why));
+      // The list may have changed elsewhere, or the new one may be on it after all.
+      if (added.why !== "cancelled") refresh();
+      return;
+    }
     setDone(COPY.added);
     setClosed(added.opensBackup === false);
     refresh();
@@ -59,6 +68,7 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
     setBusy(false);
     if (!gone) return setFailure(COPY.notDeleted);
     setDone(COPY.deletedDone);
+    updateData((shown) => shown && { ...shown, passkeys: shown.passkeys.filter((p) => p.id !== passkey.id) });
     refresh();
   }
 
@@ -69,7 +79,13 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
     ]);
   }
 
-  function askToAdd() {
+  /** Asks the server again first: what is on screen may be older than the last delete. */
+  async function askToAdd() {
+    starting();
+    const now = await account().catch(() => null);
+    if (now && !(now.deletedOpensBackup && !now.backupHere)) return add();
+    setBusy(false);
+    if (!now) return setFailure(COPY.notAdded);
     Alert.alert(COPY.warnTitle, COPY.warnBody, [
       { text: COPY.cancel, style: "cancel" },
       { text: COPY.add, onPress: () => void add() },
@@ -121,7 +137,7 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
             <Button
               label={COPY.add}
               busy={busy}
-              onPress={() => (shown.deletedOpensBackup && !shown.backupHere ? askToAdd() : void add())}
+              onPress={() => void askToAdd()}
               testID="passkey-add"
             />
           ) : null}

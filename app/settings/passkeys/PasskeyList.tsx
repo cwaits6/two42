@@ -54,8 +54,23 @@ export function PasskeyList() {
     if (added.ok) {
       toast.success(COPY.added);
       await load();
-    } else if (added.why === "refused") setAddError(added.message);
+    } else if (added.why === "refused") {
+      setAddError(added.message);
+      // The list may have changed elsewhere, or the new one may be on it after all.
+      await load();
+    }
     setBusy(false);
+  }
+
+  /** Asks the server again first: a passkey may have been deleted on the phone since this page was read. */
+  async function askToAdd() {
+    setAddError(null);
+    setBusy(true);
+    const now = await readPasskeyState(client);
+    if (now && !now.deletedOpensBackup) return add();
+    setBusy(false);
+    if (now) setWarned(true);
+    else setAddError(COPY.notAdded);
   }
 
   async function remove(passkey: Passkey) {
@@ -134,7 +149,7 @@ export function PasskeyList() {
           </p>
         )}
         {passkeys.can && (
-          <Button disabled={busy} onClick={() => (state.deletedOpensBackup ? setWarned(true) : void add())}>
+          <Button disabled={busy} onClick={() => void askToAdd()}>
             <KeyRound className="mr-2 h-5 w-5" aria-hidden="true" />
             {COPY.add}
           </Button>

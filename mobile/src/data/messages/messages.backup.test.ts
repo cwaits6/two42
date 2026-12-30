@@ -1044,6 +1044,42 @@ describe("whether this phone keeps a backup", () => {
     next.mls.loadState = async () => Promise.reject(new Error("locked"));
     await expect(next.start().backupOnHere(next.viewer)).rejects.toMatchObject({ reference: "ref" });
   });
+
+  it.each([true, false])("is no after a delete and reinstall, whose kept key has no messages beside it (stored: %s)", async (confirmed) => {
+    const { ann, a } = await talking(fakePasskeys().passkeys());
+    await a.turnOnBackup(ann.viewer, "passkey");
+    const name = backupKeyIdName(ANN);
+    ann.keychain.set(name, heldKeyIdBytes({ ...parseHeldKeyId(ann.keychain.get(name)!)!, confirmed }));
+    ann.folder.files.clear();
+    ann.stores.clear();
+    const again = ann.restart();
+    expect(ann.keychain.has(name)).toBe(true);
+    await expect(again.backupOnHere(ann.viewer)).resolves.toBe(false);
+  });
+
+  it("is yes after a restart, and when its record was never written", async () => {
+    const { ann, a } = await talking(fakePasskeys().passkeys());
+    await a.turnOnBackup(ann.viewer, "passkey");
+    await expect(ann.restart().backupOnHere(ann.viewer)).resolves.toBe(true);
+    ann.folder.files.delete(`${ANN}/${BACKUP_RECORD_FILE}`);
+    await expect(ann.restart().backupOnHere(ann.viewer)).resolves.toBe(true);
+  });
+
+  it("is no once another phone made a new key or turned backup off, and unknown while the server can't say", async () => {
+    const { c, ann, a } = await talking(fakePasskeys().passkeys());
+    await a.turnOnBackup(ann.viewer, "passkey");
+    const keyId = c.backupKeys.get(ANN)!;
+    c.backupKeys.set(ANN, "e0000000-0000-4000-8000-000000000001");
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe(false);
+    c.backupKeys.set(ANN, keyId);
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe(true);
+    ann.online.value = false;
+    await expect(a.backupOnHere(ann.viewer)).rejects.toMatchObject({ reference: "ref" });
+    ann.online.value = true;
+    c.backups.delete(ANN);
+    c.backupKeys.delete(ANN);
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe(false);
+  });
 });
 
 describe("never loses a good backup", () => {
