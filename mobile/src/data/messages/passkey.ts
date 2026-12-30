@@ -161,6 +161,8 @@ export function createPasskeys({ native, host, auth, registered, random, now = D
   // The person cancelled when asked for the passkey they already have. It may be gone from their
   // password app, so the next try offers to make one.
   let offerNew = false;
+  // Set by a real cancel only: a sheet already showing is answered like one, and says nothing about the passkey.
+  let cancelled = false;
   // Only ever in memory. The person it is for isn't known here: opening their backup with it is what tells.
   let signedInWith: { held: PasskeySecret; until: number; stop: () => void } | null = null;
 
@@ -196,6 +198,7 @@ export function createPasskeys({ native, host, auth, registered, random, now = D
     try {
       // Nothing is proved to the server here, so the phone makes the challenge and nobody checks the answer.
       const used = await native.usePasskey(host, toBase64Url(random(32)), PASSKEY_SALT, ids);
+      cancelled = used.result === "declined";
       if (used.result !== "ok") return stopped(used, "use_passkey");
       if (!ids.includes(used.id)) return needsKey("use_passkey", "other_passkey");
       const secret = secretBytes(used.secret);
@@ -206,8 +209,9 @@ export function createPasskeys({ native, host, auth, registered, random, now = D
   }
 
   async function secretOfTheirs(ids: string[]): Promise<PasskeySecret | NoSecret> {
+    cancelled = false;
     const used = await secretOfOne(ids);
-    offerNew = !used.ok && used.why === "declined";
+    offerNew = cancelled;
     return used;
   }
 
