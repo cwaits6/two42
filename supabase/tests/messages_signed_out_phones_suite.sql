@@ -172,8 +172,9 @@ select is(pg_temp.live(), 'ExponentPushToken[ann], ExponentPushToken[old]',
   'a live sign-in and a phone not registered since count; one past its end does not');
 select is(pg_temp.live('other_org'), '', 'another church''s phones are never named');
 
-select pg_temp.ask(pg_temp.fx('ann'), $$select public.register_push_device('ExponentPushToken[ann]', 'ios')$$, pg_temp.fx('second_session'));
 delete from auth.sessions where id = pg_temp.fx('session');
+select is(pg_temp.live(), 'ExponentPushToken[old]', 'a phone whose own sign-in ended doesn''t count while she is signed in on another');
+select pg_temp.ask(pg_temp.fx('ann'), $$select public.register_push_device('ExponentPushToken[ann]', 'ios')$$, pg_temp.fx('second_session'));
 select is(pg_temp.live(), 'ExponentPushToken[ann], ExponentPushToken[old]', 'registering again moves it to the new sign-in');
 delete from auth.sessions where id = pg_temp.fx('second_session');
 select is(pg_temp.live(), '', 'once her sign-ins have ended, neither phone counts');
