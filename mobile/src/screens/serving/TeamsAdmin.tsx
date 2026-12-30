@@ -8,6 +8,9 @@ import { managesTeams, type ServingTeamRow, type ServingTeamsAdminRead, type Ser
 import { useGroup } from "@/member/GroupContext";
 import { publishServingChange, useServingChanges } from "@/member/servingChanges";
 import { backend } from "@/services";
+import { failureMessage } from "@/shared/errorCopy";
+import { PERMISSION_COPY } from "@/shared/permissions";
+import { teamGivenPermissions } from "@/shared/permissionSources";
 import { memberCountText } from "@/shared/teamsCopy";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
@@ -39,6 +42,12 @@ function Badge({ label }: { label: string }) {
   );
 }
 
+/** "Members get: Calendar, Announcements" for a team that gives permissions; null for one that gives none, or none this app knows. */
+function membersGet(read: ServingTeamsAdminRead, team: ServingTeamRow): string | null {
+  const given = teamGivenPermissions([{ name: team.name, permissions: read.teamPermissions?.[team.id] ?? [] }]);
+  return given.length > 0 ? `Members get: ${given.map((permission) => PERMISSION_COPY[permission].name).join(", ")}` : null;
+}
+
 /** Group settings › Teams: the group's teams, their rosters and settings, Serving emails and Who has served. */
 export function TeamsAdmin() {
   const toolbarIcon = useToolbarIcon();
@@ -68,6 +77,9 @@ export function TeamsAdmin() {
   const settings = (team: ServingTeamRow) =>
     router.push({ pathname: `${base}/team-settings`, params: { teamId: team.id, from: "teams" } } as Href);
 
+  const permissions = (team: ServingTeamRow) =>
+    router.push({ pathname: `/g/${group.groupId}/group/settings/team-permissions`, params: { teamId: team.id } } as Href);
+
   async function move(read: ServingTeamsAdminRead, index: number, by: -1 | 1) {
     const team = read.teams[index];
     const other = read.teams[index + by];
@@ -87,6 +99,8 @@ export function TeamsAdmin() {
     const team = read.teams[index];
     const options: { label: string; run: () => void }[] = [{ label: "Members", run: () => selection.open(team.id) }];
     if (team.is_serving_role) options.push({ label: "Team settings", run: () => settings(team) });
+    // Giving a team permissions is a leader's, like giving a person them.
+    if (group.isLeader && read.teamPermissions) options.push({ label: "Team permissions", run: () => permissions(team) });
     options.push({ label: "Edit", run: () => edit(team) });
     if (index > 0) options.push({ label: "Move up", run: () => void move(read, index, -1) });
     if (index < read.teams.length - 1) options.push({ label: "Move down", run: () => void move(read, index, 1) });
@@ -117,6 +131,7 @@ export function TeamsAdmin() {
             team.id === read.prayerTeamId ? "Prayer team" : null,
             team.description,
             memberCountText(read.counts[team.id] ?? 0),
+            membersGet(read, team),
           ]
             .filter(Boolean)
             .join(", ")}
@@ -142,6 +157,11 @@ export function TeamsAdmin() {
               <Text variant="callout" color={colors.muted}>
                 {memberCountText(read.counts[team.id] ?? 0)}
               </Text>
+              {membersGet(read, team) ? (
+                <Text variant="callout" color={colors.muted}>
+                  {membersGet(read, team)}
+                </Text>
+              ) : null}
             </View>
             <Pressable
               accessibilityRole="button"
@@ -183,6 +203,11 @@ export function TeamsAdmin() {
         <Notice result={notice} />
         {state.status === "loading" ? <Loading rows={3} label="Loading teams" /> : null}
         {state.status === "failed" ? <Failed what="teams" reference={state.reference} onRetry={reload} /> : null}
+        {read && !read.teamPermissions ? (
+          <Text variant="callout" color={colors.danger} accessibilityRole="alert">
+            {failureMessage("load team permissions")}
+          </Text>
+        ) : null}
         {read ? (
           <ListDetail
             wide={selection.wide}

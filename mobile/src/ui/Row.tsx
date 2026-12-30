@@ -26,6 +26,7 @@ export function Row({
   count,
   icon,
   leading,
+  below,
   trailing,
   onPress,
   accessibilityLabel,
@@ -42,6 +43,8 @@ export function Row({
   count?: string | null;
   icon?: IconName;
   leading?: ReactNode;
+  /** Shown under the label and detail. A pressable row reads as one element, so its words belong in `accessibilityLabel` too. */
+  below?: ReactNode;
   trailing?: ReactNode;
   onPress?: () => void;
   /** What VoiceOver reads for a pressable row instead of its label, count and detail. */
@@ -71,6 +74,7 @@ export function Row({
             {detail}
           </Text>
         ) : null}
+        {below}
       </View>
     </AdaptiveRow>
   );

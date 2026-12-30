@@ -18,6 +18,7 @@ import type {
 } from "@/data/servingBackend";
 import { emailSentCopy } from "@/data/servingTeamWrites";
 import { managesTeams } from "@/data/servingBackend";
+import type { GroupPermission } from "@/data/groupPermissions";
 import type { GroupMembership } from "@/data/types";
 import { bookingMessage, type BookedDate, type BookingOutcome } from "@/shared/bookingOutcome";
 import { failureMessage } from "@/shared/errorCopy";
@@ -117,15 +118,6 @@ const seededRequests = (): StoredRequest[] => [
   { id: "7a000000-0000-0000-0000-000000000002", team_id: WELCOME_TEAM, profile_id: ETHAN, asked_at: new Date(Date.now() - DAY_MS).toISOString() },
 ];
 
-/** A group's seeded teams and who is on each, for the prayer team setting. */
-export function demoGroupTeams(groupId: string): { id: string; name: string; memberIds: string[] }[] {
-  return TEAMS.filter((t) => t.group_id === groupId).map((t) => ({
-    id: t.id,
-    name: t.name,
-    memberIds: (ROSTERS[t.id] ?? []).map((m) => m.profile_id),
-  }));
-}
-
 type Stored = { id: string; team_id: string; service_date: string; created_by: string; attendeeIds: string[] };
 
 /** How the rest of the demo backend shows a person now: their name and household with any edits made in the session. */
@@ -169,6 +161,9 @@ export type DemoServingStore = {
   teamsIn: (groupId: string) => { id: string; name: string; memberIds: string[]; leadIds: string[] }[];
   /** How many requests wait on each of the group's teams for the viewer to answer, for Home's To do. */
   waitingRequests: (group: GroupMembership) => TeamRequestCount[];
+  /** What the team gives its members; the one record of it, which Group settings also saves to. */
+  permissionsOf: (teamId: string) => GroupPermission[];
+  setPermissions: (teamId: string, permissions: GroupPermission[]) => void;
 };
 
 export function createDemoServingStore(
@@ -188,6 +183,8 @@ export function createDemoServingStore(
   );
   const linkModes: Record<string, ServingLinkMode> = {};
   const chatOff = new Set<string>();
+  const teamGrants = new Map<string, GroupPermission[]>();
+  const permissionsOf = (teamId: string) => teamGrants.get(teamId) ?? [];
   let requests = seededRequests();
   let nextRequest = requests.length;
   let nextTeam = 2;
@@ -277,7 +274,7 @@ export function createDemoServingStore(
     is_serving_role: team.is_serving_role,
     join_requests_open: team.join_requests_open,
   });
-  // As serving_team_access() decides it. The demo has no prayer team and no team that gives permissions.
+  // As serving_team_access() decides it. The demo has no prayer team.
   const accessOf = (team: { id: string; join_requests_open: boolean }, group: GroupMembership): TeamAccess => {
     const own = membership(team.id);
     const manages = managesTeams(group);
@@ -287,7 +284,7 @@ export function createDemoServingStore(
       team_id: team.id,
       signups_on,
       sees_dates: !!own || manages,
-      can_answer: manages || own?.is_leader === true,
+      can_answer: permissionsOf(team.id).length > 0 ? group.isLeader : manages || own?.is_leader === true,
       on_team: !!own,
       request_asked_at: mine?.asked_at ?? null,
       can_open: signups_on || !!own || manages || team.join_requests_open || !!mine || pages?.hasReading(team.id) === true,
@@ -430,8 +427,10 @@ export function createDemoServingStore(
       return null;
     },
 
-    async servingPermissionTeams() {
-      return [];
+    async servingPermissionTeams(_viewer, group) {
+      return inGroup(group.groupId)
+        .map((t) => t.id)
+        .filter((teamId) => permissionsOf(teamId).length > 0);
     },
 
     async servingTeamRoster(_viewer, group, teamId) {
@@ -616,7 +615,17 @@ export function createDemoServingStore(
       const ledTeamIds = Object.entries(rosters)
         .filter(([, rows]) => rows.some((r) => r.profile_id === me() && r.is_leader))
         .map(([teamId]) => teamId);
-      return { teams, counts, settings, prayerTeamId: null, ledTeamIds, permissionTeamIds: [], linkMode: linkModes[group.groupId] ?? "signed" };
+      const giving = teams.filter((t) => permissionsOf(t.id).length > 0);
+      return {
+        teams,
+        counts,
+        settings,
+        prayerTeamId: null,
+        ledTeamIds,
+        permissionTeamIds: giving.map((t) => t.id),
+        teamPermissions: Object.fromEntries(giving.map((t) => [t.id, [...permissionsOf(t.id)]])),
+        linkMode: linkModes[group.groupId] ?? "signed",
+      };
     },
 
     async servingSaveTeam(groupId, teamId, form, nextOrder) {
@@ -647,6 +656,7 @@ export function createDemoServingStore(
       delete rosters[teamId];
       delete settingsOf[teamId];
       chatOff.delete(teamId);
+      teamGrants.delete(teamId);
       pages?.drop(teamId);
       requests = requests.filter((r) => r.team_id !== teamId);
       signups = signups.filter((s) => s.team_id !== teamId);
@@ -694,6 +704,8 @@ export function createDemoServingStore(
     backend,
     teamChatOn: (teamId) => teamRows.some((t) => t.id === teamId) && !chatOff.has(teamId),
     onTeam,
+    permissionsOf,
+    setPermissions: (teamId, permissions) => void teamGrants.set(teamId, permissions),
     waitingRequests: (group) => {
       const counts = new Map<string, number>();
       for (const r of answerable(group)) counts.set(r.team_id, (counts.get(r.team_id) ?? 0) + 1);

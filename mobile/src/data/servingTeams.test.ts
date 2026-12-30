@@ -216,14 +216,16 @@ describe("readTeamsAdmin", () => {
       teams: [ok([team("t1", 0), team("t2", 1)])],
       group_settings: [ok({ prayer_team_id: null }), ok({ serving_link_mode: "login" })],
       team_members: [ok([{ team_id: "t2" }]), ok([{ team_id: "t1" }, { team_id: "t1" }, { team_id: "t2" }])],
-      team_permissions: [ok([{ team_id: "t2" }])],
+      team_permissions: [ok([{ team_id: "t1", permission: "from_a_later_release" }, { team_id: "t2", permission: "calendar" }, { team_id: "t2", permission: "members" }])],
       serving_team_settings: [ok([{ team_id: "t1", enabled: true, reminder_days: null, schedule: "rolling", window_weeks: 8, date_from: null, date_to: null, extra_weeks: null, send_hour: null }])],
     });
     const read = await readTeamsAdmin(client, viewer, group);
     expect(read.counts).toEqual({ t1: 2, t2: 1 });
     expect(read.ledTeamIds).toEqual(["t2"]);
     expect(read.prayerTeamId).toBeNull();
-    expect(read.permissionTeamIds).toEqual(["t2"]);
+    // A permission this app doesn't know still makes its team one only a leader seats people on.
+    expect(read.permissionTeamIds).toEqual(["t1", "t2"]);
+    expect(read.teamPermissions).toEqual({ t2: ["calendar", "members"] });
     expect(read.linkMode).toBe("login");
     expect(read.settings.t1).toMatchObject({ reminder_days: [4, 5], extra_weeks: 0, send_hour: null });
     expect(scopedToOrg(calls)).toBe(true);
@@ -234,6 +236,7 @@ describe("readTeamsAdmin", () => {
     const read = await readTeamsAdmin(client, viewer, group);
     expect(read.prayerTeamId).toBeUndefined();
     expect(read.permissionTeamIds).toBeUndefined();
+    expect(read.teamPermissions).toBeUndefined();
     expect(read.linkMode).toBeNull();
   });
 

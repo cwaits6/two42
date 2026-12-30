@@ -350,6 +350,15 @@ describe("running the demo church's teams", () => {
     expect((await serving.servingStats(viewer(HENRY), leader, null, null)).teams).toEqual([]);
   });
 
+  it("lets only the leader answer requests to a team that gives permissions", async () => {
+    const store = createDemoServingStore(() => GRACE);
+    const answers = async (g: GroupMembership) => (await store.backend.servingTeamRequests(viewer(GRACE), g, DEMO_WELCOME_TEAM)).length;
+    expect(await answers(group())).toBe(2);
+    store.setPermissions(DEMO_WELCOME_TEAM, ["calendar"]);
+    expect(await answers(group())).toBe(0);
+    expect(await answers(group(true))).toBe(2);
+  });
+
   it("keeps each group's email link setting its own", async () => {
     const serving = createDemoServing(() => HENRY);
     await serving.servingSaveLinkMode(viewer(HENRY), DEMO_GROUPS[0].id, "login");

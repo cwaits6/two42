@@ -7,6 +7,7 @@ import {
   readPrayerTeamSetting,
   saveGroupDetails,
   savePermissions,
+  saveTeamPermissions,
   setGroupPrivate,
   setJoinPolicy,
   setPrayerTeam,
@@ -438,5 +439,36 @@ describe("permissions", () => {
       message: "Couldn't save the permissions. Reload the page and try again.",
     });
     expect(statements).toHaveLength(1);
+  });
+});
+
+describe("saveTeamPermissions", () => {
+  const message = "Couldn't save the permissions. Reload the page and try again.";
+
+  it("writes what Permissions reads as the team's, and only the difference", async () => {
+    const { client, statements } = recordingClient((s) => ok([{ permission: s.op === "insert" ? "calendar" : "members" }]));
+    await expect(saveTeamPermissions(client, viewer, "g1", "t1", ["members", "teams"], new Set(["teams", "calendar"] as const))).resolves.toEqual({
+      ok: true,
+    });
+    const written = [{ group_id: "g1", team_id: "t1", permission: "calendar" as const, granted_by: "u1" }];
+    expect(statements[0]).toMatchObject({ table: "team_permissions", op: "insert", values: written });
+    expect(statements[1]).toMatchObject({ table: "team_permissions", op: "delete" });
+    for (const filter of [["org_id", "o1"], ["group_id", "g1"], ["team_id", "t1"]]) expect(has(statements[1], "eq", ...filter)).toBe(true);
+    expect(has(statements[1], "in", "permission", ["members"])).toBe(true);
+    expect(statements).toHaveLength(2);
+    const [person] = permissionPeople(
+      [{ profile_id: "p1", role: "member", profiles: { first_name: "Ann", last_name: "Lee", preferred_name: null, suffix: null, has_login: true } }],
+      [],
+      { names: [{ id: "t1", name: "Events" }], grants: written, seats: [{ team_id: "t1", profile_id: "p1" }] },
+    );
+    expect(person.teams).toEqual([{ name: "Events", permissions: ["calendar"] }]);
+  });
+
+  it("reports a refused insert, and a delete that removed no row, as failures", async () => {
+    await expect(saveTeamPermissions(recordingClient(() => failed("42501")).client, viewer, "g1", "t1", [], new Set(["teams"] as const))).resolves.toEqual({
+      ok: false,
+      message,
+    });
+    await expect(saveTeamPermissions(recordingClient(() => ok([])).client, viewer, "g1", "t1", ["teams"], new Set())).resolves.toEqual({ ok: false, message });
   });
 });

@@ -1,0 +1,6 @@
+# Labelling several members from the Directory, and giving a team permissions
+# from Group settings › Teams. A member has neither and sees the labels under
+# people's names.
+pr|label-and-team-permissions-leader|label-and-team-permissions.yaml|leader
+full|label-and-team-permissions-member|label-and-team-permissions.yaml|member
+full|label-and-team-permissions-church-admin|label-and-team-permissions.yaml|admin

@@ -124,6 +124,8 @@ export type PeopleBackend = {
   setMemberRole(viewer: Viewer, groupId: string, membershipId: string, role: MemberRole): Promise<WriteResult>;
   /** Applies and removes labels on one member; the first refusal is the message. */
   setMemberLabels(viewer: Viewer, groupId: string, membershipId: string, add: string[], remove: string[]): Promise<LabelsSet>;
+  /** Applies one label to several members, or removes it from them when `on` is false. */
+  labelMembers(viewer: Viewer, groupId: string, membershipIds: string[], labelId: string, on: boolean): Promise<WriteResult>;
   removeGroupMember(viewer: Viewer, groupId: string, membershipId: string): Promise<WriteResult>;
   /**
    * Each person's dates in one group, by profile id. Empty for a viewer who is not in the group; no entry

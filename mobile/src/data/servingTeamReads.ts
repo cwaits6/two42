@@ -7,6 +7,7 @@ import { personInitials, personName } from "@/shared/servingDisplay";
 import { teamNote, type TeamNote, type TeamNoteRow } from "@/shared/teamNote";
 
 import { ReadError } from "./backend";
+import { isGroupPermission, type GroupPermission } from "./groupPermissions";
 import { fetchHiddenPeople, fillPeople, fillPerson, hiddenById, NO_HIDDEN_PEOPLE, type HiddenById } from "./hiddenPeople";
 import type {
   ServingStatsRead,
@@ -72,12 +73,13 @@ export async function readPrayerTeamId(client: SupabaseClient, viewer: Viewer, g
   return (team.data as { id: string } | null)?.id ?? null;
 }
 
-/** The group's teams that give their members permissions. Only a leader changes who is on one. */
-export async function readPermissionTeamIds(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<string[]> {
+type TeamPermissionRow = { team_id: string; permission: string };
+
+async function readTeamPermissionRows(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<TeamPermissionRow[]> {
   const { data, error } = await fetchAll((from, to) =>
     client
       .from("team_permissions")
-      .select("team_id")
+      .select("team_id, permission")
       .eq("org_id", viewer.orgId)
       .eq("group_id", group.groupId)
       .order("team_id")
@@ -85,7 +87,22 @@ export async function readPermissionTeamIds(client: SupabaseClient, viewer: View
       .range(from, to),
   );
   if (error) fail("Team permissions read failed", error, TEAM_ROUTE, "team_permissions");
-  return [...new Set(((data ?? []) as { team_id: string }[]).map((r) => r.team_id))];
+  return (data ?? []) as TeamPermissionRow[];
+}
+
+const teamIdsOf = (rows: TeamPermissionRow[]) => [...new Set(rows.map((r) => r.team_id))];
+
+/** The group's teams that give their members permissions. Only a leader changes who is on one. */
+export async function readPermissionTeamIds(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<string[]> {
+  return teamIdsOf(await readTeamPermissionRows(client, viewer, group));
+}
+
+function permissionsByTeam(rows: TeamPermissionRow[]): Record<string, GroupPermission[]> {
+  const given: Record<string, GroupPermission[]> = {};
+  for (const { team_id, permission } of rows) {
+    if (isGroupPermission(permission)) (given[team_id] ??= []).push(permission);
+  }
+  return given;
 }
 
 /**
@@ -265,7 +282,7 @@ export async function readEmailReach(client: SupabaseClient, teamId: string): Pr
 
 /** Everything the Teams page shows, read as the web's Teams page reads it. */
 export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, group: GroupMembership): Promise<ServingTeamsAdminRead> {
-  const [teamRead, prayer, permissionTeams, led, linkMode] = await Promise.all([
+  const [teamRead, prayer, permissionRows, led, linkMode] = await Promise.all([
     client
       .from("teams")
       .select(TEAM_ROW_COLUMNS)
@@ -274,7 +291,7 @@ export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, gro
       .order("display_order"),
     // Undefined keeps every roster leader-only, as on the web.
     readPrayerTeamId(client, viewer, group).catch(() => undefined),
-    readPermissionTeamIds(client, viewer, group).catch(() => undefined),
+    readTeamPermissionRows(client, viewer, group).catch(() => undefined),
     client.from("team_members").select("team_id").eq("org_id", viewer.orgId).eq("profile_id", viewer.userId).eq("is_leader", true),
     client.from("group_settings").select("serving_link_mode").eq("org_id", viewer.orgId).eq("group_id", group.groupId).maybeSingle(),
   ]);
@@ -291,7 +308,8 @@ export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, gro
     settings: {},
     prayerTeamId: prayer,
     ledTeamIds: ((led.data ?? []) as { team_id: string }[]).map((r) => r.team_id),
-    permissionTeamIds: permissionTeams,
+    permissionTeamIds: permissionRows && teamIdsOf(permissionRows),
+    teamPermissions: permissionRows && permissionsByTeam(permissionRows),
     // An unset group takes the default the web app is deployed with, which is signed links.
     linkMode: linkMode.error ? null : stored === "login" ? "login" : "signed",
   };

@@ -1,0 +1,5 @@
+# Label members and Team permissions. Their screens and routes sit in the
+# Directory, Group settings and Serving folders, whose rows in run-devices.sh
+# are read first and give the directory, people, group-settings and teams
+# groups; the hook here is the one file under no such row.
+directory label-and-team-permissions|mobile/src/screens/useRosterFilter.ts
