@@ -2,17 +2,20 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakePasskeyClient, onePasskey, stubAuthSettings } from "@/lib/auth/passkeys.testing";
+import { press, settle, text } from "@/components/passkeys/rendered.testing";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const auth = { getUser: vi.fn(), updateUser: vi.fn(), signOut: vi.fn() };
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth }) }));
+const passkeys = fakePasskeyClient();
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { ...auth, passkey: passkeys.passkey }, rpc: passkeys.rpc }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 const router = { replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const logError = vi.fn();
-vi.mock("@/lib/log", () => ({ logError: (...args: unknown[]) => logError(...args) }));
+vi.mock("@/lib/log", () => ({ logError: (...args: unknown[]) => logError(...args), logWarn: vi.fn() }));
 
 const { UpdatePasswordForm } = await import("./UpdatePasswordForm");
 
@@ -24,6 +27,8 @@ let container: HTMLElement;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  passkeys.state.passkeys = [];
+  stubAuthSettings(false);
   auth.getUser.mockResolvedValue({ data: { user: { id: "ada" } } });
   auth.updateUser.mockResolvedValue({ error: null });
   auth.signOut.mockResolvedValue({ error: null });
@@ -43,6 +48,7 @@ async function setNewPassword() {
     (container.querySelector(`#${id}`) as HTMLInputElement).value = "a new password";
   }
   await act(async () => container.querySelector("form")!.requestSubmit());
+  await settle();
 }
 
 describe("UpdatePasswordForm", () => {
@@ -80,6 +86,7 @@ describe("UpdatePasswordForm", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(SIGN_OUT_OTHERS_WAIT_MS);
       });
+      await settle();
       expect(toast.success).toHaveBeenCalledWith("Password changed.");
     expect(router.replace).toHaveBeenCalledWith("/dashboard");
       expect(logError).toHaveBeenCalledWith(SIGN_OUT_FAILED, expect.anything(), { route: "/update-password" });
@@ -94,5 +101,15 @@ describe("UpdatePasswordForm", () => {
     expect(auth.signOut).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("offers to delete the account's passkeys before going Home", async () => {
+    stubAuthSettings(true);
+    passkeys.state.passkeys = [onePasskey()];
+    await setNewPassword();
+    expect(text()).toContain("Delete your passkeys too?");
+    expect(router.replace).not.toHaveBeenCalled();
+    await press("Keep them");
+    expect(router.replace).toHaveBeenCalledWith("/dashboard");
   });
 });

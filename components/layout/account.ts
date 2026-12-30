@@ -39,8 +39,8 @@ export function buildAccount(input: {
   const named = hasName(profile);
 
   const rows: AccountRow[] = [];
-  // Both pages send anyone who is not an approved member back to Home, so
-  // the rows are offered only where they open.
+  // My profile sends anyone who is not an approved member back to Home, and
+  // the waiting page has its own way to Settings.
   if (isMember) {
     rows.push(
       { href: "/profile", label: "My profile", section: "own" },

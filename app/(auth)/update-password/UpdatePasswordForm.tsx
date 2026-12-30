@@ -9,6 +9,7 @@ import { logError } from "@/lib/log";
 import { signOutOtherSessions } from "@/lib/auth/signOutOtherSessions";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import { DeletePasskeysOffer } from "@/components/passkeys/DeletePasskeysOffer";
 import { AuthShell } from "../_components/AuthShell";
 import { AuthFormLoading } from "../_components/AuthFormLoading";
 import { NewPasswordFields } from "../_components/NewPasswordFields";
@@ -23,6 +24,7 @@ const TITLE = "Choose a new password";
 
 export function UpdatePasswordForm() {
   const [loading, setLoading] = useState(false);
+  const [changed, setChanged] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const [errors, setErrors] = useState<PasswordFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -74,9 +76,12 @@ export function UpdatePasswordForm() {
     if (others.error) {
       logError("Signing out other sessions after a password change failed", others.error, { route: "/update-password" });
     }
-    setLoading(false);
 
     toast.success("Password changed.");
+    setChanged(true);
+  };
+
+  const goHome = () => {
     router.replace("/dashboard");
     router.refresh();
   };
@@ -107,6 +112,7 @@ export function UpdatePasswordForm() {
           {loading ? "Saving…" : "Save password"}
         </Button>
       </form>
+      {changed && <DeletePasskeysOffer onDone={goHome} />}
     </AuthShell>
   );
 }

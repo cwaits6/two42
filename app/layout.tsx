@@ -9,6 +9,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { SidebarProvider } from "@/components/layout/SidebarContext";
 import { buildAccount } from "@/components/layout/account";
 import { GroupProvider } from "@/components/groups/GroupProvider";
+import { PasskeyPageBoundary } from "@/components/layout/PasskeyPageBoundary";
 import { PageMeasurement } from "@/components/analytics/PageMeasurement";
 import { UsageRecorder } from "@/components/analytics/UsageRecorder";
 import { headers } from "next/headers";
@@ -237,6 +238,7 @@ export default async function RootLayout({
       </head>
       <body className={`${fraunces.variable} ${inter.variable} ${jetbrainsMono.variable} antialiased min-h-screen flex flex-col`}>
         <StagingBanner />
+        <PasskeyPageBoundary />
         <VersionCheck versionId={getVersionId()} />
         <GroupProvider
           memberships={memberships}

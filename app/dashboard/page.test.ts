@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveGroup } from "@/lib/groups/active";
 import { GROUP_PERMISSIONS } from "@/lib/groups/permissions";
@@ -62,9 +63,10 @@ const { default: DashboardPage } = await import("./page");
 
 function childTypes(element: { props: { children?: unknown } }): unknown[] {
   const children = element.props.children;
-  return (Array.isArray(children) ? children : [children]).map(
-    (child) => (child as { type?: unknown } | null)?.type
-  );
+  return (Array.isArray(children) ? children : [children]).flatMap((child) => {
+    const node = child as { type?: unknown; props: { children?: unknown } } | null;
+    return node?.type === "div" ? childTypes(node) : [node?.type];
+  });
 }
 
 const A: ActiveGroup = { id: "a", name: "Grace", color: GROUP_DEFAULT_COLOR, role: "leader", permissions: [...GROUP_PERMISSIONS] };
@@ -96,11 +98,11 @@ describe("DashboardPage", () => {
 
     const element = await DashboardPage();
 
-    const [header] = (element.props as { children: { props: { title: string; subtitle: string } }[] })
+    const [header] = (element.props as { children: { type: unknown; props: { title: string; subtitle: string } }[] })
       .children;
     expect(header.props.title).toBe("Waiting for approval");
     expect(header.props.subtitle).toContain("A church admin reviews your account.");
-    expect(childTypes(element)).toContain(SignOutButton);
+    expect(childTypes(element)).toEqual([header.type, Link, SignOutButton]);
     expect(getGroupMemberships).not.toHaveBeenCalled();
   });
 
@@ -114,12 +116,13 @@ describe("DashboardPage", () => {
     expect(getGroupMemberships).not.toHaveBeenCalled();
   });
 
-  it("treats a missing profile as pending", async () => {
+  it("treats a missing profile as pending, with no Settings to open", async () => {
     profileResult.mockResolvedValue({ data: null, error: { code: "PGRST116", message: "no rows" } });
 
     const element = await DashboardPage();
 
     expect(childTypes(element)).toContain(SignOutButton);
+    expect(childTypes(element)).not.toContain(Link);
   });
 
   it("sends an operator with no profile to Platform", async () => {

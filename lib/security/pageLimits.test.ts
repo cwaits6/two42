@@ -4,7 +4,7 @@ import { unstable_doesMiddlewareMatch, unstable_getResponseFromNextConfig } from
 import { describe, expect, it } from "vitest";
 import nextConfig from "@/next.config";
 import { config as proxyConfig } from "@/proxy";
-import { ASSET_PATH_CSP, PERMISSIONS_POLICY, contentSecurityPolicy } from "./pageLimits";
+import { ASSET_PATH_CSP, PASSKEY_PAGES, contentSecurityPolicy } from "./pageLimits";
 
 const PRODUCTION = "https://abc.supabase.co";
 const policy = (options: { supabaseUrl?: string; dev?: boolean } = {}) =>
@@ -71,18 +71,38 @@ describe("contentSecurityPolicy", () => {
 });
 
 describe("the headers next.config.ts sets", () => {
-  it("lets no page ask for a passkey, or for the other features two42 doesn't use", async () => {
+  const LIMITED =
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-get=(), publickey-credentials-create=()";
+
+  it("lets no page ask for a passkey, or for the other features two42 doesn't use, unless named below", async () => {
     const [every] = await nextConfig.headers!();
     expect(every.source).toBe("/:path*");
-    expect(every.headers).toContainEqual({ key: "Permissions-Policy", value: PERMISSIONS_POLICY });
-    expect(PERMISSIONS_POLICY).toBe(
-      "camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-get=(), publickey-credentials-create=()"
-    );
+    expect(every.headers).toContainEqual({ key: "Permissions-Policy", value: LIMITED });
   });
 
+  it.each([
+    ["/login", "get"],
+    ["/add-passkey", "create"],
+    ["/settings/passkeys", "create"],
+  ])("lets %s alone use a passkey, to %s one", async (url, use) => {
+    const { headers } = await unstable_getResponseFromNextConfig({ url, nextConfig });
+    expect(headers.get("Permissions-Policy")).toBe(LIMITED.replace(`credentials-${use}=()`, `credentials-${use}=(self)`));
+  });
+
+  it("names those three addresses and no others", () => {
+    expect(Object.keys(PASSKEY_PAGES)).toEqual(["/login", "/add-passkey", "/settings/passkeys"]);
+  });
+
+  it.each(["/", "/settings", "/login/x", "/settings/passkeys/x", "/dashboard", "/forgot-password"])(
+    "lets %s use none",
+    async (url) => {
+      const { headers } = await unstable_getResponseFromNextConfig({ url, nextConfig });
+      expect(headers.get("Permissions-Policy")).toBe(LIMITED);
+    }
+  );
+
   it("gives a page whose address ends like a picture's a policy that loads no script and sends nothing", async () => {
-    const [, assets, ...rest] = await nextConfig.headers!();
-    expect(rest).toEqual([]);
+    const assets = (await nextConfig.headers!()).at(-1)!;
     expect(assets.headers).toEqual([{ key: "Content-Security-Policy", value: ASSET_PATH_CSP }]);
     expect(ASSET_PATH_CSP).toBe(
       "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -92,7 +112,7 @@ describe("the headers next.config.ts sets", () => {
   // An ending the middleware skips and this one misses would be a page with no policy.
   it("covers every ending the middleware skips", async () => {
     const endings = (pattern: string) => pattern.match(/\(\?:([a-z|]+)\)/)![1].split("|").sort();
-    const [, assets] = await nextConfig.headers!();
+    const assets = (await nextConfig.headers!()).at(-1)!;
     expect(endings(assets.source)).toEqual(endings(proxyConfig.matcher[0]));
   });
 

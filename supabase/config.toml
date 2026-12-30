@@ -1,5 +1,16 @@
 project_id = "small-group-hub"
 
+# Passkeys for a local or CI stack, at the browser suite's address and `next dev`'s.
+# Hosted projects don't read this file: docs-site/content/docs/run/iphone-app.mdx
+# ("Turn on passkeys") says what to set there, and when.
+[auth.passkey]
+enabled = true
+
+[auth.webauthn]
+rp_id = "localhost"
+rp_display_name = "two42"
+rp_origins = ["http://localhost:3142", "http://localhost:3000"]
+
 # Branded Supabase Auth emails. Hosted projects don't read this file: paste the same
 # subject and HTML under Authentication → Email Templates in each project.
 [auth.email.template.recovery]

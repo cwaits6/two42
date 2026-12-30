@@ -74,8 +74,7 @@ export const ASSET_PATH_SOURCE = "/:path(.*\\.(?:svg|png|jpg|jpeg|gif|webp))";
 export const ASSET_PATH_CSP =
   "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-/** No page may ask for a passkey until one uses it: see "Allow a page to use a passkey" in docs/security/page-limits.md. */
-export const PERMISSIONS_POLICY = [
+const FEATURES = [
   "camera",
   "microphone",
   "geolocation",
@@ -83,6 +82,22 @@ export const PERMISSIONS_POLICY = [
   "usb",
   "publickey-credentials-get",
   "publickey-credentials-create",
-]
-  .map((feature) => `${feature}=()`)
-  .join(", ");
+];
+
+type PasskeyFeature = "publickey-credentials-get" | "publickey-credentials-create";
+
+/**
+ * The only addresses that may use a passkey, and for what. The limit belongs
+ * to the loaded document, so each is entered and left with a full page load:
+ * see "Allow a page to use a passkey" in docs/security/page-limits.md.
+ */
+export const PASSKEY_PAGES: Readonly<Record<string, PasskeyFeature>> = {
+  "/login": "publickey-credentials-get",
+  "/add-passkey": "publickey-credentials-create",
+  "/settings/passkeys": "publickey-credentials-create",
+};
+
+/** What a page may ask the browser for: nothing, but for the one feature given. */
+export function permissionsPolicy(allowed?: PasskeyFeature): string {
+  return FEATURES.map((feature) => `${feature}=${feature === allowed ? "(self)" : "()"}`).join(", ");
+}

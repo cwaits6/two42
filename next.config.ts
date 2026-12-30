@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 import { CONTENT_REDIRECTS } from "./lib/groups/contentRedirects";
-import { ASSET_PATH_CSP, ASSET_PATH_SOURCE, PERMISSIONS_POLICY } from "./lib/security/pageLimits";
+import { ASSET_PATH_CSP, ASSET_PATH_SOURCE, PASSKEY_PAGES, permissionsPolicy } from "./lib/security/pageLimits";
 import { formatVersion } from "./lib/version";
 import { resolveBuildVersionId } from "./lib/versionId";
 
@@ -31,7 +31,7 @@ const securityHeaders = [
   // Each page's CSP carries a nonce, so lib/supabase/middleware.ts sets it per request.
   {
     key: "Permissions-Policy",
-    value: PERMISSIONS_POLICY,
+    value: permissionsPolicy(),
   },
   {
     key: "X-Content-Type-Options",
@@ -78,6 +78,11 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: securityHeaders,
       },
+      // The last matching entry wins, so these come after the one for every address.
+      ...Object.entries(PASSKEY_PAGES).map(([source, feature]) => ({
+        source,
+        headers: [{ key: "Permissions-Policy", value: permissionsPolicy(feature) }],
+      })),
       {
         source: ASSET_PATH_SOURCE,
         headers: [{ key: "Content-Security-Policy", value: ASSET_PATH_CSP }],

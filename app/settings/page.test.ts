@@ -56,6 +56,8 @@ vi.mock("@/lib/moderation/blockedPeople", () => ({
 }));
 
 const { SignInSecurityCard } = await import("./SignInSecurityCard");
+const { DisplayCard } = await import("./DisplayCard");
+const { FeedbackCard } = await import("./FeedbackCard");
 const { NotificationsCard } = await import("./NotificationsCard");
 const { YourDataCard } = await import("./YourDataCard");
 const { BlockedPeopleCard } = await import("./BlockedPeopleCard");
@@ -190,11 +192,15 @@ describe("SettingsPage", () => {
     await expect(SettingsPage()).rejects.toMatchObject({ target: "/dashboard" });
   });
 
-  it("sends a pending person to Home even when they are an operator", async () => {
+  it("shows a person waiting for approval the display and sign-in cards alone", async () => {
     profileResult.mockResolvedValue({ data: { role: "pending" }, error: null });
-    getPlatformAdmin.mockResolvedValue({ id: "user-1" });
 
-    await expect(SettingsPage()).rejects.toMatchObject({ target: "/dashboard" });
+    const types = typesIn(await SettingsPage());
+
+    expect(types).toContain(SignInSecurityCard);
+    expect(types).toContain(DisplayCard);
+    for (const card of [NotificationsCard, BlockedPeopleCard, FeedbackCard, YourDataCard]) expect(types).not.toContain(card);
+    expect(listBlockedPeople).not.toHaveBeenCalled();
   });
 
   it("does not treat a failed profile read as a missing profile", async () => {

@@ -133,6 +133,7 @@ export async function updateSession(request: NextRequest) {
     "/find-a-group",
     "/messages",
     "/update-password",
+    "/add-passkey",
     ...LEGACY_GROUP_PREFIXES,
   ];
   const adminPaths = ["/admin"];
@@ -176,13 +177,15 @@ export async function updateSession(request: NextRequest) {
 
   // Pages a member with unfinished setup can still open: the wizard and the
   // API it calls, the account and token landings (an invite link must not be
-  // lost on the way through setup), the legal pages, /platform and files.
+  // lost on the way through setup), the offer of a passkey right after signing
+  // in, the legal pages, /platform and files.
   const setupExempt =
     [
       "/profile/setup",
       "/api",
       "/setup-account",
       "/update-password",
+      "/add-passkey",
       "/join",
       "/link-account",
       "/serving/go",

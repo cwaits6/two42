@@ -38,10 +38,11 @@ export default async function SettingsPage() {
 
   const member = profile && isMemberRole(profile.role) ? profile : null;
   if (!member) {
-    // An operator who belongs to no church has no profile, and still needs
-    // the sign-in card. A failed read is not a missing row; Home reports it.
+    // A person waiting for approval, and an operator who belongs to no church
+    // and so has no profile, still need the sign-in card. A failed read is not
+    // a missing row; Home reports it.
     const isOperator = error?.code === NO_ROW && (await getPlatformAdmin()) !== null;
-    if (!isOperator) redirect("/dashboard");
+    if (!isOperator && !profile) redirect("/dashboard");
   }
 
   const { data: choices, error: choicesError } = member
@@ -56,6 +57,8 @@ export default async function SettingsPage() {
     <PageContainer>
       {member ? (
         <PageHeader title="Settings" />
+      ) : profile ? (
+        <PageHeader title="Settings" backHref="/dashboard" backLabel="Back to Home" />
       ) : (
         <PageHeader title="Settings" backHref="/platform" backLabel="Back to Platform" />
       )}
