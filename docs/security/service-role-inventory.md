@@ -2685,6 +2685,75 @@ Pinned by `supabase/tests/team_join_requests_suite.sql` and
 `supabase/tests/serving_dates_visibility_suite.sql`, with a second church in
 each fixture; the rendered consequence by `e2e/team-join-requests.spec.ts`.
 
+## Family links — definer-function bypass surfaces
+
+`supabase/migrations/20270101190000_family_links.sql`. Two people in different
+households show as parent and child once one asks and the other accepts. No
+client role reads or writes the four tables, so every read and write goes
+through a function below. All are `set search_path = ''` and schema-qualified,
+and no parameter of a function a client can call names an org. Their **org
+anchor** is `auth.uid()`'s own `profiles` row, never a pending one, and every
+row read or written carries that `org_id`.
+
+**`family_link_ask(_person_id, _asked_is)`** — EXECUTE: `authenticated`.
+`SECURITY DEFINER`. The person must be one the caller sees by name in the
+directory. Anyone else, in another church, pending, unseen or made up, is one
+answer (`FL001`). `FL002` to `FL005` say what the caller already knows: already
+family, in their household, already asked, blocked by them. A request to someone
+who declined or blocked the caller is stored as `held` and answers like any
+other, so the caller can't learn of either.
+
+**`family_link_accept(_request_id)`**, **`family_link_decline(_request_id)`**,
+**`family_link_cancel(_request_id)`** and **`family_link_remove(_link_id)`** —
+EXECUTE: `authenticated`. `SECURITY DEFINER`. Accept and decline are for the
+person asked, or a church admin when that person has no account, on a request
+that was shown; false for anything else. Cancel is for the asker, or a church
+admin when the asker has no account. Remove is for either person or a church
+admin. Cancel and remove say nothing when they found no row.
+
+**`my_family()`**, **`visible_family_links()`**, **`family_link_search(_query)`**,
+**`family_link_suggestions()`**, **`my_family_refusal(_person_id)`** and
+**`family_links_export()`** — EXECUTE: `authenticated`. `SECURITY DEFINER`,
+`STABLE`, read-only. The first and last give the caller's own rows, and a photo
+or gender only where the caller may see it. None returns `reach`: a request the
+caller made reads as waiting whatever became of it. The download says
+`declined` only to the person who declined. `visible_family_links()` needs both
+people seen in the directory in full.
+
+**`admin_person_family(_profile_id)`**,
+**`admin_family_link_add(_profile_id, _person_id, _asked_is)`**,
+**`admin_family_link_search(_profile_id, _query)`**,
+**`admin_family_requests_waiting()`** and **`admin_family_requests_count()`** —
+EXECUTE: `authenticated`. `SECURITY DEFINER`. No row, or `42501` for the add,
+unless the caller is a church admin. Requests show and adding works only for a
+member without an account; two such members are linked at once.
+
+**`setup_households(_last_name, _limit)`** and
+**`family_link_ask_in_setup(_person_id, _asked_is, _last_name)`** — EXECUTE:
+`authenticated`. `SECURITY INVOKER`: row security decides which households and
+people the first names, and the second asks only someone the first names.
+
+**`family_people_seen()`**, **`family_link_refusal()`**, **`family_link_make()`**,
+**`family_link_request()`**, **`family_link_request_to_answer()`**,
+**`family_rows()`** and **`family_links_move()`** — `SECURITY DEFINER`, EXECUTE:
+no client role. Steps of the functions above and, for the last, of
+`member_without_account_link_confirm()`, which moves a member's links to the
+account they are joined to. Where one takes `_org`, the caller resolved it.
+`family_link_lock()`, `family_link_refuse()` and `family_name_matches()` are
+internal too, `SECURITY INVOKER`, and read no table.
+
+**`family_link_notices_claim(_org_id, _limit, _skip)`**,
+**`family_link_notices_mark(_org_id, _ids, _state, _email_after)`** and
+**`family_link_notices_prune(_org_id)`** — EXECUTE: `service_role` only,
+`SECURITY INVOKER`. Org anchor: `_org_id`, matched on every row read and
+written. The claim first deletes what should no longer go, then hands over the
+other person's name, what they say the recipient is, and the recipient's address
+and two choices.
+
+Pinned by `supabase/tests/family_links_suite.sql` and
+`supabase/tests/family_links_visibility_suite.sql`, with a second church in the
+fixture; the rendered consequence by `e2e/family-links.spec.ts`.
+
 ## Team page — definer-function bypass surfaces
 
 `supabase/migrations/20270101160000_team_page.sql`. A team's About, links and
@@ -3808,6 +3877,12 @@ In the same firing, per church again, `_shared/team-request-notices.ts` calls
 that church's `_org_id` and nothing read off a request. It makes no `.from()`
 chain of its own. `tests/team-request-notices_test.ts` asserts the org on every
 call. The nightly cleanup calls `team_join_notices_prune()` the same way.
+
+In the same firing, per church again, `_shared/family-notices.ts` calls
+`family_link_notices_claim()` and `family_link_notices_mark()`, every call
+carrying that church's `_org_id` and nothing read off a request. It makes no
+`.from()` chain of its own. `tests/family-notices_test.ts` asserts the org on
+every call. The nightly cleanup calls `family_link_notices_prune()` the same way.
 
 All seven check their own caller first, because each acts unattended: the
 reminder and push jobs send email and pushes that cannot be recalled, the cleanup job deletes

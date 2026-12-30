@@ -919,6 +919,43 @@ and settles the notices, through the `team_join_notices_*` functions, each on
 `_org_id`. `team_join_requests_suite.sql` pins all of it, with a second church
 in the fixture.
 
+### Family links
+
+`20270101190000_family_links.sql` adds four tables, each with `org_id` and its
+fail-closed default, the restrictive isolation floor and composite foreign keys
+that cascade from `profiles`.
+
+- `family_links` is an accepted link, `parent_id` a parent of `child_id`, one
+  for two people whichever way round.
+- `family_link_requests` is one person's request to another. `reach` says
+  whether the person asked sees it: `shown`, `declined`, or `held` when they
+  declined or blocked the asker before.
+- `family_link_declines` keeps a decline after the asker cancels the request.
+- `family_link_notices` is one push or email owed. It goes with its request or
+  link.
+
+**No client role reads or writes any of them**, and there is no permissive
+policy. A row policy can't hide `reach` from the asker and show the row, and a
+person who was declined, or whom the other blocked, must read a request like any
+other. So every read is a `SECURITY DEFINER` function that leaves `reach` out,
+with the church from the caller's own `profiles` row.
+
+What shows on an entry is `visible_family_links()`: the caller sees both people
+in the directory in full, neither is pending, and they aren't in one household.
+Who the caller sees is `family_people_seen()`, which repeats the arms of the read
+policy on `profiles`; a change to that policy belongs there too. A hidden
+person's links therefore reach only that person, their household and church
+admins. Seeing one of the two people returns no row, so nothing tells the reader
+that there is another. The two people read their own links and requests through
+`my_family()`, hidden or not.
+
+`notification_choices` gains `push_family_requests` and `email_family_requests`
+under that table's own policies and column grant. Only the service key reads and
+settles the notices, through the `family_link_notices_*` functions, each on
+`_org_id`. `family_links_suite.sql` and `family_links_visibility_suite.sql` pin
+all of it, with a second church in the fixture; the rendered consequence is
+`e2e/family-links.spec.ts`.
+
 ### A team's page
 
 `20270101160000_team_page.sql` adds two tables, each with `org_id` and its

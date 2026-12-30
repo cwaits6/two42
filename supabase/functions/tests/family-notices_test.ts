@@ -15,7 +15,6 @@ import {
   type FamilyNotice,
   type FamilyNoticesClient,
   type FamilyNoticesDeps,
-  familyPush,
   type FamilySend,
 } from "../_shared/family-notices.ts";
 

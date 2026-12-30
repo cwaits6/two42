@@ -8,7 +8,7 @@ import { PERSONAS } from "./fixtures/personas";
 // household form to save, so the hooks give it real ones, then put the seed back.
 test.describe.configure({ mode: "serial" });
 
-const DB_CONTAINER = "supabase_db_small-group-hub";
+const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const HOUSEHOLD = "f0000000-0000-0000-0000-000000000005";
 const CHLOE = "a0000000-0000-0000-0000-000000000112";
 const { spouse } = PERSONAS;
@@ -17,7 +17,7 @@ const HOUSEHOLD_CARD = `/directory/families?family=${HOUSEHOLD}`;
 const CHLOE_CARD = `/directory/families?person=${CHLOE}`;
 const ANNIVERSARIES = "/directory/anniversaries";
 const NOTICE = "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Leave out anything you don't want shown.";
-const PROFILE_NOTICE = "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don't want shown.";
+const PROFILE_NOTICE = "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household or under Family. Leave out anything you don't want shown.";
 const WIDTHS = [390, 1280];
 
 const SEED_SQL = `

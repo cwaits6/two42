@@ -15,6 +15,7 @@ sources:
   - "supabase/functions/_shared/event-spot-notices.ts"
   - "supabase/functions/_shared/event-answer-notices.ts"
   - "supabase/functions/_shared/team-request-notices.ts"
+  - "supabase/functions/_shared/family-notices.ts"
   - "supabase/functions/_shared/event-answer-email.ts"
   - "supabase/functions/_shared/event-invitations.ts"
   - "supabase/functions/_shared/event-invitation-email.ts"
@@ -115,6 +116,8 @@ In the same firing it sends the three notices about a request to join a team, so
 
 The run's answer has these counts under `teamRequests`: `orgs`, `notices`, `emailsSent`, `emailsWaiting`, `failed` and `failedItems`. No new function, cron job or secret is needed.
 
+In the same firing it sends the two notices about family links, on the same terms. When someone asks to be family with a person who has an account, that person gets one push, or one email when no phone took it and they have **Email** on for **Family requests** and an address. When a request is accepted, the person who asked gets one push and never an email. Nobody is told of a declined request, and none goes for a request that was cancelled or answered before its notice, or for a removed link. The run's answer has the same counts under `family`.
+
 The scheduled-jobs check counts this job's firings at :00, :05 and :10 of each hour.
 
 ### send-message-pushes
@@ -213,6 +216,7 @@ Deletes data that has expired, one church at a time. It never deletes a church.
 | Who was sent, or is to be sent, an invitation to a new event | Until the event or the person is deleted |
 | Who was told, or is to be told, about an item or a job a host gave them | 35 days after it was written, or when the sign-up is deleted |
 | Who was told, or is to be told, about a request to join a team | 35 days after it was written, or when the request is deleted. The run's answer counts them under `teamRequestNotices` in `removed` |
+| Who was told, or is to be told, about a family request or an accepted one | 35 days after it was written, or when the request or the family link is deleted. The run's answer counts them under `familyNotices` in `removed` |
 | What was recorded for sending a notice about a changed event | A day after it was sent. A host's note, and who was told it, stays until its event or date is deleted |
 | Usage counts | 13 months after the day they count |
 | Encrypted photo files from Messages that nobody can open any more: those a deleted account sent, and those of a chat deleted with its group, team or event | Each night, when they weren't removed at the time, for every church, a suspended one included. Up to 10,000 per church per night; the rest wait for the next night. |
