@@ -78,6 +78,9 @@ try {
   const oldRequests = recordIndexRequests(old);
   await old.goto(`${site.url}${versionBaseUrl(older)}/use`);
   await checkSearchStaysIn(old, oldRequests, older);
+  // The next search can find the page this one opened, and opening it again would not change the address.
+  await old.goBack();
+  await old.waitForURL((url) => url.pathname === `${versionBaseUrl(older)}/use`);
   // A move to another version without a page load must change the index too.
   await old.getByRole('link', { name: 'Open the newest docs' }).click();
   await old.waitForURL((url) => splitDocsPath(url.pathname).id === LATEST);
