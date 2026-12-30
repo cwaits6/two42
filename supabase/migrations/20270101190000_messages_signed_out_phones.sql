@@ -232,7 +232,7 @@ $$;
 alter table public.push_devices add column session_id uuid;
 
 comment on column public.push_devices.session_id is
-  'The sign-in (auth.sessions.id) that last registered this phone, read from the caller''s own token. No foreign key: a row whose sign-in is gone is how the server knows the phone was signed out. Null on a phone that has not registered since this column was added.';
+  'The sign-in (auth.sessions.id) that last registered this phone, read from the caller''s own token. No foreign key: a row whose sign-in is gone is how the server knows the phone was signed out. Null on a phone that has not registered since this column was added, which counts as signed out.';
 
 -- As before, and the phone's sign-in is kept, by app versions already installed too.
 create or replace function public.register_push_device(p_token text, p_platform text) returns void
@@ -290,12 +290,12 @@ as $$
     and exists (
       select 1 from auth.sessions s
       where s.user_id = v.profile_id
-        and (v.session_id is null or s.id = v.session_id)
+        and s.id = v.session_id
         and (s.not_after is null or s.not_after > now()));
 $$;
 
 comment on function public.push_devices_signed_in(uuid, text[]) is
-  'Of these phones in the church, the push tokens of those whose sign-in still exists, so a message is never put in a notification to a phone that was signed out. A phone with no session_id yet counts while its person has any live sign-in. Service role only. Tenant anchor: _org_id, which each row must carry.';
+  'Of these phones in the church, the push tokens of those whose sign-in still exists, so a message is never put in a notification to a phone that was signed out. A phone with no session_id counts as signed out. Service role only. Tenant anchor: _org_id, which each row must carry.';
 
 revoke execute on function public.push_devices_signed_in(uuid, text[]) from public, anon, authenticated;
 grant execute on function public.push_devices_signed_in(uuid, text[]) to service_role;

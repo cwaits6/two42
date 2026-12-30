@@ -173,6 +173,13 @@ export function createKeeper(deps: KeeperDeps) {
     return false;
   }
 
+  /** Stops notifications opening for the person, leaving whoever else is signed in as they are. */
+  async function unshare(id: string): Promise<void> {
+    if (!share) return;
+    const now = await deps.saved();
+    await share.forget(id, now !== "none" && (now === "unreadable" || now.userId !== id));
+  }
+
   const keyNames = (id: string) => [storeKeyName(id), backupKeyName(id), backupKeyIdName(id)];
 
   /** Deletes the readable copy and its keys. Each step runs even if another fails, so as little as possible stays. */
@@ -199,7 +206,7 @@ export function createKeeper(deps: KeeperDeps) {
       notNowOnHome: why.answers === true && (r.notNowOnHome || backup?.notNowOnHome === true),
       fresh: why.answers === true && (r.fresh || backup?.fresh === true),
     }));
-    await share?.forget(id);
+    await unshare(id);
     await deleteAll(id, record);
   }
 
@@ -290,7 +297,7 @@ export function createKeeper(deps: KeeperDeps) {
     if (!(await stillAway(id))) return;
     // Hidden from notifications before anything slow. Only while there is something to take away: the
     // notifications of whoever signed in after them stay on later runs.
-    await share?.forget(id);
+    await unshare(id);
     if (await hasFiles(id)) await deps.dismissNotifications();
     await deps.close(id, before, false);
     const now = await settle(id);
@@ -307,6 +314,7 @@ export function createKeeper(deps: KeeperDeps) {
         const last = await native.passcode();
         if (last === "none") {
           const held = await hasMessages(id);
+          if (!(await stillAway(id))) return;
           await erase(id, { notice: "noPasscode", held, answers: !held });
         } else if (last === "set") await lockNow(id);
         return;
@@ -429,16 +437,25 @@ export function createKeeper(deps: KeeperDeps) {
      */
     end: (id: string, how: "keep" | "delete") =>
       leave(id, async (before) => {
-        await share?.forget(id);
+        await unshare(id);
         await deps.dismissNotifications();
         ended.set(id, await sessionOf(id));
+        if (how === "delete") {
+          // Written first, so a delete cut short is finished by the next sweep. Their own choice, so
+          // there is nothing to tell them later.
+          const device = await files(id).device().catch(() => null);
+          await update(id, (r) => ({
+            deleting: true,
+            notice: null,
+            stale: [...new Set([...r.stale, ...[r.deviceId, device?.deviceId].filter((d) => d != null)])],
+          }));
+        }
         await deps.close(id, before, true);
+        if (how === "delete") return erase(id);
         const now = await settle(id);
-        const empty = now.state === "open" && !(await hasMessages(id));
-        if (how === "delete" || empty) {
-          // Their own choice, so there is nothing to tell them later.
+        if (now.state === "open" && !(await hasMessages(id))) {
           await update(id, () => ({ notice: null }));
-          return erase(id, { answers: how !== "delete" });
+          return erase(id, { answers: true });
         }
         if (now.state === "open" && (await native.passcode()) === "set") await lockNow(id);
         // Told even when nothing could be locked: a later sweep locks with no sign-in left to tell the server with.
@@ -450,7 +467,7 @@ export function createKeeper(deps: KeeperDeps) {
     /** Deletes everything, with the account. */
     forget: (id: string) =>
       leave(id, async (before) => {
-        await share?.forget(id);
+        await unshare(id);
         await deps.dismissNotifications();
         ended.set(id, await sessionOf(id));
         await update(id, () => ({ deleting: true, notice: null }));

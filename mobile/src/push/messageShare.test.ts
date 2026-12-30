@@ -53,6 +53,18 @@ describe("the details a pushed message is opened with", () => {
     });
   });
 
+  it("after a restart, keeps the person signed in while forgetting someone else's key", async () => {
+    const { folder, keychain, files, keys } = fakes();
+    const other = "b0000000-0000-0000-0000-000000000002";
+    await createMessageShare(folder, keychain)!.open(PERSON, new Uint8Array([1]));
+    keys.set(`${GROUP}/${shareKeyName(other)}`, "Ag==");
+    await createMessageShare(folder, keychain)!.forget(other, true);
+    expect(keys.has(`${GROUP}/${shareKeyName(other)}`)).toBe(false);
+    expect(JSON.parse(files.get("current.json")!)).toEqual({ v: 1, profileId: PERSON });
+    await createMessageShare(folder, keychain)!.forget(PERSON);
+    expect(files.has("current.json")).toBe(false);
+  });
+
   it("forgets the key and who is signed in", async () => {
     const { folder, keychain, files, keys } = fakes();
     const share = createMessageShare(folder, keychain)!;

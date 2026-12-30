@@ -33,8 +33,12 @@ export type MessageShare = {
   open(profileId: string, storeKey: Uint8Array): Promise<void>;
   /** After the conversation list is built: what a push from each one shows. */
   names(profileId: string, conversations: SharedConversation[], people: Record<string, string>): Promise<void>;
-  /** Once the person isn't signed in; their folder goes when their messages are locked or deleted. Someone else's stays. */
-  forget(profileId: string): Promise<void>;
+  /**
+   * Once the person isn't signed in; their folder goes when their messages are locked or deleted. Someone else's stays,
+   * and with `someoneElse` signed in so does whoever this app hasn't named since it started: without the
+   * person's key, naming them opens nothing.
+   */
+  forget(profileId: string, someoneElse?: boolean): Promise<void>;
   /** While nobody is signed in: a push has nobody to open for. */
   clear(): Promise<void>;
 };
@@ -101,10 +105,10 @@ export function createMessageShare(folder: ShareFolder | null, keychain: ShareKe
       });
     },
 
-    async forget(profileId) {
+    async forget(profileId, someoneElse = false) {
       // Separate, so a key that will not delete still leaves the extension no current person.
       await quietly("share_forget", () => keychain.remove(shareKeyName(profileId), group));
-      if (current !== null && current !== profileId) return;
+      if (current === null ? someoneElse : current !== profileId) return;
       lastNames = null;
       current = null;
       await quietly("share_forget", () => folder.sharedRemove(CURRENT));

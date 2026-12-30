@@ -1138,8 +1138,9 @@ than ids and counts.
 registered them. Any other phone gets the push without the ciphertext, so it can
 only show "New message", even before the app has run and locked anything. A
 failed answer counts as signed out: a mistake then costs the text and not the
-notification. A phone registered before sign-ins were recorded counts while its
-person has any sign-in, until the app next registers it.
+notification. A phone with no recorded sign-in counts as signed out, so one
+registered before sign-ins were recorded gets no message text until the app next
+registers it.
 
 **Mute is the server's to apply, for now.** The ticket wanted mute decided
 on the phone, so that a mention in a muted conversation still shows. Hiding a

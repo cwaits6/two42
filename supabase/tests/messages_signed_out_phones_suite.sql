@@ -168,16 +168,16 @@ select is((select session_id from public.push_devices where expo_push_token = 'E
 insert into public.push_devices (org_id, profile_id, expo_push_token, platform)
 values (pg_temp.fx('org'), pg_temp.fx('ann'), 'ExponentPushToken[old]', 'ios');
 
-select is(pg_temp.live(), 'ExponentPushToken[ann], ExponentPushToken[old]',
-  'a live sign-in and a phone not registered since count; one past its end does not');
+select is(pg_temp.live(), 'ExponentPushToken[ann]',
+  'only a live sign-in counts: not one past its end, nor a phone with no recorded sign-in');
 select is(pg_temp.live('other_org'), '', 'another church''s phones are never named');
 
 delete from auth.sessions where id = pg_temp.fx('session');
-select is(pg_temp.live(), 'ExponentPushToken[old]', 'a phone whose own sign-in ended doesn''t count while she is signed in on another');
+select is(pg_temp.live(), '', 'a phone whose own sign-in ended doesn''t count while she is signed in on another');
 select pg_temp.ask(pg_temp.fx('ann'), $$select public.register_push_device('ExponentPushToken[ann]', 'ios')$$, pg_temp.fx('second_session'));
-select is(pg_temp.live(), 'ExponentPushToken[ann], ExponentPushToken[old]', 'registering again moves it to the new sign-in');
+select is(pg_temp.live(), 'ExponentPushToken[ann]', 'registering again moves it to the new sign-in');
 delete from auth.sessions where id = pg_temp.fx('second_session');
-select is(pg_temp.live(), '', 'once her sign-ins have ended, neither phone counts');
+select is(pg_temp.live(), '', 'once her sign-ins have ended, it doesn''t count');
 
 select ok(not has_function_privilege('authenticated', 'public.push_devices_signed_in(uuid, text[])', 'execute')
   and not has_function_privilege('anon', 'public.push_devices_signed_in(uuid, text[])', 'execute')

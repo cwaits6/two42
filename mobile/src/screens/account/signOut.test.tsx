@@ -86,6 +86,15 @@ describe("the sign-out page", () => {
     expect(signOut).toHaveBeenCalledWith({ deleteMessages: deletes });
   });
 
+  it("signs nobody out when the check at the tap fails, and reads again", async () => {
+    await show("lock");
+    signOutChoice.mockRejectedValueOnce(new Error("disk"));
+    signOutChoice.mockResolvedValue("delete");
+    await fireEvent.press(screen.getByTestId("sign-out-confirm"));
+    expect(signOut).not.toHaveBeenCalled();
+    expect(await screen.findByText(DELETES)).toBeTruthy();
+  });
+
   it("offers no sign-out while it can't say what would happen to the messages, and reads again on request", async () => {
     signOutChoice.mockRejectedValueOnce(new Error("disk"));
     signOutChoice.mockResolvedValue("lock");

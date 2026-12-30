@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 
 import type { MessagesNotices as Notices } from "@/data/messages/types";
@@ -20,21 +20,28 @@ const NONE: Notices = { notice: null, warning: "none" };
  */
 export function useMessagesNotices(viewer: Viewer): { notices: Notices; dismiss: () => void } {
   const [shown, setShown] = useState<{ user: string; notices: Notices }>({ user: viewer.userId, notices: NONE });
+  // A read that started before Dismiss must not bring the warning back.
+  const dismissals = useRef(0);
   useFocusEffect(
     useCallback(() => {
       let live = true;
-      const read = (visit: boolean) =>
-        backend.messagesNotices(viewer).then(
+      const read = (visit: boolean) => {
+        const at = dismissals.current;
+        return backend.messagesNotices(viewer).then(
           (next) => {
             if (!live) return;
             setShown((last) => ({
               user: viewer.userId,
-              notices: { ...next, notice: next.notice ?? (visit || last.user !== viewer.userId ? null : last.notices.notice) },
+              notices: {
+                notice: next.notice ?? (visit || last.user !== viewer.userId ? null : last.notices.notice),
+                warning: at === dismissals.current ? next.warning : "none",
+              },
             }));
             if (next.notice) void backend.noticeShown(viewer).catch(() => undefined);
           },
           () => undefined,
         );
+      };
       void read(true);
       const subscription = AppState.addEventListener("change", (state) => {
         if (state === "active") void read(false);
@@ -46,8 +53,13 @@ export function useMessagesNotices(viewer: Viewer): { notices: Notices; dismiss:
     }, [viewer]),
   );
   const dismiss = useCallback(() => {
-    setShown((last) => ({ ...last, notices: { ...last.notices, warning: "none" } }));
-    void backend.dismissPasscodeWarning(viewer).catch(() => undefined);
+    const hide = () => {
+      dismissals.current += 1;
+      setShown((last) => ({ ...last, notices: { ...last.notices, warning: "none" } }));
+    };
+    hide();
+    // Again once it is saved, for a read that started in between.
+    void backend.dismissPasscodeWarning(viewer).then(hide, () => undefined);
   }, [viewer]);
   return { notices: shown.user === viewer.userId ? shown.notices : NONE, dismiss };
 }
