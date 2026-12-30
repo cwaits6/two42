@@ -505,6 +505,7 @@ meet:
 | `steps/back-to-tab.yaml` | Back until a tab's first screen | The same |
 | `steps/open-switcher.yaml` | The group chip | The menu button, then the drawer's switcher |
 | `steps/wait-for-tab.yaml` | Waits for the group chip | Waits for the menu button |
+| `steps/sign-in-again.yaml` | Signs in after a sign-out, without a restart | The same |
 | `steps/keyboard-open.yaml` | Waits for the keyboard's return key | Waits until a key of the keyboard is on the screen |
 | `steps/keyboard-closed.yaml` | Waits until the return key is gone | Waits until no key of the keyboard is on the screen |
 | `steps/more-choices.yaml` | Nothing: a sheet lists every choice | Taps More in the system dialog, which holds two choices |

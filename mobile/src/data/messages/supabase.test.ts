@@ -18,6 +18,12 @@ jest.mock("expo-crypto", () => ({
 jest.mock("./photosNative", () => ({ nativePhotoDeps: () => null }));
 jest.mock("./server", () => ({ ...jest.requireActual("./server"), createMessagesServer: () => mockPhone.current!.server }));
 jest.mock("./devMls", () => ({ messagesMls: () => mockPhone.current!.mls }));
+jest.mock("@/data/supabaseClient", () => ({ savedSession: async () => mockPhone.current!.saved.value }));
+jest.mock("../../../modules/two42-lock", () => ({
+  get nativeLock() {
+    return mockPhone.current!.lock.native;
+  },
+}));
 jest.mock("../../../modules/two42-mls", () => ({}));
 jest.mock("../../../modules/two42-files", () => ({
   get messagesFolder() {

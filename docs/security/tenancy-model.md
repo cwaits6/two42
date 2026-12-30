@@ -1472,6 +1472,13 @@ devices. A device id that exists is never re-pointed: registering it again
 succeeds only for its owner with the same key. A person reads only their own
 rows.
 
+A phone someone signed out of by hand keeps its row, with the time in
+`signed_out_at`, set only by its owner through `device_set_signed_out()`.
+`private.remove_signed_out_devices()` deletes it after 90 days, by the row's own
+id and `org_id`. A push to a phone whose sign-in has ended goes without the
+encrypted message: `push_devices_signed_in()` answers for one church's rows only,
+by `_org_id`.
+
 To add a device to a conversation, another device needs one of its **key
 packages**: one-time public material the device uploads in batches
 (`key_packages_upload()`, at most 100 unclaimed per device; a package the

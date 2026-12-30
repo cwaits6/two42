@@ -1,57 +1,67 @@
 import type { SessionState } from "@/auth/session";
 import { createStore } from "@/shared/store";
 
-import { forgetMessagesOnSignOut } from "./forgetMessages";
+import { sweepMessages } from "./forgetMessages";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const signedIn = (userId: string): SessionState => ({ status: "signedIn", userId, recovering: false });
 
-describe("forgetMessagesOnSignOut", () => {
-  it("deletes a member's messages when the phone signs out", () => {
-    const session = createStore<SessionState>({ status: "loading" });
-    const forget = jest.fn(async () => {});
-    forgetMessagesOnSignOut(session, forget);
+function started(initial: SessionState = { status: "loading" }) {
+  const session = createStore<SessionState>(initial);
+  const listeners = new Set<(active: boolean) => void>();
+  const foreground = {
+    listen(onChange: (active: boolean) => void) {
+      listeners.add(onChange);
+      return () => listeners.delete(onChange);
+    },
+  };
+  const sweep = jest.fn(async () => {});
+  const stop = sweepMessages(session, foreground, sweep);
+  return { session, sweep, stop, setActive: (active: boolean) => listeners.forEach((listener) => listener(active)) };
+}
+
+describe("sweepMessages", () => {
+  it("looks when the phone signs out", () => {
+    const { session, sweep } = started();
     session.set(signedIn(A));
-    expect(forget).not.toHaveBeenCalled();
+    sweep.mockClear();
     session.set({ status: "signedOut" });
-    expect(forget).toHaveBeenCalledTimes(1);
-    expect(forget).toHaveBeenCalledWith(A);
+    expect(sweep).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps them across a token refresh, and deletes them when another account signs in", () => {
-    const session = createStore<SessionState>({ status: "loading" });
-    const forget = jest.fn(async () => {});
-    forgetMessagesOnSignOut(session, forget);
-    session.set(signedIn(A));
-    session.set(signedIn(A));
-    expect(forget).not.toHaveBeenCalled();
+  it("looks when another account signs in", () => {
+    const { session, sweep } = started(signedIn(A));
+    sweep.mockClear();
     session.set(signedIn(B));
-    expect(forget).toHaveBeenCalledWith(A);
+    expect(sweep).toHaveBeenCalledTimes(1);
   });
 
-  it("tries a failed deletion again on the next change of session, until it succeeds", async () => {
-    const session = createStore<SessionState>({ status: "loading" });
-    const forget = jest.fn<Promise<void>, [string]>().mockRejectedValueOnce(new Error("busy")).mockResolvedValue(undefined);
-    forgetMessagesOnSignOut(session, forget);
-    session.set(signedIn(A));
+  it("looks again on the next change of session after one that failed", async () => {
+    const { session, sweep } = started(signedIn(A));
+    sweep.mockRejectedValueOnce(new Error("busy"));
     session.set({ status: "signedOut" });
     await Promise.resolve();
-    await Promise.resolve();
     session.set(signedIn(B));
-    expect(forget).toHaveBeenCalledTimes(2);
-    expect(forget).toHaveBeenLastCalledWith(A);
-    await Promise.resolve();
-    await Promise.resolve();
-    session.set(signedIn(B));
-    expect(forget).toHaveBeenCalledTimes(2);
+    expect(sweep).toHaveBeenCalledTimes(3);
   });
 
-  it("does nothing for a phone that starts signed out", () => {
-    const session = createStore<SessionState>({ status: "loading" });
-    const forget = jest.fn(async () => {});
-    forgetMessagesOnSignOut(session, forget);
+  it("looks for a phone that starts signed out, since a sign-in can have ended while the app was closed", () => {
+    const { session, sweep } = started();
+    expect(sweep).not.toHaveBeenCalled();
     session.set({ status: "signedOut" });
-    expect(forget).not.toHaveBeenCalled();
+    expect(sweep).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks each time the app comes to the front, and not when it leaves", () => {
+    const { sweep, setActive, stop } = started({ status: "signedOut" });
+    sweep.mockClear();
+    setActive(false);
+    expect(sweep).not.toHaveBeenCalled();
+    setActive(true);
+    expect(sweep).toHaveBeenCalledTimes(1);
+    stop();
+    setActive(true);
+    expect(sweep).toHaveBeenCalledTimes(1);
   });
 });

@@ -19,7 +19,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/services", () => ({
   account: { signInEmail: jest.fn(async () => "henry@example.test") },
-  backend: { exportOwnData: jest.fn(), exportMessages: jest.fn() },
+  backend: { ...jest.requireActual("@/screens/messages/lock/testOpenLock").openLock(), exportOwnData: jest.fn(), exportMessages: jest.fn() },
   session: { get: jest.fn(() => ({ status: "signedIn", userId: "u1", recovering: false })) },
 }));
 jest.mock("@/screens/messages/messagesState", () => ({ useMessagesEnabled: () => mockMessagesOn }));

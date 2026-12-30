@@ -7,7 +7,11 @@
 # tab with Seen, who has seen it and a leader's removal, New message for a chat,
 # the same list after a group switch, and Message on a Directory entry. The
 # first open offers the backup, and Not now skips it with no warning;
-# messages-backup.yaml then turns it on in Settings › Messages backup.
+# messages-backup.yaml then turns it on in Settings › Messages backup. Last, the
+# person signs out, which says the messages stay locked on the phone, and signs in
+# again: Messages says they are locked, and Try again brings the list back.
+# The demo asks for no Face ID and reads as canceled at sign-in, so the real
+# prompt is checked on a real iPhone.
 # The demo build has no keys: its conversations are fixtures, and the message
 # "fail" is the one the demo refuses once. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -501,3 +505,66 @@ appId: app.two42.mobile
     file: messages-backup.yaml
     env:
       SHOT: ${SHOT}
+# Sign out from Profile, whose first page has no back button. Cancel stays signed in.
+- runFlow: steps/back-to-tab.yaml
+- scrollUntilVisible:
+    element:
+      id: "profile-sign-out"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-sign-out"
+- extendedWaitUntil:
+    visible:
+      id: "sign-out-lock"
+    timeout: 30000
+- assertVisible: "Sign out of two42\\?"
+- assertVisible: "Your messages stay locked on this phone for 90 days\\. If you remove the phone's passcode, they can't be opened again\\."
+- assertVisible: "Delete my messages from this phone.*"
+- takeScreenshot: ${SHOT}-14-sign-out
+- scrollUntilVisible:
+    element:
+      id: "sign-out-cancel"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "sign-out-cancel"
+- extendedWaitUntil:
+    visible:
+      id: "profile-sign-out"
+    timeout: 30000
+- tapOn:
+    id: "profile-sign-out"
+- extendedWaitUntil:
+    visible:
+      id: "sign-out-lock"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "sign-out-confirm"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "sign-out-confirm"
+- runFlow: steps/sign-in-again.yaml
+- runFlow: steps/wait-for-tab.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "messages-unlock"
+    timeout: 60000
+- assertVisible: "Your messages are locked on this phone\\."
+- takeScreenshot: ${SHOT}-15-locked
+- tapOn:
+    id: "messages-unlock"
+- extendedWaitUntil:
+    visible:
+      id: "messages-row-ce000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-16-unlocked

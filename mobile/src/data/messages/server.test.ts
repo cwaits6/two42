@@ -38,6 +38,17 @@ describe("the Messages server calls", () => {
     await expect(server(() => ok(null)).server.enabled(ORG)).rejects.toBeInstanceOf(ReadError);
   });
 
+  it("tells the server only which phone was signed out and when, or that it is in use again", async () => {
+    const { server: s, statements } = server(() => ok(null));
+    await expect(s.setSignedOut(DEVICE, "2027-01-02T03:04:05.000Z")).resolves.toBe(true);
+    await expect(s.setSignedOut(DEVICE, null)).resolves.toBe(true);
+    expect(statements.map((x) => [x.table, x.values])).toEqual([
+      ["device_set_signed_out", { _device_id: DEVICE, _locked_at: "2027-01-02T03:04:05.000Z" }],
+      ["device_set_signed_out", { _device_id: DEVICE, _locked_at: null }],
+    ]);
+    await expect(server(() => failed("MS006")).server.setSignedOut(DEVICE, null)).resolves.toBe(false);
+  });
+
   it("lists direct messages and chats with who started each, and each group's and team's chat with whose it is", async () => {
     const { server: s, statements } = server((statement) =>
       statement.table === "conversation_list"

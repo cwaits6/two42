@@ -34,6 +34,7 @@ says.
 | Each person's read point in each conversation, as a sequence number, and whether they muted it | What kind of message a row is: text, a photo, a mention, a reaction, an edit, a delete, Seen or Typing… all look the same, but for the notify mark |
 | Whether the sender's phone marked a row worth a notification (`mls_messages.notify`): set on a new text, photo or mention, never on an edit, a delete, a reaction, Seen or Typing… It says only that the row is worth a notification, never its text, who wrote it in the chat or whom it mentions; the server already knew which device sent it | |
 | Each device's public credential key and public key packages, and who claimed each package for which conversation | Any private key, and any device's saved state |
+| When a phone was signed out by hand, whether a phone's sign-in still exists, and which sign-in a phone's notifications belong to | The key that locks a signed-out person's messages, or anything that helps open them |
 | Who blocked whom | |
 | Membership changes waiting for a commit | |
 | **A message someone reported**: the readable copy their phone sent, with their note, up to five earlier messages of the same conversation and the message's photos | |
@@ -46,7 +47,8 @@ The left column, table by table:
 | `conversations` | kind, the group, team or event it belongs to, the pair of ids of a direct message, who started it, the current epoch and the newest sequence number. No name. |
 | `conversation_members` | who is in a direct message or chat, who added them, when they joined and left, their read point and mute |
 | `event_chat_people` | who the phones were last told is in an event's chat, and the last row stored before each came into it; a client reads only its own, through `event_chats()` |
-| `devices` | person, a device id the phone chose, the MLS credential's public key, first and last seen |
+| `devices` | person, a device id the phone chose, the MLS credential's public key, first and last seen, and `signed_out_at`: when the person signed out by hand on it, empty while it is in use |
+| `push_devices` | the phone's push token and switches, and `session_id`: which sign-in registered it |
 | `key_packages` | device, the public key package, when it was uploaded, and when, by whom and for which conversation it was claimed |
 | `mls_messages` | conversation, sequence number, sender device, content type, epoch, ciphertext, the recipient device of a welcome, when it was stored, and the notify mark |
 | `mls_message_senders` | who sent each message, kept when the device is removed and deleted with their account, so a person can't report their own message; no client reads it |
@@ -142,9 +144,14 @@ who also changes what the server sends can do).
   first unlock the store's key is readable by the app even while the phone is
   locked, so a push can be opened; an attacker who can run code on the phone
   can read it too.
-- **What the person does.** Signing out on the phone deletes the store, its
-  key and the saved messages, and removes the device from the server.
-  Deleting the account removes every one of its devices. No screen yet
+- **Signed out.** The messages are locked with a key only the phone's Secure
+  Enclave can use, after Face ID, Touch ID or the passcode. "Signed out" below
+  says what is within reach and when.
+- **What the person does.** Signing out on the phone locks what it holds, and
+  the server drops the device 90 days later. Choosing to delete the messages
+  while signing out, or signing out on a phone with no passcode, deletes them and
+  removes the device at once. Deleting the account removes every one of its
+  devices. No screen yet
   removes a lost phone from another phone; until one does, a lost phone that
   is still signed in keeps receiving. Once the server drops a device, the
   remaining members commit its removal: from the next epoch it cannot open
@@ -410,7 +417,7 @@ decided" says where.
   restart too, until the app calls `forgetOpened` for the group once the text
   is in its own file. An app stopped between the two opens the same rows
   again and loses nothing. The text sits in the encrypted store meanwhile,
-  overwritten when it is deleted, and goes with the store at sign-out. A
+  overwritten when it is deleted, and is sealed with the store at sign-out. A
   commit is kept the same way: what it came to, its kind and the epoch after
   it, returns for the same bytes until `forgetOpened`, so an app stopped after
   applying a commit but before saving its file still moves to that epoch.
@@ -838,12 +845,14 @@ stored before each person last came in, `event_chats()` gives them their own,
 and their phone deletes every message up to it and opens none of those rows.
 What they send and read after it stays, whenever the commits land.
 
-**When Messages opens.** A phone that has set Messages up before opens its
-session when the app starts and each time it returns to the front, without
-the Messages tab being shown, so the membership changes the server queued
-are committed by whichever member's phone is next in front. A phone that
-never has makes no keys there: the first open of Messages, or of a chat,
-does that.
+**When Messages opens.** A phone opens its session when the app starts and
+each time it returns to the front, without the Messages tab being shown, so
+the membership changes the server queued are committed by whichever member's
+phone is next in front. A phone that never set Messages up does it there too,
+at sign-in, so the first message to it and its notification arrive before the
+tab is ever opened. Two things hold it back: messages locked on this phone
+("Signed out" below), and a build without the lock module, which today is any
+Android build, where Messages doesn't open at all.
 
 **History.** A device opens what was sent after it joined; MLS gives it keys
 from the epoch it joins and none before. A person added to a chat later, or a
@@ -985,13 +994,17 @@ saved): one JSON file per conversation under
 store. The folder is left out of iCloud and computer backups and protected
 by iOS Data Protection until the first unlock after a restart; the app adds
 no encryption of its own to these files. They are never in AsyncStorage or
-the cache. Signing out, leaving a chat, being removed from a group or team
-(for its chat) and deleting the account delete them, and signing out also
-deletes the store and its key. The native code
+the cache. Leaving a chat, being removed from a group or team (for its chat)
+and deleting the account delete them. Signing out seals them, the store and its
+key ("Signed out" below). The native code
 for the folder is `mobile/modules/two42-files`, iOS only; Android has no
 such folder yet, so Messages does not open there.
 
 **Known limits of the first version.**
+
+- A phone signed out for more than 84 days can't be added to a conversation
+  that starts after its last key packages ran out (item 2 below). The
+  conversations it is in are not affected.
 
 - The sender check needs the server's list of devices for the
   conversation. A message whose device the server removed before this phone
@@ -1008,6 +1021,80 @@ such folder yet, so Messages does not open there.
   was sent. A phone that catches up after the leader stepped down ignores a
   removal the other phones applied. Closing that needs a server record of
   removals.
+
+## Signed out
+
+Signing out keeps a person's messages on the phone, locked, so signing back in
+on it needs no backup. `mobile/src/data/messages/lock.ts` holds the rules and
+`mobile/modules/two42-lock` the native code.
+
+**What is locked.** Everything the phone holds for the person: the opened
+messages, the photos, the MLS store, the store's key, the Messages key and its
+id. Each file is sealed with AES-GCM under one random 256-bit key, bound to the
+person, the time and its place, and read back before the readable copy is
+deleted. Conversation ids are in the sealed index, not in file names.
+
+**The key.** The random key is wrapped to a P-256 key made in the phone's Secure
+Enclave. Wrapping uses the public half, so locking never asks for anything.
+Unwrapping needs Face ID, Touch ID or the passcode. iOS deletes the enclave key
+when the passcode is removed, and a new passcode doesn't bring it back. two42
+holds no part of the key, and the server has nothing that helps open the lock.
+
+**When it happens.** Signing out by hand locks at once, then tells the server
+the time (`devices.signed_out_at`). A sign-in that ended on its own is found the
+next time the app runs, by the saved sign-in being gone from the keychain. An
+offline start with an expired token is not that: auth-js reports nobody signed in
+but keeps the saved sign-in, and a keychain that can't be read decides nothing.
+
+**Signing back in.** The phone asks once. After the prompt everything is put
+back, the same device carries on and catches up, and the server is told the
+phone is in use. The device stayed registered, so what was sent meanwhile was
+encrypted to it. Canceling deletes nothing: Messages shows a locked line with
+**Try again**, and the lock's first day stays. While the messages are locked
+nothing opens a session, so no second device is made.
+
+**When a lock ends for good.** After 90 days, counted by the phone against the
+latest time it has seen, so a clock set back adds nothing; when the passcode was
+removed; or when the server says the account is gone. The app then deletes the
+sealed files, says why once, and sets the phone up as new. A nightly job deletes
+the `devices` row of a phone signed out by hand 90 days ago, which queues its
+removal from each conversation. A sign-in that ended on its own reports no date,
+so its device stays until the person signs in there again.
+
+**A phone with no passcode** has nothing for the enclave key to depend on, so it
+can't lock. Signing out by hand deletes the messages, after the page says so. For
+a sign-in that ended on its own, the app first asks `sign_in_state()`, with no
+session, and deletes only on `ended` or `no_account`. Any other answer deletes
+nothing, hides the messages and asks again on the next run. The passcode is read
+again just before acting, so one set meanwhile locks instead.
+
+**What someone holding the signed-out phone can reach.**
+
+| State | Reachable | Not reachable |
+| --- | --- | --- |
+| Locked | The sealed files, and a record of the person's id, the device id, the sign-in's id and dates | Messages, names, conversation ids and every key |
+| Locked, and they know the passcode | In the app, nothing without that person's sign-in. Someone who can also run changed code on the phone could show the prompt, pass it and read the messages | |
+| The sign-in ended on its own and the app hasn't run since | The readable files and keys, as while signed in: behind the phone's own lock and its first-unlock protection | The text of notifications sent after the server ended the sign-in |
+| The same, with no passcode | The same, with no phone lock in the way. The early warning in Messages is for this | The same |
+| No passcode, and the server's answer is still unclear | The readable files, by reading the phone's storage. The app shows none of it, and the notification extension has no key | |
+| Deleted, past 90 days once the app has run, or the passcode removed | Nothing of the messages | Everything |
+
+Only the phone can delete what it holds, so the 90 days and a deleted account
+take effect on it the next time the app runs there.
+
+Someone else who signs in on the phone sees nothing of it: every answer the app
+gives them is the one a phone nobody else used gives, and a test compares the
+two. What stays on the disk is a folder named by the first person's id, which the
+app never shows.
+
+`sign_in_state()` answers anyone who asks, in one word, about a pair of ids. Both
+are random UUIDs only the phone and the server hold, so it lists nobody. Nothing
+logs a key, and `open` is the only call that returns one.
+
+**What is checked, and where.** `messages.lock.test.ts` runs the rules on a
+stand-in for the native module, `messages_signed_out_phones_suite.sql` the
+server's side, and the type check and sealing of the Swift ran on a Mac. The
+enclave key and the prompt run only on a real iPhone.
 
 ## Pushes
 
@@ -1026,6 +1113,14 @@ extension below, and its data carries the conversation id, the sequence
 number and the ciphertext in base64; a row too long for Apple's
 4 KB limit goes without its ciphertext. Nothing the server logs holds more
 than ids and counts.
+
+**A phone that was signed out.** Just before each batch goes, the function asks
+`push_devices_signed_in()` which of its phones still have the sign-in that
+registered them. Any other phone gets the push without the ciphertext, so it can
+only show "New message", even before the app has run and locked anything. A
+failed answer counts as signed out: a mistake then costs the text and not the
+notification. A phone registered before sign-ins were recorded counts while its
+person has any sign-in, until the app next registers it.
 
 **Mute is the server's to apply, for now.** The ticket wanted mute decided
 on the phone, so that a mention in a muted conversation still shows. Hiding a
@@ -1066,7 +1161,8 @@ app's store:
   conversation list is built), and the store's key, in a keychain item of the
   app group (`mls.push.<profile>`), with the same
   `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` protection as the key itself.
-  Signing out deletes all three with the store.
+  Signing out deletes all three first, before anything slower. After a sign-in
+  that ended on its own, the app does that when it next runs.
 - The extension copies the store file to its own temporary folder, opens the
   copy with the shared key, opens the one row, and deletes the copy. The
   copy is taken only while no journal is beside the store, and thrown away if
@@ -1111,7 +1207,7 @@ received it did.
 random bits from the module's random number generator. The phone keeps a copy
 in the keychain (`msg-backup-<profile id>`,
 `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`), so it can keep the backup current; it
-is deleted at sign-out. While backup is on, Settings shows it to copy, share or
+is sealed with the messages at sign-out. While backup is on, Settings shows it to copy, share or
 write down, to anyone who has the unlocked phone, who can already read the
 messages. The key reaches the server only sealed for a passkey, and is never
 logged. Earlier versions of the app saved it as a website password under the
@@ -1239,8 +1335,10 @@ for signing in. Deleting the person deletes the row with the profile.
    whether phones check each commit against the pending changes the server
    lists before applying it.
 2. **Key package refill and lifetime.** When a phone uploads more, and how
-   long a package lives (OpenMLS's default is about three months). The server
-   keeps claimed and unclaimed packages until their device goes.
+   long a package lives (OpenMLS's default is 84 days). The server keeps claimed
+   and unclaimed packages until their device goes. A phone that isn't opened, or
+   is signed out, for longer than that after its last upload can't be added to a
+   conversation started in the meantime.
 3. **A conversation nobody can commit to.** If every device that holds a
    conversation's keys is gone, nobody can add the people who remain. Decide
    how such a conversation starts again.
@@ -1255,5 +1353,5 @@ for signing in. Deleting the person deletes the row with the profile.
 7. **Moving to OpenMLS 0.10** when it is released, before Messages ships
    rather than after. It brings a newer storage provider and SQLite.
 8. **Removing a lost phone from another phone.** Only signing out on the
-   phone itself, or deleting the account, removes a device today ("Threat
-   model").
+   phone itself, which removes it at once or after 90 days, or deleting the
+   account, removes a device today ("Threat model").

@@ -23,6 +23,7 @@ import { AnnouncementCard } from "./AnnouncementCard";
 import { useEventChanges } from "./calendar/eventChanges";
 import { EventRow } from "./EventRow";
 import { NoticeCard } from "./home/NoticeCard";
+import { RestoreMessagesCard } from "./home/RestoreMessagesCard";
 import { TabHeader } from "./TabHeader";
 
 function GroupTile({ group }: { group: GroupMembership }) {
@@ -105,6 +106,7 @@ export function AllGroupsHome() {
       <TabHeader title="Home" all />
       <Screen onRefresh={refresh} refreshing={refreshing}>
         <Text variant="largeTitle">{name ? `${greeting()}, ${name}` : greeting()}</Text>
+        <RestoreMessagesCard />
         {state.status === "loading" ? <Loading label="Loading your groups" /> : null}
         {state.status === "failed" ? <Failed what="your groups' activity" reference={state.reference} onRetry={reload} /> : null}
         {data ? (

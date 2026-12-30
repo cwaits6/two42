@@ -21,5 +21,6 @@ a folder out of backups, which is why this exists.
 iPhone only. `messagesFolder` is null elsewhere, and Messages says it isn't
 available on that phone.
 
-`src/data/messages/files.ts` is the only caller. `attributes(path)` returns
+`src/data/messages/files.ts` is the only caller. `two42-lock` reads and writes the
+same folders itself, to seal a signed-out person's files under `locks/`. `attributes(path)` returns
 the backup flag and the protection class, for checking on a device.

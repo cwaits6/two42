@@ -30,6 +30,7 @@ jest.mock("@/services", () => {
   return {
     session: createStore({ status: "signedIn", userId: "u1", recovering: false }),
     backend: {
+      ...jest.requireActual("@/screens/messages/lock/testOpenLock").openLock(),
       viewer: jest.fn(),
       memberships: jest.fn(),
       ownProfile: jest.fn(),
@@ -38,6 +39,7 @@ jest.mock("@/services", () => {
       auth: { getUser: jest.fn() },
     },
     pushDevices: null,
+    signInId: createStore(null),
     activeGroup: { resolve: jest.fn(async (ids: string[]) => ids[0] ?? null), select: jest.fn(), get: jest.fn(() => null) },
   };
 });

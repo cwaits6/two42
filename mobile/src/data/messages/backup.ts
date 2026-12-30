@@ -127,7 +127,8 @@ export function keyBytes(key: string): Uint8Array {
  * `decided`: this phone made the backup, restored it, or started fresh, so it
  * never offers to restore. `keyId`: the random id stored with the backup for
  * the key this phone keeps, never derived from the key. `fresh`: the person
- * chose Start fresh, and this phone has had no backup on since.
+ * chose Start fresh, and this phone has had no backup on since. `notNowOnHome`:
+ * they passed on Home's offer to restore; Messages still asks.
  */
 export type BackupRecord = {
   on: boolean;
@@ -136,9 +137,10 @@ export type BackupRecord = {
   decided: boolean;
   keyId: string | null;
   fresh: boolean;
+  notNowOnHome: boolean;
 };
 
-export const NO_BACKUP_RECORD: BackupRecord = { on: false, offeredAt: null, remindedAt: null, decided: false, keyId: null, fresh: false };
+export const NO_BACKUP_RECORD: BackupRecord = { on: false, offeredAt: null, remindedAt: null, decided: false, keyId: null, fresh: false, notNowOnHome: false };
 
 export function parseBackupRecord(raw: string | null): BackupRecord {
   if (!raw) return { ...NO_BACKUP_RECORD };
@@ -151,6 +153,7 @@ export function parseBackupRecord(raw: string | null): BackupRecord {
       decided: r.decided === true,
       keyId: typeof r.keyId === "string" ? r.keyId : null,
       fresh: r.fresh === true,
+      notNowOnHome: r.notNowOnHome === true,
     };
   } catch {
     return { ...NO_BACKUP_RECORD };

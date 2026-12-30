@@ -7,6 +7,9 @@ import { DEMO_MODE, NO_KEYCHAIN } from "@/config";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
+import { messagesFolder } from "../../modules/two42-files";
+import { nativeLock } from "../../modules/two42-lock";
+import { checkLock } from "../../modules/two42-lock/src/check";
 import { runScenarios, type Report } from "../../modules/two42-mls/src/scenarios";
 
 // Two runs at once would share the scenarios' saved state and fail each
@@ -42,8 +45,24 @@ async function runInScratchFolder(): Promise<Report> {
   }
 }
 
+/** The lock for a signed-out person's messages, which today only the iPhone app has. */
+async function withLockChecked(report: Report): Promise<Report> {
+  if (Platform.OS !== "ios") return report;
+  const name = "Messages lock and open again";
+  try {
+    if (!nativeLock || !messagesFolder) throw new Error("the module is not in this build");
+    const result = await checkLock(nativeLock, messagesFolder, NO_KEYCHAIN);
+    const shown = result === "opened" ? name : `${name} (unavailable here)`;
+    return { ...report, scenarios: [...report.scenarios, { name: shown, passed: true }] };
+  } catch (error) {
+    const failure = error instanceof Error ? error.message : undefined;
+    return { ...report, passed: false, scenarios: [...report.scenarios, { name, passed: false, failure }] };
+  }
+}
+
 function runOnce(): Promise<Report> {
   inFlight ??= runInScratchFolder()
+    .then(withLockChecked)
     .catch(() => failed("The module loads"))
     .then((result) => {
       try {
@@ -63,7 +82,7 @@ function runOnce(): Promise<Report> {
 }
 
 /**
- * Test-only: runs the encryption module's scenarios on this device for the
+ * Test-only: runs the encryption module's scenarios and the lock's on this device for the
  * simulator flow (.maestro/mls.yaml) and shows what passed and how long it
  * took. Only the CI demo build opens it, and nothing links to it.
  */

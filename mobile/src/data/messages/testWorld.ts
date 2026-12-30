@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 
+import type { MessageShare } from "@/push/messageShare";
 import type { Viewer } from "@/data/types";
 
 import { checkedStateName } from "../../../modules/two42-mls/src/stateName";
@@ -8,9 +9,12 @@ import type { SealedKey } from "./backup";
 import type { Mls, Processed } from "./device";
 import { memoryFolder } from "./files";
 import { createMessages, type Foreground } from "./index";
+import type { SavedSession } from "./lock";
 import type { Passkeys } from "./passkey";
 import type { PhotoCrypto, PhotoDisk, PhotoStorage } from "./photos";
 import type { ChatEvent, ChatTitles, Claimed, Listed, MessagesServer, PendingChange, ServerRow, Stored } from "./server";
+import type { SignInAnswer } from "./signInState";
+import { fakeLock } from "./testLock";
 import type { ChatPerson, ConversationKind } from "./types";
 
 // A server and an MLS module for unit tests. The server keeps the rules of the
@@ -239,7 +243,7 @@ type Conversation = {
 /** One church's Messages tables, shared by every phone in a test. */
 export function fakeChurch(people: Record<string, { first: string; last: string }>) {
   const conversations = new Map<string, Conversation>();
-  const devices = new Map<string, { profileId: string; key: Uint8Array; packages: Uint8Array[] }>();
+  const devices = new Map<string, { profileId: string; key: Uint8Array; packages: Uint8Array[]; signedOutAt?: string | null }>();
   const topics = new Map<string, Set<(conversationId: string) => void>>();
   let ids = 0;
   const calls: string[] = [];
@@ -539,7 +543,9 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       async registerDevice(deviceId, key) {
         if (!online.value) return false;
         calls.push("device_register");
-        if (devices.has(deviceId)) return devices.get(deviceId)!.profileId === profileId;
+        const known = devices.get(deviceId);
+        if (known?.profileId === profileId) known.signedOutAt = null;
+        if (known) return known.profileId === profileId;
         devices.set(deviceId, { profileId, key, packages: [] });
         for (const c of conversations.values()) {
           if (readers(c).has(profileId) && c.epoch > 0) c.pending.push({ id: newId(), change: "add", profileId, deviceId });
@@ -547,6 +553,12 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         return true;
       },
       signedInAs: async () => signedInAs.value,
+      async setSignedOut(deviceId, lockedAt) {
+        const d = devices.get(deviceId);
+        if (!online.value || d?.profileId !== profileId) return false;
+        d.signedOutAt = lockedAt;
+        return true;
+      },
       async removeDevice(deviceId) {
         if (!online.value) return false;
         if (devices.get(deviceId)?.profileId !== profileId) return true;
@@ -810,6 +822,8 @@ export function memoryDisk(folder: ReturnType<typeof memoryFolder>): PhotoDisk &
 
 export type Church = ReturnType<typeof fakeChurch>;
 
+const sessionIdOf = (seed: number, n: number) => `${String(seed).padStart(8, "0")}-0000-4000-9000-${String(n).padStart(12, "0")}`;
+
 /** One phone: its own MLS module, keychain and folder, signed in as one member. */
 export function phone(church: Church, profileId: string, seed: number) {
   const folder = memoryFolder();
@@ -822,6 +836,12 @@ export function phone(church: Church, profileId: string, seed: number) {
   };
   const { server, online, loseNextAnswer, refuseBackups, loseBackups, hold, signedInAs, rolesUnreadable, eventsUnreadable } = church.serverFor(profileId);
   const disk = memoryDisk(folder);
+  const lock = fakeLock(folder, stores);
+  /** The sign-in in this phone's keychain. */
+  const saved: { value: SavedSession } = { value: { userId: profileId, sessionId: sessionIdOf(seed, 1) } };
+  let signIns = 1;
+  /** What the server says of a sign-in that is asked about, and whom it was asked about. */
+  const signIn: { answer: SignInAnswer; asked: [string, string | null][] } = { answer: "ended", asked: [] };
   // An app restart drops the old process's live subscriptions, retries and foreground listeners.
   const subscriptions = new Set<() => void>();
   const subscribe = server.subscribe;
@@ -860,6 +880,8 @@ export function phone(church: Church, profileId: string, seed: number) {
   } as Viewer;
   /** What this phone makes and uses passkeys with; null in a build without the module. */
   const passkeys: { value: Passkeys | null } = { value: null };
+  /** What the notification extension is told; null in a build without it. */
+  const share: { value: MessageShare | null } = { value: null };
   const storage = church.storageFor(profileId, viewer.orgId, online);
   const start = () =>
     createMessages({
@@ -868,6 +890,14 @@ export function phone(church: Church, profileId: string, seed: number) {
       folder,
       photos: { crypto: nodePhotoCrypto, disk, storage },
       passkeys: passkeys.value,
+      ...(share.value && { share: share.value }),
+      lock: lock.native,
+      saved: async () => saved.value,
+      signInState: async (...about) => {
+        signIn.asked.push(about);
+        return signIn.answer;
+      },
+      url: "https://two42.test",
       foreground,
       newId: () => `${String(seed).padStart(8, "0")}-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`,
       now: () => clock.now,
@@ -898,7 +928,21 @@ export function phone(church: Church, profileId: string, seed: number) {
     refuseBackups,
     loseBackups,
     passkeys,
+    share,
     signedInAs,
+    lock,
+    saved,
+    signIn,
+    /** The saved sign-in goes from the phone, as when a person signs out or their sign-in ends on its own. */
+    signedOut() {
+      saved.value = "none";
+      signedInAs.value = null;
+    },
+    /** A new sign-in on this phone, by this phone's person unless told otherwise. */
+    signsIn(as = profileId) {
+      saved.value = { userId: as, sessionId: sessionIdOf(seed, (signIns += 1)) };
+      signedInAs.value = as;
+    },
     hold,
     clock,
     /** A new app process on the same phone: the folder, keychain and MLS store stay. */
@@ -926,6 +970,11 @@ export function phone(church: Church, profileId: string, seed: number) {
       }
     },
   };
+}
+
+/** The parts of a phone's lock a `createMessages` made by hand needs, for someone who stays signed in. */
+export function lockDeps(folder: ReturnType<typeof memoryFolder>, stores: Map<string, { open: boolean }>, saved: () => SavedSession) {
+  return { lock: fakeLock(folder, stores).native, saved: async () => saved(), signInState: async () => "unclear" as const, url: "https://two42.test" };
 }
 
 /** Lets every queued step of every phone finish. */

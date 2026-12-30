@@ -13,6 +13,10 @@ sources:
   - "mobile/src/screens/EventDetail.tsx"
   - "mobile/src/ui/PhotoViewer.tsx"
   - "mobile/modules/two42-files/**"
+  - "mobile/modules/two42-lock/**"
+  - "mobile/src/screens/account/SignOut.tsx"
+  - "mobile/src/auth/signOutHere.ts"
+  - "mobile/src/auth/forgetMessages.ts"
   - "mobile/src/push/**"
   - "app/messages/**"
   - "components/messages/**"
@@ -41,7 +45,9 @@ The line "Messages are end-to-end encrypted" appears once, at the top of each co
 
 ## Open Messages
 
-Tap **Messages** at the bottom. The first time, the app sets this phone up for Messages; it takes a moment. Then it offers to back up your messages, so you keep them if you get a new phone: see [Back up your messages](/docs/use/messages-backup). Tap **Turn on backup** and confirm with Face ID, Touch ID or your passcode, or tap **Not now** to skip it. You can turn on backup later in Settings.
+When you sign in, the app sets this phone up for Messages by itself. New messages and their notifications arrive from then on, even before you open **Messages**.
+
+Tap **Messages** at the bottom. The first time, the app offers to back up your messages, so you keep them if you get a new phone: see [Back up your messages](/docs/use/messages-backup). Tap **Turn on backup** and confirm with Face ID, Touch ID or your passcode, or tap **Not now** to skip it. You can turn on backup later in Settings.
 
 The list shows every direct message and chat you are in, and the chats of your groups, teams and events, from all of your groups, newest first. It stays the same when you switch groups. Each row shows the newest message and how many you haven't read.
 
@@ -229,9 +235,47 @@ To leave a chat, tap **Leave chat**, then **Leave chat** again to confirm. The c
 
 Opened messages and photos are kept on your phone, protected by the phone's own encryption, and left out of iCloud and computer backups. A photo you save to your library is a copy outside two42. The server can't give them back: a message can be opened once, by the phones that were in the conversation when it was sent. A photo's key travels inside its message, so the photo's stored file can't be opened without it.
 
-They are deleted from the phone when you sign out, when you leave a chat, when you leave or are removed from a group or team (for its chat), when you are no longer in an event's chat and when you delete your account. A photo whose message is deleted is deleted from the phone too. Signing in again, or on a new phone, starts with no earlier messages.
+When you sign out, they stay on the phone, locked. See [When you sign out](#when-you-sign-out). A new phone starts with no earlier messages, unless you [restore a backup](/docs/use/messages-backup#restore-your-messages-on-a-new-phone).
+
+They are deleted from the phone when you leave a chat, when you leave or are removed from a group or team (for its chat), when you are no longer in an event's chat and when you delete your account. A photo whose message is deleted is deleted from the phone too.
 
 On the server, messages stay encrypted, and no nightly job deletes them. Their server copies are deleted only with their chat: a group's chat or a team's chat is deleted with its group or team, an event's chat with its event or group, and every conversation is deleted with its church. Deleting a message takes it off the phones in the conversation, but its encrypted copy stays on the server.
+
+## When you sign out
+
+Signing out locks your messages on the phone. Nobody can open them until you sign in again on that phone. While you are signed out, no notification shows a message or who sent it.
+
+When you sign back in, your phone asks once for Face ID, Touch ID or your passcode. Your messages are then back, with the ones sent to you meanwhile. There is nothing to restore, and backup is still on if it was on. It works the same after you change or reset your password.
+
+If you cancel, you stay signed in and nothing is deleted. **Messages** says "Your messages are locked on this phone." Tap **Try again** to open them. Until then, notifications don't show a message or who sent it, and new messages wait.
+
+Sometimes a sign-in ends on its own, for example when you sign out or change your password on another phone. Your messages are then locked in the same way, without asking you anything, the next time the app runs.
+
+### Sign out of a phone you share or give away
+
+When you sign out, turn on **Delete my messages from this phone**. Your messages are then deleted from the phone instead of locked. A backup on two42 stays, so you can still [restore it](/docs/use/messages-backup).
+
+The choice, and what signing out does, show only when the phone holds messages of yours.
+
+### On a phone with no passcode
+
+A phone can lock your messages only if it has a passcode. Without one:
+
+- **Messages** says "Set a passcode on this phone, or your messages may be deleted from it if you're signed out." If backup is off, it points to that too. Tap **Dismiss** to hide the line. It goes away by itself once you set a passcode.
+- Signing out deletes your messages from the phone. The app says so first, so you can cancel and set a passcode.
+- If your sign-in ends on its own, the app checks with two42 and deletes them only once two42 confirms that the sign-in ended. The next time you sign in, **Messages** tells you why they are gone.
+
+### After 90 days
+
+Locked messages can't be opened after 90 days, and the app deletes them the next time it runs. The next time you sign in, **Messages** says so once. If you signed out yourself, two42 also takes the phone out of your conversations after 90 days.
+
+### What can't be brought back
+
+- If you remove the phone's passcode while your messages are locked, they can't be opened again, even if you set a new passcode.
+- Messages sent while you were signed out can't be opened on a phone whose copy was deleted.
+- Your phone holds the only key, so some things happen only when the app next runs on it: locking or deleting your messages after a sign-in ends on its own, deleting them after 90 days, and deleting them after your account is deleted somewhere else.
+
+If your messages are gone from the phone and two42 has a backup, **Home** offers **Restore my messages**.
 
 ## Export your messages
 

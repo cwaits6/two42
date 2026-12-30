@@ -10,6 +10,10 @@ sources:
   - "lib/members/invite.ts"
   - "lib/auth/signOut.ts"
   - "mobile/src/app/sign-in.tsx"
+  - "mobile/src/app/sign-out.tsx"
+  - "mobile/src/app/(member)/profile/sign-out.tsx"
+  - "mobile/src/screens/account/SignOut.tsx"
+  - "mobile/src/auth/signOutHere.ts"
   - "mobile/src/app/forgot-password.tsx"
   - "mobile/src/app/update-password.tsx"
   - "mobile/src/app/(member)/setup/**"
@@ -88,6 +92,15 @@ If your church hasn't approved your account, or a church admin has moved you bac
 ## Sign out
 
 Open the account menu at the bottom of the menu, where your photo and name are, and select **Sign out**.
+
+In the iPhone app, open the profile menu and tap **Sign out** at the end. The app asks **Sign out of two42?** Tap **Sign out** to go on, or **Cancel**. Signing out there also signs you out on your other phones and on the web.
+
+If the phone holds messages of yours, the page also says what happens to them:
+
+- **On a phone with a passcode**, they stay locked on the phone for 90 days. When you sign in again on that phone, it asks once for Face ID, Touch ID or your passcode, and your messages are back. If you share the phone or are giving it away, turn on **Delete my messages from this phone** first.
+- **On a phone with no passcode**, signing out deletes them from the phone. To keep them, tap **Cancel** and set a passcode first.
+
+See [When you sign out](/docs/use/messages#when-you-sign-out) for what the 90 days mean and what can't be brought back.
 
 ## In the iPhone app
 

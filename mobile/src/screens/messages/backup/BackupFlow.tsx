@@ -50,6 +50,8 @@ export function BackupFlow({
   onDone,
   onCancel,
   onHold,
+  startRestore = false,
+  onRestoreStarted,
 }: {
   viewer: Viewer;
   prompt: Prompt;
@@ -60,6 +62,9 @@ export function BackupFlow({
   onCancel?: () => void;
   /** Whether a choice is running or its outcome shows, so another page may not take this one's place. */
   onHold?: (held: boolean) => void;
+  /** Starts the restore by itself: the person already asked for it on Home. One that needs a key still asks for it. */
+  startRestore?: boolean;
+  onRestoreStarted?: () => void;
 }) {
   // `moved` once a step has changed: the first page's focus is the screen's own.
   const [{ step, moved }, setPage] = useState<{ step: Step; moved: boolean }>({
@@ -178,6 +183,18 @@ export function BackupFlow({
       if (result.ok) onDone();
       else notRestored(result);
     });
+
+  const latestRestore = useRef(() => {});
+  useEffect(() => {
+    latestRestore.current = () => {
+      if (step.at === "restore") void restore("passkey", () => backend.restoreWithPasskey(viewer));
+    };
+  });
+  useEffect(() => {
+    if (!startRestore) return;
+    onRestoreStarted?.();
+    latestRestore.current();
+  }, [startRestore, onRestoreStarted]);
 
   const startFresh = (
     <Button

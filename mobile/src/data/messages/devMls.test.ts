@@ -1,6 +1,6 @@
 import { messagesMls, RELOAD_NOTE } from "./devMls";
 import { createMessages } from "./index";
-import { fakeChurch, phone } from "./testWorld";
+import { fakeChurch, lockDeps, phone } from "./testWorld";
 
 const ANN = "a0000000-0000-4000-8000-000000000001";
 
@@ -14,6 +14,7 @@ function annsPhone() {
       mls: messagesMls(ann.mls, ann.folder, dev),
       folder: ann.folder,
       passkeys: null,
+      ...lockDeps(ann.folder, ann.stores, () => ann.saved.value),
       foreground: { active: () => true, listen: () => () => undefined },
       newId: () => `00000001-0000-4000-8000-${String((ids += 1)).padStart(12, "0")}`,
     });

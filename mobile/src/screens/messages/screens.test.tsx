@@ -79,6 +79,7 @@ jest.mock("@/ui/reactions/reactionUsage", () => ({
 }));
 jest.mock("@/services", () => ({
   backend: {
+    ...jest.requireActual("@/screens/messages/lock/testOpenLock").openLock(),
     messagesEnabled: jest.fn(),
     setUpMessages: jest.fn(),
     conversations: jest.fn(),

@@ -1,10 +1,11 @@
-# Signs in as Oliver, whose Messages backup is already stored in the demo, and
-# opens the pages a new phone shows: Restore your messages, the key entry and
-# Start fresh. He starts fresh and skips the offer. Settings › Messages backup
+# Signs in as Oliver, whose Messages backup is already stored in the demo. Home
+# offers to restore it, and Not now there takes only Home's offer away. Then it
+# opens the pages a new phone shows in Messages: Restore your messages, the key
+# entry and Start fresh. He starts fresh and skips the offer. Settings › Messages backup
 # still offers to restore; he turns backup on there instead and says yes to
 # replacing the older one, the one time the demo's server gives no answer, so
 # Backup isn't on yet shows. Last, he signs in on a clean install again, taps
-# Restore my messages and reads a message from before. The demo's passkey shows
+# Restore my messages on Home and reads a message from before. The demo's passkey shows
 # no system sheet, so a real passkey is checked on a real iPhone. tabs.yaml ends
 # with it, so these pages are checked at the largest text size too. SHOT starts
 # the screenshots' names.
@@ -18,6 +19,25 @@ appId: app.two42.mobile
     env:
       EMAIL: oliver.stubbins@example.test
 - runFlow: wait-for-home.yaml
+- scrollUntilVisible:
+    element:
+      id: "home-restore-messages-start"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-restore-0-home
+- scrollUntilVisible:
+    element:
+      id: "home-restore-messages-not-now"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "home-restore-messages-not-now"
+- extendedWaitUntil:
+    notVisible:
+      id: "home-restore-messages-not-now"
+    timeout: 30000
 - runFlow:
     file: open-tab.yaml
     env:
@@ -185,32 +205,19 @@ appId: app.two42.mobile
     env:
       EMAIL: oliver.stubbins@example.test
 - runFlow: wait-for-home.yaml
-- runFlow:
-    file: open-tab.yaml
-    env:
-      TAB: tab-messages
-- extendedWaitUntil:
-    visible:
-      id: "backup-restore"
-    timeout: 60000
 - scrollUntilVisible:
     element:
-      id: "backup-restore-passkey"
+      id: "home-restore-messages-start"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
 - tapOn:
-    id: "backup-restore-passkey"
-    retryTapIfNoChange: true
-- extendedWaitUntil:
-    notVisible:
-      id: "backup-restore"
-    timeout: 30000
+    id: "home-restore-messages-start"
 - scrollUntilVisible:
     element:
       id: "messages-row-ce000000-0000-0000-0000-000000000001"
     direction: DOWN
-    timeout: 30000
+    timeout: 60000
 - takeScreenshot: ${SHOT}-restore-8-list
 - tapOn:
     id: "messages-row-ce000000-0000-0000-0000-000000000001"

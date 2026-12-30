@@ -8,8 +8,10 @@ import { MemberProvider, useMember } from "@/member/MemberContext";
 import { needsSetup } from "@/member/needsSetup";
 import { shouldExplain, syncRegistration } from "@/push/notifications";
 import { openTap } from "@/push/routing";
-import { activeGroup, pushDevices } from "@/services";
+import { useUnlockAtSignIn } from "@/screens/messages/lock/useMessagesLock";
+import { activeGroup, pushDevices, signInId } from "@/services";
 import { pendingLinks } from "@/shared/pendingLinks";
+import { useStore } from "@/shared/store";
 import { useStackOptions } from "@/ui/stackOptions";
 
 function usePushTaps() {
@@ -46,6 +48,7 @@ function usePushTaps() {
 
 function useRegistration(ready: boolean) {
   const router = useRouter();
+  const signIn = useStore(signInId);
   useEffect(() => {
     // The notification introduction waits for first-time setup, whose screens it would cover.
     if (!ready) return;
@@ -57,7 +60,7 @@ function useRegistration(ready: boolean) {
       if (next === "active") sync();
     });
     return () => subscription.remove();
-  }, [ready]);
+  }, [ready, signIn]);
   useEffect(() => {
     if (!ready || !pushDevices) return;
     shouldExplain()
@@ -92,6 +95,8 @@ function MemberStack() {
   const options = useStackOptions();
   usePushTaps();
   useRegistration(!inSetup);
+  // Someone waiting for approval is asked once approved.
+  useUnlockAtSignIn(viewer, !inSetup && viewer?.role !== "pending");
   usePendingLink(!inSetup);
   return (
     <Stack screenOptions={options}>
