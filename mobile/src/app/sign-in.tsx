@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { PASSKEY_COPY } from "@/screens/passkeys/passkeyCopy";
+import { PASSKEY_COPY, PASSKEY_ICON } from "@/screens/passkeys/passkeyCopy";
 import { usePasskeysReady } from "@/screens/passkeys/usePasskeysReady";
 import { session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
@@ -92,6 +92,7 @@ export default function SignIn() {
                 <Button
                   kind="secondary"
                   label={PASSKEY_COPY.signIn}
+                  icon={PASSKEY_ICON}
                   busy={usingPasskey}
                   disabled={busy}
                   onPress={withPasskey}

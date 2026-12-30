@@ -1,3 +1,5 @@
+import type { IconName } from "@/ui/Icon";
+
 import { credentials, type Biometry } from "../../../modules/two42-credentials";
 
 /** What the phone asks for, by the name its owner knows. Null, as on Android, where it may be a face, a fingerprint or a PIN. */
@@ -15,6 +17,14 @@ export function passkeyWords(biometry: Biometry | null) {
     about: `A passkey signs you in with ${name} or your passcode. Your password still works.`,
   };
 }
+
+/** The icon beside those words: the one the phone itself shows when it asks. */
+export function passkeyIcon(biometry: Biometry | null): IconName {
+  if (!biometry) return "passkey";
+  return biometry === "face" ? "faceId" : "touchId";
+}
+
+export const PASSKEY_ICON = passkeyIcon(credentials?.biometry?.() ?? null);
 
 /** The words about passkeys. Those the web app shows too are its own, and passkeys.test.ts checks they match. */
 export const PASSKEY_COPY = {

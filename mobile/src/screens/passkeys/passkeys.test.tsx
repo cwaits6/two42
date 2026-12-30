@@ -12,7 +12,7 @@ import Settings from "../../app/(member)/profile/settings";
 import { ARRIVING_MS } from "@/screens/messages/backup/Page";
 import { forgetLockAnswer } from "@/screens/messages/lock/lockState";
 
-import { passkeyWords } from "./passkeyCopy";
+import { passkeyIcon, passkeyWords } from "./passkeyCopy";
 import { PasskeyList } from "./PasskeyList";
 import { PasskeyOffer } from "./PasskeyOffer";
 
@@ -467,10 +467,11 @@ describe("Settings", () => {
 
 describe("the words for signing in", () => {
   it.each([
-    ["face", "Sign in with Face ID"],
-    ["touch", "Sign in with Touch ID"],
-    [null, "Sign in with a passkey"],
-  ] as const)("for %s are %s", (biometry, words) => {
+    ["face", "Sign in with Face ID", "faceId"],
+    ["touch", "Sign in with Touch ID", "touchId"],
+    [null, "Sign in with a passkey", "passkey"],
+  ] as const)("for %s are %s, beside its icon", (biometry, words, icon) => {
+    expect(passkeyIcon(biometry)).toBe(icon);
     expect(passkeyWords(biometry)).toMatchObject({ signIn: words, offer: `${words} next time.` });
   });
 });

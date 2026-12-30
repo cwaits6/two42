@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
@@ -145,6 +146,7 @@ export function LoginForm() {
               disabled={loading}
               onClick={passkeySignIn}
             >
+              <KeyRound aria-hidden />
               {COPY.signIn}
             </Button>
             <p className="text-center text-base text-muted-foreground">{COPY.none}</p>

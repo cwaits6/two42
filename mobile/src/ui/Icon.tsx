@@ -54,6 +54,7 @@ export const ICONS = {
   edit: { ios: "pencil", android: "edit" },
   email: { ios: "envelope", android: "mail" },
   eye: { ios: "eye", android: "visibility" },
+  faceId: { ios: "faceid", android: "face" },
   finish: { ios: "flag.checkered", android: "sports_score" },
   flag: { ios: "flag", android: "flag" },
   gift: { ios: "gift", android: "redeem" },
@@ -83,6 +84,7 @@ export const ICONS = {
   moreCircle: { ios: "ellipsis.circle", android: "pending" },
   music: { ios: "music.note", android: "music_note" },
   next: { ios: "arrow.forward.circle", android: "arrow_circle_right" },
+  passkey: { ios: "person.badge.key", android: "passkey" },
   people: { ios: "person.2", android: "group" },
   peopleFilled: { ios: "person.2.fill", android: "group" },
   peopleThree: { ios: "person.3", android: "groups" },
@@ -105,6 +107,7 @@ export const ICONS = {
   star: { ios: "star", android: "star" },
   sun: { ios: "sun.max", android: "sunny" },
   tag: { ios: "tag", android: "label" },
+  touchId: { ios: "touchid", android: "fingerprint" },
   video: { ios: "play.rectangle", android: "smart_display" },
 } as const satisfies Record<string, Symbols>;
 
