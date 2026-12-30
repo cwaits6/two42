@@ -55,6 +55,25 @@ describe("the website's location lookups", () => {
     expect(logError).not.toHaveBeenCalled();
   });
 
+  it("gives up after 5 seconds on suggestions and addresses, and 10 on a map", async () => {
+    const limits: { ms: number; signal: AbortSignal }[] = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const { signal } = new AbortController();
+      limits.push({ ms, signal });
+      return signal;
+    });
+    try {
+      fetchMock.mockImplementation(async () => json({}));
+      await lookups.suggestLocations(TYPED, SESSION);
+      await lookups.locationAddress("abc", SESSION);
+      await lookups.locationMap(TYPED, SIZE);
+      expect(limits.map(({ ms }) => ms)).toEqual([5000, 5000, 10_000]);
+      limits.forEach(({ signal }, call) => expect(fetchMock.mock.calls[call][1].signal).toBe(signal));
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("doesn't ask about text longer than the server accepts", async () => {
     expect(await lookups.suggestLocations("x".repeat(201), SESSION)).toEqual([]);
     expect(await lookups.locationMap("x".repeat(501), SIZE)).toBeNull();

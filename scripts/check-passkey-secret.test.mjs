@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { isWebsiteFile, scanSource } from "./check-passkey-secret.mjs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { isWebsiteFile, scanSource, websiteFiles } from "./check-passkey-secret.mjs";
 
 const lines = (text, file = "lib/x.ts") => scanSource(file, text).map(({ line }) => line);
 
@@ -46,4 +51,50 @@ describe("isWebsiteFile", () => {
       expect(isWebsiteFile(file)).toBe(false);
     }
   );
+});
+
+describe("websiteFiles", () => {
+  it("finds this repository's own pages, components and helpers", () => {
+    const files = websiteFiles();
+    expect(files).toEqual(
+      expect.arrayContaining(["app/layout.tsx", "components/events/EventMap.tsx", "lib/security/pageLimits.ts", "proxy.ts"])
+    );
+    expect(files).not.toContain("scripts/check-passkey-secret.mjs");
+  });
+});
+
+describe("the check itself, run as the pull request runs it", () => {
+  const script = fileURLToPath(new URL("./check-passkey-secret.mjs", import.meta.url));
+  const SIGN_IN = "await navigator.credentials.get({ publicKey: { challenge, rpId, userVerification: 'required' } });\n";
+  const ASKS = "await navigator.credentials.get({\n  publicKey: { challenge, extensions: { prf: {} } },\n});\n";
+  let root = null;
+
+  afterEach(() => {
+    if (root) rmSync(root, { recursive: true, force: true });
+    root = null;
+  });
+
+  function run(files) {
+    root = mkdtempSync(path.join(tmpdir(), "passkey-secret-"));
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["add", "."], { cwd: root });
+    return spawnSync(process.execPath, [script, root], { encoding: "utf8" });
+  }
+
+  it("fails, naming the file and line, on a page that asks for the secret", () => {
+    const { status, stderr } = run({ "app/login/page.tsx": ASKS, "lib/signIn.ts": SIGN_IN });
+    expect(status).toBe(1);
+    expect(stderr).toContain("app/login/page.tsx:2 prf");
+    expect(stderr).not.toContain("lib/signIn.ts");
+  });
+
+  it("passes on normal passkey sign-in, and doesn't read the phone app", () => {
+    const { status, stdout } = run({ "app/login/page.tsx": SIGN_IN, "mobile/src/backup.ts": ASKS });
+    expect(status).toBe(0);
+    expect(stdout).toContain("1 website files scanned");
+  });
 });

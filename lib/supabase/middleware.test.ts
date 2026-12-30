@@ -502,6 +502,22 @@ describe("content security policy", () => {
     expect(await policy(path)).toEqual(PAGE_POLICY);
   });
 
+  it("adds React's eval and this computer only under next dev", async () => {
+    getClaims.mockResolvedValue({ data: null });
+    vi.stubEnv("NODE_ENV", "development");
+    vi.resetModules();
+    try {
+      const { updateSession: inDevelopment } = await import("@/lib/supabase/middleware");
+      const res = await inDevelopment(new NextRequest("http://localhost:3000/login", { headers: { host: "localhost:3000" } }));
+      const list = res.headers.get("Content-Security-Policy")!.split("; ");
+      expect(list.find((d) => d.startsWith("script-src "))).toContain("'unsafe-eval'");
+      expect(list.find((d) => d.startsWith("connect-src "))).toContain("ws://localhost:*");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it("gives each response its own nonce", async () => {
     getClaims.mockResolvedValue({ data: null });
     const nonce = async () =>

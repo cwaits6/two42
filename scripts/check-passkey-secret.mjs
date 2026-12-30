@@ -13,6 +13,7 @@
  * What it can't see is in scripts/README.md.
  *
  * Run: npm run guard:passkeys
+ * Another checkout: node scripts/check-passkey-secret.mjs <directory>
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -48,15 +49,15 @@ export function scanSource(file, text) {
   return findings;
 }
 
-export function websiteFiles() {
-  return execFileSync("git", ["ls-files", "-z"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+export function websiteFiles(root = repoRoot) {
+  return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
     .split("\0")
-    .filter((file) => isWebsiteFile(file) && fs.existsSync(path.join(repoRoot, file)));
+    .filter((file) => isWebsiteFile(file) && fs.existsSync(path.join(root, file)));
 }
 
-function main() {
-  const files = websiteFiles();
-  const findings = files.flatMap((file) => scanSource(file, fs.readFileSync(path.join(repoRoot, file), "utf8")));
+function main(root) {
+  const files = websiteFiles(root);
+  const findings = files.flatMap((file) => scanSource(file, fs.readFileSync(path.join(root, file), "utf8")));
   if (findings.length > 0) {
     console.error(`passkey secret guard FAILED: ${findings.length} place(s) name a passkey's secret\n`);
     for (const { file, line, name } of findings) console.error(`${file}:${line} ${name}`);
@@ -71,4 +72,4 @@ function main() {
 
 const isMain =
   process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) main();
+if (isMain) main(process.argv[2] === undefined ? repoRoot : path.resolve(process.argv[2]));

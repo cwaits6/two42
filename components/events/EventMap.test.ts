@@ -19,14 +19,20 @@ const PICTURE = { src: "data:image/png;base64,AQID", address: ADDRESS };
 
 /** The map area's size, which jsdom does not lay out. */
 let area = { width: 640, height: 320 };
+/** The classes of each element whose size was read, in order, and whether it sat in a size container. */
+let measured: { classes: string[]; contained: boolean }[] = [];
 let resized: () => void;
 let mounted: { root: Root; container: HTMLElement } | null = null;
 
 beforeEach(() => {
   area = { width: 640, height: 320 };
+  measured = [];
   locationMap.mockReset();
   locationMap.mockResolvedValue(PICTURE);
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => area as DOMRect);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    measured.push({ classes: this.className.split(" "), contained: this.closest(".\\@container") !== null });
+    return area as DOMRect;
+  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -85,6 +91,26 @@ describe("EventMap", () => {
     }
   });
 
+  it("lets the keyboard reach the picture and Directions", async () => {
+    const container = await mount();
+    for (const link of container.querySelectorAll("a")) {
+      expect(link.tabIndex).toBe(0);
+      link.focus();
+      expect(document.activeElement).toBe(link);
+    }
+  });
+
+  it("measures the shape it shows: 4:3, 2:1 from a middle width and 3:1 on a wide page", async () => {
+    const shape = ["aspect-[4/3]", "@lg:aspect-[2/1]", "@3xl:aspect-[3/1]"];
+    const aspects = (classes: string[]) => classes.filter((name) => name.includes("aspect-"));
+    const img = picture(await mount())!;
+    expect(aspects(img.className.split(" "))).toEqual(shape);
+    expect(img.closest(".\\@container")).not.toBeNull();
+    expect(measured).toHaveLength(1);
+    expect(aspects(measured[0].classes)).toEqual(shape);
+    expect(measured[0].contained).toBe(true);
+  });
+
   it("names the picture for a screen reader, by the address shown under it", async () => {
     const container = await mount();
     expect(picture(container)!.alt).toBe(`Map of ${ADDRESS} (opens Google Maps)`);
@@ -94,8 +120,8 @@ describe("EventMap", () => {
     ["a phone", { width: 356, height: 267 }, { width: 356, height: 267 }],
     ["a middle width", { width: 600.4, height: 300.2 }, { width: 600, height: 300 }],
     ["a wide page, past the widest picture Google draws", { width: 1104, height: 368 }, { width: 640, height: 213 }],
-  ])("asks for the map area's own shape on %s", async (_name, measured, asked) => {
-    area = measured;
+  ])("asks for the map area's own shape on %s", async (_name, size, asked) => {
+    area = size;
     await mount();
     expect(locationMap.mock.calls).toEqual([["100 Main St", asked]]);
   });

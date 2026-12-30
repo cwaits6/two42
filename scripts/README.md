@@ -414,8 +414,9 @@ What it can't see:
 - the phone apps, which it does not read.
 
 It reads the files git tracks, so `git add` a new file before trusting a pass.
-Tested in `scripts/check-passkey-secret.test.mjs`. The limits it belongs with
-are in [`docs/security/page-limits.md`](../docs/security/page-limits.md).
+It checks this repository unless it is given another directory, which is how
+`scripts/check-passkey-secret.test.mjs` runs it on samples. The limits it
+belongs with are in [`docs/security/page-limits.md`](../docs/security/page-limits.md).
 
 ## `brand/render-link-preview.mjs` — the link-preview image
 

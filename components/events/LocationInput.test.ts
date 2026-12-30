@@ -207,6 +207,26 @@ describe("LocationInput", () => {
     expect(sessions()[2]).not.toBe(sessions()[0]);
   });
 
+  it("keeps what was typed after a pick when the full address arrives late", async () => {
+    let answer!: (value: unknown) => void;
+    fetchAddress.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const input = mount();
+    type(input, "123 Main");
+    await settle();
+    await act(async () => {
+      (options()[0] as HTMLElement).click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchAddress).toHaveBeenCalledTimes(1);
+    type(input, "Room 242");
+    await act(async () => {
+      answer({ address: ADDRESSES.cumming });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(input.value).toBe("Room 242");
+    expect(changes.at(-1)).toBe("Room 242");
+  });
+
   it("keeps the suggestion's own text when its full address can't be read", async () => {
     fetchAddress.mockResolvedValue({ address: null });
     const input = mount();

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { unstable_doesMiddlewareMatch, unstable_getResponseFromNextConfig } from "next/experimental/testing/server";
 import { describe, expect, it } from "vitest";
 import nextConfig from "@/next.config";
 import { config as proxyConfig } from "@/proxy";
@@ -93,6 +94,22 @@ describe("the headers next.config.ts sets", () => {
     const endings = (pattern: string) => pattern.match(/\(\?:([a-z|]+)\)/)![1].split("|").sort();
     const [, assets] = await nextConfig.headers!();
     expect(endings(assets.source)).toEqual(endings(proxyConfig.matcher[0]));
+  });
+
+  // Exactly one of the two sets a policy, so no address has none and none has both.
+  it.each([
+    ["/x.png", ASSET_PATH_CSP],
+    ["/join/x.png", ASSET_PATH_CSP],
+    ["/g/a/b.webp", ASSET_PATH_CSP],
+    ["/g/a/calendar/b.jpeg", ASSET_PATH_CSP],
+    ["/", null],
+    ["/login", null],
+    ["/join/png", null],
+    ["/join/x.png/y", null],
+  ])("gives %s one policy, from here or from the middleware", async (url, fromConfig) => {
+    const { headers } = await unstable_getResponseFromNextConfig({ url, nextConfig });
+    expect(headers.get("Content-Security-Policy")).toBe(fromConfig);
+    expect(unstable_doesMiddlewareMatch({ config: proxyConfig, nextConfig, url })).toBe(fromConfig === null);
   });
 });
 
