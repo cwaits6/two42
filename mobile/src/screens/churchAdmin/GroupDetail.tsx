@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { groupSwitch } from "@/member/groupSwitch";
@@ -37,9 +37,8 @@ export function GroupDetail({ groupId, reread = 0 }: { groupId: string; reread?:
     again.current = refresh;
   });
   const shown = useRef(false);
-  // A second tap before the first switch finishes would run the dismiss and back again.
+  // A second tap while this page closes would run the dismiss and back again.
   const opening = useRef(false);
-  const [busy, setBusy] = useState(false);
   useFocusEffect(
     useCallback(() => {
       if (shown.current) again.current();
@@ -53,21 +52,15 @@ export function GroupDetail({ groupId, reread = 0 }: { groupId: string; reread?:
   if (!group) return <Empty message="This group is no longer in your church." />;
   const isMember = groups.some((g) => g.groupId === group.id);
 
-  async function openGroup() {
+  function openGroup() {
     if (opening.current) return;
     opening.current = true;
-    setBusy(true);
-    try {
-      await activeGroup.select(groupId);
-      await activeGroup.showAll(false);
-      // The group screen under the profile sheet opens the choice once the sheet has closed.
-      groupSwitch.choose(groupId);
-      router.dismissAll();
-      router.back();
-    } finally {
-      opening.current = false;
-      setBusy(false);
-    }
+    activeGroup.select(groupId);
+    activeGroup.showAll(false);
+    // The group screen under the profile sheet opens the choice once the sheet has closed.
+    groupSwitch.choose(groupId);
+    router.dismissAll();
+    router.back();
   }
 
   return (
@@ -83,7 +76,7 @@ export function GroupDetail({ groupId, reread = 0 }: { groupId: string; reread?:
         ) : null}
       </View>
       {isMember ? (
-        <Button label="Open group" busy={busy} onPress={() => void openGroup()} testID="admin-group-open" />
+        <Button label="Open group" onPress={openGroup} testID="admin-group-open" />
       ) : (
         <Text variant="body" color={colors.subtle}>
           {NOT_IN_GROUP}

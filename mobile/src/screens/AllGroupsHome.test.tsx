@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import type { Event, GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
-import { backend } from "@/services";
+import { activeGroup, backend } from "@/services";
 
 import { AllGroupsHome } from "./AllGroupsHome";
 
@@ -13,14 +13,16 @@ const groups: GroupMembership[] = [
 const viewer = { userId: "me", orgId: "o1", firstName: "Henry", preferredName: null, lastName: "Mockingham", timeZone: "America/New_York" } as Viewer;
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 jest.mock("@/data/photoLinks", () => ({ usePhotoLinkState: (stored: string | null) => (stored ? `signed:${stored}` : null), usePhotoLink: () => null }));
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
   useFocusEffect: (run: () => void) => jest.requireActual("react").useEffect(run, [run]),
 }));
 jest.mock("./TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: mockGroups() }) }));
 jest.mock("@/services", () => ({
+  activeGroup: mockStalledStore(),
   backend: {
     ...jest.requireActual("@/screens/messages/lock/testOpenLock").openLock(),
     homeDates: jest.fn(async () => ({ events: [], notices: [] })),
@@ -29,8 +31,13 @@ jest.mock("@/services", () => ({
     openPrayerCounts: jest.fn(),
     discoveryOn: jest.fn(),
   },
-  activeGroup: { showAll: jest.fn(), select: jest.fn() },
 }));
+
+/** The real store, over a phone storage that never answers. */
+function mockStalledStore() {
+  const never = () => new Promise(() => {});
+  return jest.requireActual("@/groups/activeGroup").createActiveGroupStore({ getItem: never, setItem: never, removeItem: never });
+}
 
 function mockGroups() {
   return groups;
@@ -61,6 +68,15 @@ describe("All groups Home", () => {
     await show();
     expect(screen.getByText("2 announcements · 1 prayer request")).toBeTruthy();
     expect(screen.getByText("0 announcements · 0 prayer requests")).toBeTruthy();
+  });
+
+  it("opens a group at once, though the phone can't save the choice", async () => {
+    activeGroup.showAll(true);
+    await show();
+    await fireEvent.press(screen.getByTestId("all-groups-card-b"));
+    expect(mockReplace).toHaveBeenCalledWith("/g/b");
+    expect(activeGroup.get()).toBe("b");
+    expect(activeGroup.allGroups.get()).toBe(false);
   });
 
   it("opens the app's own Find a group", async () => {

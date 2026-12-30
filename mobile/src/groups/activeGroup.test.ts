@@ -39,7 +39,7 @@ describe("active group store", () => {
   it("keeps a group switched to in this launch over the saved one", async () => {
     const storage = memoryStorage({ "two42.activeGroup": "g1" });
     const store = createActiveGroupStore(storage);
-    await store.select("g2");
+    store.select("g2");
     expect(await store.resolve(["g1", "g2"])).toBe("g2");
     expect(storage.values.get("two42.activeGroup")).toBe("g2");
   });
@@ -49,7 +49,7 @@ describe("active group store", () => {
     const store = createActiveGroupStore(storage);
     const listener = jest.fn();
     store.subscribe(listener);
-    await store.select("g3");
+    store.select("g3");
     expect(listener).toHaveBeenCalledTimes(1);
     await store.clear();
     expect(store.get()).toBeNull();
@@ -62,8 +62,22 @@ describe("active group store", () => {
       throw new Error("keychain locked");
     });
     const store = createActiveGroupStore(storage);
-    await store.select("g1");
+    store.select("g1");
     expect(store.get()).toBe("g1");
+  });
+});
+
+describe("a phone storage that never answers", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("does not hold up a switch or the All groups choice", () => {
+    const store = createActiveGroupStore({ getItem: never, setItem: never, removeItem: never });
+    store.select("g2");
+    expect(store.get()).toBe("g2");
+    store.showAll(true);
+    expect(store.allGroups.get()).toBe(true);
+    store.showAll(false);
+    expect(store.allGroups.get()).toBe(false);
   });
 });
 
@@ -133,8 +147,8 @@ describe("All groups", () => {
   it("stays on when a group is opened, and is saved", async () => {
     const storage = memoryStorage();
     const store = createActiveGroupStore(storage);
-    await store.showAll(true);
-    await store.select("g2");
+    store.showAll(true);
+    store.select("g2");
     expect(store.allGroups.get()).toBe(true);
     expect(storage.values.get("two42.allGroups")).toBe("1");
     expect(await store.resolve(["g1", "g2"])).toBe("g2");
@@ -144,10 +158,10 @@ describe("All groups", () => {
   it("is forgotten when turned off or cleared", async () => {
     const storage = memoryStorage();
     const store = createActiveGroupStore(storage);
-    await store.showAll(true);
-    await store.showAll(false);
+    store.showAll(true);
+    store.showAll(false);
     expect(storage.values.has("two42.allGroups")).toBe(false);
-    await store.showAll(true);
+    store.showAll(true);
     await store.clear();
     expect(store.allGroups.get()).toBe(false);
     expect(storage.values.size).toBe(0);
@@ -159,7 +173,7 @@ describe("All groups", () => {
       throw new Error("keychain locked");
     });
     const store = createActiveGroupStore(storage);
-    await store.showAll(true);
+    store.showAll(true);
     expect(store.allGroups.get()).toBe(true);
   });
 
@@ -169,7 +183,7 @@ describe("All groups", () => {
       throw new Error("keychain locked");
     });
     const store = createActiveGroupStore(storage);
-    await store.showAll(false);
+    store.showAll(false);
     await store.resolve(["g1", "g2"]);
     expect(store.allGroups.get()).toBe(false);
   });

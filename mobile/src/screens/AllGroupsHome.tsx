@@ -95,9 +95,9 @@ export function AllGroupsHome() {
   const openEvent = (groupId: string, event: Event) =>
     router.push(`${base}/in/${groupId}/event/${event.id}?occurrence=${encodeURIComponent(event.start_time)}` as Href);
 
-  async function openGroup(groupId: string) {
-    await activeGroup.showAll(false);
-    await activeGroup.select(groupId);
+  function openGroup(groupId: string) {
+    activeGroup.showAll(false);
+    activeGroup.select(groupId);
     if (groupId !== routeGroup.groupId) router.replace(`/g/${groupId}` as Href);
   }
 
@@ -131,7 +131,7 @@ export function AllGroupsHome() {
                 next={next}
                 counts={counts}
                 zone={zone}
-                onPress={() => void openGroup(group.groupId)}
+                onPress={() => openGroup(group.groupId)}
               />
             ))}
 
