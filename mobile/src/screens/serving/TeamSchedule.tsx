@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { Icon } from "@/ui/Icon";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRead, type ServingWriteResult } from "@/data/servingBackend";
@@ -14,7 +14,7 @@ import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
 import { curly } from "@/screens/calendar/curly";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
-import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { AdaptiveRow, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -65,6 +65,29 @@ function History({ history }: { history: TeamPage["history"] }) {
         </Card>
       ) : null}
     </View>
+  );
+}
+
+/** A date with its buttons beside it, or under it once they no longer fit whole. */
+function DateRow({ label, children }: { label: string; children: ReactNode }) {
+  const wraps = !useStacked() && styles.wraps;
+  return (
+    <AdaptiveRow style={[styles.row, wraps]}>
+      <Text variant="bodyStrong" style={styles.dateLabel}>
+        {label}
+      </Text>
+      <AdaptiveRow style={[styles.rowAction, wraps]}>{children}</AdaptiveRow>
+    </AdaptiveRow>
+  );
+}
+
+/** Who is on a date: against the right edge beside the date, on the left with everything else once stacked. */
+function OnDate({ label }: { label: string }) {
+  const stacked = useStacked();
+  return (
+    <Text variant="callout" color={colors.muted} style={[styles.other, !stacked && styles.otherBeside]}>
+      {label}
+    </Text>
   );
 }
 
@@ -200,11 +223,13 @@ export function TeamSchedule({
       if (outcome?.teamId !== teamId) return;
       sheetOutcome.set(null);
       onAnswer.current(outcome.result);
+      // Who's serving? can put the viewer on the team, and so in its chat.
+      refreshChat();
     };
     const unsubscribe = sheetOutcome.subscribe(take);
     take();
     return unsubscribe;
-  }, [teamId]);
+  }, [teamId, refreshChat]);
 
   async function run(write: Promise<ServingWriteResult>) {
     setBusy(true);
@@ -386,9 +411,7 @@ export function TeamSchedule({
     }
     return (
       <>
-        <Text variant="callout" color={colors.muted} style={styles.other}>
-          {row.entry.label}
-        </Text>
+        <OnDate label={row.entry.label} />
         {reassign(row)}
         {page.canManage ? (
           <Pressable
@@ -481,12 +504,9 @@ export function TeamSchedule({
               </Text>
               <Card style={styles.rows}>
                 {month.rows.map((row) => (
-                  <AdaptiveRow key={row.date} style={styles.row}>
-                    <Text variant="bodyStrong" style={styles.dateLabel}>
-                      {row.label}
-                    </Text>
-                    <AdaptiveRow style={styles.rowAction}>{action(row)}</AdaptiveRow>
-                  </AdaptiveRow>
+                  <DateRow key={row.date} label={row.label}>
+                    {action(row)}
+                  </DateRow>
                 ))}
               </Card>
             </View>
@@ -532,14 +552,16 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.hairline,
   },
   rowLabel: adaptiveText,
-  // Never squeezed: a date's buttons wrap under each other instead of breaking "Sun, Nov 8".
-  dateLabel: { flexGrow: 1, flexShrink: 0 },
-  rowAction: { flexShrink: 1, flexWrap: "wrap", justifyContent: "flex-end", columnGap: space.md, rowGap: space.sm },
+  // Moves what doesn't fit to its own line: squeezed in one, a date or a button's label breaks mid-word.
+  wraps: { flexWrap: "wrap", justifyContent: "flex-end" },
+  dateLabel: { flexGrow: 1 },
+  rowAction: { flexShrink: 1, columnGap: space.md, rowGap: space.sm },
   mine: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  other: { flexShrink: 1, textAlign: "right" },
+  other: { flexShrink: 1 },
+  otherBeside: { textAlign: "right" },
   remove: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
   history: { gap: space.md },
   tools: { gap: space.sm },
-  toolButtons: { gap: space.md },
+  toolButtons: { flexWrap: "wrap", gap: space.md },
   historyToggle: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: space.sm },
 });

@@ -170,6 +170,32 @@ describe("addSomeoneNew", () => {
     expect(s.calls).toEqual(["team", "date"]);
   });
 
+  it("says why the email was refused when the team or the date fails too", async () => {
+    const refused = { added: true, id: "p1", errors: { email: "Someone in this church already uses that email." } };
+    const team = steps();
+    team.addMemberWithoutAccount.mockResolvedValue(refused);
+    team.servingSetMember.mockResolvedValue({ ok: false, message: "Couldn't add Ruth Rowe to Welcome desk. Try again." });
+    await expect(addSomeoneNew(team, TARGET, WITH_EMAIL, true)).resolves.toEqual({
+      added: true,
+      result: {
+        ok: false,
+        message:
+          "Added Ruth Rowe to Young Families. Couldn't add Ruth Rowe to Welcome desk. Try again. Someone in this church already uses that email.",
+      },
+    });
+    const date = steps();
+    date.addMemberWithoutAccount.mockResolvedValue(refused);
+    date.servingAssign.mockResolvedValue({ ok: false, message: "Someone is already on that date." });
+    await expect(addSomeoneNew(date, TARGET, WITH_EMAIL, true)).resolves.toEqual({
+      added: true,
+      result: {
+        ok: false,
+        message:
+          "Added Ruth Rowe to Welcome desk, but the date wasn't saved: Someone is already on that date. Someone in this church already uses that email.",
+      },
+    });
+  });
+
   it("says which step failed, and keeps the ones before it", async () => {
     const team = steps();
     team.servingSetMember.mockResolvedValue({ ok: false, message: "Couldn't add Ruth Rowe to Welcome desk. Try again." });

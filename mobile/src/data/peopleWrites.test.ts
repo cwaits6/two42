@@ -204,6 +204,12 @@ describe("members", () => {
     });
   });
 
+  it("sends the app's invite to the person, in the group", async () => {
+    const fetchMock = respond(200, { sent: true });
+    await expect(createSupabasePeople(webClient("t")).inviteMemberWithoutAccount("g1", "p9", "ann@example.test")).resolves.toEqual({ ok: true });
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/groups\/g1\/members\/p9\/invite$/);
+  });
+
   it("shows the invite route's known refusals, never other server text, and logs no address", async () => {
     const send = (token: string | null = "t") => inviteMemberWithoutAccount(webClient(token), "g1", "p9", "ann@example.test");
     respond(409, { field: "email", error: "Someone in this church already uses that email, or has an invite waiting at it." });

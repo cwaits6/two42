@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { themedStyles } from "@/theme/themedStyles";
-import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 
 import { Text } from "./Text";
@@ -49,8 +49,10 @@ const useStyles = themedStyles((colors) =>
     option: {
       minHeight: MIN_TARGET,
       paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
       justifyContent: "center",
-      borderRadius: radius.pill,
+      // A pill on one line. Rounder corners would cut into the text of a label that wraps.
+      borderRadius: MIN_TARGET / 2,
       backgroundColor: colors.sunken,
     },
     chosen: { backgroundColor: colors.espresso },

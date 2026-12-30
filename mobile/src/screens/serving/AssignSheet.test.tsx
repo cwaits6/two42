@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 
 import type { ServingWriteResult, TeamRosterRead } from "@/data/servingBackend";
 import type { GroupMembership, Viewer } from "@/data/types";
@@ -10,6 +11,11 @@ import { AssignSheet } from "./AssignSheet";
 import { assignRequest, sheetOutcome } from "./sheet";
 
 const mockBack = jest.fn();
+let mockFontScale = 1;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 375, height: 812, scale: 3, fontScale: mockFontScale }),
+}));
 let mockPrevented: { on: boolean; onBack?: () => void } = { on: false };
 let mockTitle = "";
 let mockSearch: { placeholder?: string; onChangeText?: (event: { nativeEvent: { text: string } }) => void } | null = null;
@@ -103,6 +109,7 @@ const isServing = (message: string) => ({ teamId: "t1", result: { ok: true, mess
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFontScale = 1;
   sheetOutcome.set(null);
   b.servingTeamRoster.mockResolvedValue(roster);
   b.servingAssign.mockResolvedValue({ ok: true, message: "" });
@@ -167,6 +174,19 @@ describe("Who's serving?", () => {
     expect(sheetOutcome.get()).toEqual(isServing("Isaac Seedly is serving on Nov 8."));
   });
 
+  it("adds someone from the group to the team before changing a filled date to them", async () => {
+    const order: string[] = [];
+    b.servingSetMember.mockImplementation(async () => (order.push("team"), { ok: true, message: "Added." }));
+    b.servingAssign.mockImplementation(async () => (order.push("date"), { ok: true, message: "" }));
+    await open({ request: { signupId: "s1", currentIds: ["a"] } });
+    await press("Choose from Group A");
+    await press("Isaac Seedly, No account");
+    await press("Save");
+    expect(order).toEqual(["team", "date"]);
+    expect(b.servingSetMember).toHaveBeenCalledWith({ id: "i", name: "Isaac Seedly" }, { id: "t1", name: "Serving Team" }, true);
+    expect(b.servingAssign).toHaveBeenCalledWith({ teamId: "t1", date: "2026-11-08", signupId: "s1" }, ["i"]);
+  });
+
   it("closes on someone who joined the team when the date failed, and says so on the team's page", async () => {
     b.servingAssign.mockResolvedValue({ ok: false, message: "Someone is already on that date." });
     await open();
@@ -200,6 +220,31 @@ describe("Who's serving?", () => {
     expect(sheetOutcome.get()).toEqual({ teamId: "t1", result: { ok: false, message: "" } });
     expect(mockBack).not.toHaveBeenCalled();
     expect(saveOff()).toBe(false);
+  });
+
+  it("moves someone who left the team to the rest of the group after a failed save, still chosen, and adds them back", async () => {
+    b.servingAssign.mockResolvedValueOnce({ ok: false, message: "Couldn't add them to the date. You don't have permission to do that." });
+    await open();
+    await press("Ava Sampleton");
+    const [ava, ...rest] = roster.members;
+    b.servingTeamRoster.mockResolvedValue({ ...roster, members: rest, candidates: [...roster.candidates, ava] });
+    await press("Save");
+    expect(await screen.findByText("Not on Serving Team yet")).toBeTruthy();
+    expect(chosen("Ava Sampleton")).toBe(true);
+    expect(screen.getByText("We add them to Serving Team and put them on this date.")).toBeTruthy();
+    await press("Save");
+    expect(b.servingSetMember).toHaveBeenCalledWith({ id: "a", name: "Ava Sampleton" }, { id: "t1", name: "Serving Team" }, true);
+    expect(sheetOutcome.get()).toEqual(isServing("Ava Sampleton is serving on Nov 8."));
+  });
+
+  it("chooses nobody once the person chosen has left the group", async () => {
+    b.servingAssign.mockResolvedValueOnce({ ok: false, message: "Couldn't add them to the date. Try again." });
+    await open();
+    await press("Ava Sampleton");
+    b.servingTeamRoster.mockResolvedValue({ ...roster, members: roster.members.slice(1) });
+    await press("Save");
+    expect(screen.queryByText("Ava Sampleton")).toBeNull();
+    expect(saveOff()).toBe(true);
   });
 
   it("sends a double tap once, and does not close while saving", async () => {
@@ -289,6 +334,56 @@ describe("Add someone new", () => {
     expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
+  it("changes a filled date to the person added", async () => {
+    await open({ role: "admin", request: { signupId: "s1", currentIds: ["a"] } });
+    await press("Add someone new");
+    await type("without-account-first", "Ruth");
+    await type("without-account-last", "Rowe");
+    await press("Save");
+    expect(b.servingAssign).toHaveBeenCalledWith({ teamId: "t1", date: "2026-11-08", signupId: "s1" }, ["p1"]);
+    expect(sheetOutcome.get()).toEqual(isServing("Ruth Rowe is serving on Nov 8."));
+  });
+
+  it("sends no invite once Invite them to two42 is off", async () => {
+    await open({ role: "admin" });
+    await press("Add someone new");
+    await type("without-account-first", "Ruth");
+    await type("without-account-last", "Rowe");
+    await type("without-account-email", "ruth@example.test");
+    await fireEvent(screen.getByTestId("assign-invite"), "valueChange", false);
+    expect(screen.getByTestId("assign-invite").props.value).toBe(false);
+    await press("Save");
+    expect(b.inviteMemberWithoutAccount).not.toHaveBeenCalled();
+    expect(sheetOutcome.get()).toEqual(isServing("Ruth Rowe is serving on Nov 8."));
+  });
+
+  it("stays on the form while the person is being added, whichever way back is tried", async () => {
+    let answer: (added: { added: boolean; id?: string; errors: null }) => void = () => {};
+    b.addMemberWithoutAccount.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open({ role: "admin" });
+    await press("Add someone new");
+    await type("without-account-first", "Ruth");
+    await type("without-account-last", "Rowe");
+    await press("Save");
+    expect(screen.getByLabelText("Back").props.accessibilityState.disabled).toBe(true);
+    expect(mockPrevented.on).toBe(true);
+    await act(async () => mockPrevented.onBack?.());
+    expect(screen.getByTestId("without-account-first")).toBeTruthy();
+    await act(async () => answer({ added: true, id: "p1", errors: null }));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists everyone again after Add someone new, whatever was searched before it", async () => {
+    const more = Array.from({ length: 5 }, (_, n) => person(`x${n}`, `Extra${n}`, "Person"));
+    b.servingTeamRoster.mockResolvedValue({ ...roster, candidates: [...roster.candidates, ...more] });
+    await open({ role: "admin" });
+    await act(async () => mockSearch?.onChangeText?.({ nativeEvent: { text: "isaac" } }));
+    expect(screen.queryByText("Ava Sampleton")).toBeNull();
+    await press("Add someone new");
+    await press("Back");
+    expect(screen.getByText("Ava Sampleton")).toBeTruthy();
+  });
+
   it("keeps the form open with a refused add beside its field", async () => {
     b.addMemberWithoutAccount.mockResolvedValue({ added: false, errors: { firstName: "Could not add this member." } });
     await open({ role: "admin" });
@@ -344,5 +439,57 @@ describe("Add someone new", () => {
     await press("Back");
     expect(screen.getByLabelText("Cancel")).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
+  });
+});
+
+describe("at the largest text size", () => {
+  const LONG = "Bartholomew-Featherstone";
+  // Jest does no layout, so this pins what cuts text off: a line limit, text held at one size, or a fixed height.
+  const uncut = () => {
+    for (const text of screen.root!.queryAll((node) => node.type === "Text")) {
+      expect(text.props.numberOfLines).toBeUndefined();
+      expect(text.props.allowFontScaling).not.toBe(false);
+      expect(text.props.adjustsFontSizeToFit).toBeFalsy();
+      for (let box: typeof text | null = text; box; box = box.parent) {
+        const style = StyleSheet.flatten(box.props.style) ?? {};
+        expect(style.height).toBeUndefined();
+        expect(style.maxHeight).toBeUndefined();
+      }
+    }
+  };
+
+  beforeEach(() => {
+    mockFontScale = 3.12;
+    b.servingTeamRoster.mockResolvedValue({
+      ...roster,
+      members: [
+        { ...person("h", "Maximiliana", LONG, "f1", "primary"), is_leader: false },
+        { ...person("c", "Christopher", LONG, "f1", "spouse"), is_leader: false },
+      ],
+    });
+  });
+
+  it("stacks each person under their photo and wraps the couple's choices, with nothing cut off", async () => {
+    await open();
+    await press("Choose from Group A");
+    await press(`Maximiliana ${LONG}`);
+    const both = screen.getByText(`Maximiliana & Christopher ${LONG}`);
+    const choices = both.parent!.parent!;
+    expect(StyleSheet.flatten(choices.props.style)).toMatchObject({ flexWrap: "wrap" });
+    // Corners rounder than this cut into the first letters of a label on several lines.
+    expect(StyleSheet.flatten(both.parent!.props.style)).toMatchObject({ borderRadius: 22, paddingVertical: 8 });
+    const beside = screen.getByText(`Maximiliana ${LONG}`).parent!.parent!;
+    expect(StyleSheet.flatten(beside.props.style)).toMatchObject({ flexDirection: "column" });
+    uncut();
+  });
+
+  it("cuts nothing off in Add someone new", async () => {
+    await open({ role: "admin" });
+    await press("Add someone new");
+    await fireEvent.changeText(screen.getByTestId("without-account-first"), "Maximiliana");
+    await fireEvent.changeText(screen.getByTestId("without-account-last"), LONG);
+    await fireEvent.changeText(screen.getByTestId("without-account-email"), "max@example.test");
+    expect(screen.getByText(`Use Maximiliana ${LONG} instead`)).toBeTruthy();
+    uncut();
   });
 });

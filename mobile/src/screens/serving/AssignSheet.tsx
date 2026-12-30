@@ -102,12 +102,15 @@ function AssignForm({ request }: { request: AssignRequest }) {
   const read = state.status === "ready" ? state.data : null;
   const { members, others } = read ? assignablePeople(read) : { members: [], others: [] };
   const choice = chosen ?? startingChoice(members, currentIds);
-  const ids = chosenIds(members, choice);
   const other = others.find((p) => p.id === choice.picked);
+  // Nobody is chosen once a fresh read no longer lists them.
+  const ids = other || members.some((m) => m.id === choice.picked) ? chosenIds(members, choice) : [];
   const canAddNew = managesMembers(group) || viewer.role === "admin";
   const searching = query.trim() !== "";
   const shown = matchingPeople(members, query);
-  const shownOthers = showOthers || searching ? matchingPeople(others, query) : [];
+  // Someone chosen who has since left the team is listed here, so Save never acts on a hidden choice.
+  const listOthers = showOthers || (!!chosen && !!other);
+  const shownOthers = listOthers || searching ? matchingPeople(others, query) : [];
   const day = formatMonthDay(date, today);
   const searchLabel = others.length > 0 ? "Search people" : "Search team members";
   const canSave = !!read && !busy && !done && (adding || (ids.length > 0 && !samePeople(ids, currentIds)));
@@ -163,8 +166,8 @@ function AssignForm({ request }: { request: AssignRequest }) {
     }
     setFailure(result.message);
     stop();
-    // Someone else may have taken the date, or added this person, since either was read.
-    if (other) refresh();
+    // Someone else may have taken the date, or changed who is on the team, since either was read.
+    refresh();
     sheetOutcome.set({ teamId, result: { ok: false, message: "" } });
   }
 
@@ -311,7 +314,7 @@ function AssignForm({ request }: { request: AssignRequest }) {
                 <RowGroup>{shownOthers.map(personRow)}</RowGroup>
               </View>
             ) : null}
-            {others.length > 0 && !showOthers && !searching ? (
+            {others.length > 0 && !listOthers && !searching ? (
               <Button
                 kind="secondary"
                 label={`Choose from ${group.name}`}

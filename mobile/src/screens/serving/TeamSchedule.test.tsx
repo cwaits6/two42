@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { act } from "react";
-import { ActionSheetIOS, Alert } from "react-native";
+import { ActionSheetIOS, Alert, StyleSheet } from "react-native";
 
 import type { ServingTeam, ServingTeamRead } from "@/data/servingBackend";
 import type { TeamAccess } from "@/shared/teamRequests";
@@ -13,6 +13,11 @@ import { assignRequest, sheetOutcome, sheetRequest } from "./sheet";
 import { teamPageNotice } from "./teamNotices";
 import { TeamSchedule } from "./TeamSchedule";
 
+let mockFontScale = 1;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 375, height: 812, scale: 3, fontScale: mockFontScale }),
+}));
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({
@@ -131,6 +136,7 @@ const renderTeam = (permissions: string[] = []) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFontScale = 1;
   sheetOutcome.set(null);
   sheetRequest.set(null);
   assignRequest.set(null);
@@ -872,6 +878,31 @@ describe("putting someone on a date", () => {
     expect(await screen.findByText("Noah Sampleton is serving on Nov 22.")).toBeTruthy();
     expect(await screen.findByLabelText("Change who is serving on Sun, Nov 22")).toBeTruthy();
     expect(readTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows Team chat once a leader puts themselves on a date, and so on the team", async () => {
+    await asGroup({ isLeader: true });
+    await screen.findByLabelText("Add someone to Sun, Nov 22");
+    expect(screen.queryByTestId("team-chat")).toBeNull();
+    teamChat.mockResolvedValue("c7");
+    await act(async () => sheetOutcome.set({ teamId: "t1", result: { ok: true, message: "Henry Mockingham is serving on Nov 22." } }));
+    expect(await screen.findByTestId("team-chat")).toBeTruthy();
+  });
+
+  // Jest does no layout, so this pins the styles that keep a word whole.
+  it.each([
+    ["moves a date's buttons under it when they don't fit beside a date with its year", 1.235, { flexDirection: "row", flexWrap: "wrap" }],
+    ["stacks a date's buttons under it at the largest text size", 3.12, { flexDirection: "column", alignItems: "flex-start" }],
+  ])("%s", async (_what, fontScale, layout) => {
+    mockFontScale = fontScale;
+    readTeam.mockResolvedValue(read({ ...lead, dates: ["2027-03-28"], signups: [] }));
+    await asGroup({});
+    const add = await screen.findByLabelText("Add someone to Sun, Mar 28, 2027");
+    const date = screen.getByText("Sun, Mar 28, 2027");
+    expect(StyleSheet.flatten(add.parent!.props.style)).toMatchObject(layout);
+    expect(StyleSheet.flatten(date.parent!.props.style)).toMatchObject(layout);
+    expect(StyleSheet.flatten(date.props.style).flexShrink).toBeUndefined();
+    for (const text of [date, screen.getByText("Add someone")]) expect(text.props.numberOfLines).toBeUndefined();
   });
 
   it("reads again without a message when a save in the sheet fails", async () => {
