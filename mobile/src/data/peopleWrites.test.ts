@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 
+import { createSupabasePeople } from "./peopleSupabase";
 import {
   addGroupMember,
   addInviteLink,
@@ -306,6 +307,17 @@ describe("saveMemberSince", () => {
 });
 
 describe("labelMembers", () => {
+  it("reaches the group, label and member the screen named, through the backend", async () => {
+    const { client, statements } = recordingClient(() => ok(null));
+    await expect(createSupabasePeople(client).labelMembers(viewer, "g1", ["m1"], "l1", true)).resolves.toEqual({ ok: true });
+    expect(statements).toEqual([
+      expect.objectContaining({
+        table: "group_member_labels",
+        values: [{ group_id: "g1", group_member_id: "m1", label_id: "l1", applied_by: "u1" }],
+      }),
+    ]);
+  });
+
   it("applies the label to every member in one statement, leaving one who already has it alone", async () => {
     const { client, statements } = recordingClient(() => ok(null));
     await expect(labelMembers(client, viewer, "g1", ["m1", "m2"], "l1", true)).resolves.toEqual({ ok: true });

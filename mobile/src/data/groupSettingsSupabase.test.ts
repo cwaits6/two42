@@ -1,5 +1,6 @@
 import { ReadError } from "./backend";
 import {
+  createSupabaseGroupSettings,
   permissionPeople,
   readGroupDetails,
   readGroupPermissions,
@@ -462,6 +463,18 @@ describe("saveTeamPermissions", () => {
       { names: [{ id: "t1", name: "Events" }], grants: written, seats: [{ team_id: "t1", profile_id: "p1" }] },
     );
     expect(person.teams).toEqual([{ name: "Events", permissions: ["calendar"] }]);
+  });
+
+  it("reaches the group and team the screen named, through the backend", async () => {
+    const { client, statements } = recordingClient(() => ok([{ permission: "calendar" }]));
+    const saved = createSupabaseGroupSettings(client).saveTeamPermissions(viewer, "g1", "t1", [], new Set(["calendar"] as const));
+    await expect(saved).resolves.toEqual({ ok: true });
+    expect(statements).toEqual([
+      expect.objectContaining({
+        table: "team_permissions",
+        values: [{ group_id: "g1", team_id: "t1", permission: "calendar", granted_by: "u1" }],
+      }),
+    ]);
   });
 
   it("reports a refused insert, and a delete that removed no row, as failures", async () => {
