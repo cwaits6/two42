@@ -1105,6 +1105,20 @@ describe("signing in with a passkey while messages are locked here", () => {
     await expect(a.offerRestoreOnHome(ann.viewer)).resolves.toBe(false);
   });
 
+  it("doesn't take a backup that can't be checked for none: the offer isn't used up, and an added passkey says it opens none", async () => {
+    const world = await lockedOut();
+    const { ann, a, f, db, account } = world;
+    ann.lock.answers.push("declined");
+    await signIn(world);
+    const checked = jest.spyOn(ann.server, "storedBackup").mockResolvedValue(null);
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe("locked");
+    expect(checked).toHaveBeenCalled();
+    await expect(account.claimOffer(ann.viewer)).resolves.toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
+    f.kept.clear();
+    await expect(account.add(ann.viewer)).resolves.toEqual({ ok: true, opensBackup: false });
+  });
+
   it("knows there is no backup to open when none is stored", async () => {
     const { ann, a } = await talking();
     await signOut(ann, a);

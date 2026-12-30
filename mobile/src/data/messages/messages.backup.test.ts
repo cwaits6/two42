@@ -1011,6 +1011,36 @@ describe("signing in with a passkey on a new phone", () => {
     await last;
   });
 
+  it("is still waited for when the last person's try ends while it runs", async () => {
+    const { ben, next, n } = await signedIn();
+    const { enabled, fetchBackup } = next.server;
+    let endLast = () => undefined as void;
+    next.server.enabled = () => new Promise((resolve) => (endLast = () => resolve(false)));
+    const last = n.restoreAfterSignIn(ben.viewer);
+    await next.passkeys.value!.signIn();
+    next.server.enabled = enabled;
+    let fetched = () => undefined as void;
+    const held = new Promise<void>((resolve) => (fetched = resolve));
+    next.server.fetchBackup = async (...args) => {
+      await held;
+      return fetchBackup(...args);
+    };
+    const restoring = n.restoreAfterSignIn(next.viewer);
+    endLast();
+    await last;
+
+    const asked = jest.fn();
+    const prompt = n.backupPrompt(next.viewer).finally(asked);
+    const home = n.offerRestoreOnHome(next.viewer).finally(asked);
+    await settled();
+    expect(asked).not.toHaveBeenCalled();
+    fetched();
+    await expect(prompt).resolves.toBe("none");
+    await expect(home).resolves.toBe(false);
+    await restoring;
+    await expect(n.backupStatus(next.viewer)).resolves.toMatchObject({ state: "on" });
+  });
+
   it("tries once: after a failure the restore page asks, as before", async () => {
     const { f, next, n } = await signedIn();
     const fetch = next.server.fetchBackup;
