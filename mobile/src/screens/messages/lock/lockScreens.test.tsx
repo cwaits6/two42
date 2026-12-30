@@ -186,6 +186,18 @@ describe("what Messages says about this phone", () => {
     expect(screen.queryByText(WARNING)).toBeNull();
   });
 
+  it("keeps the warning away when a read from before Dismiss lands after it", async () => {
+    says({ warning: "backupOn" });
+    await render(<Told />);
+    await screen.findByText(WARNING);
+    let land: (next: MessagesNotices) => void = () => {};
+    notices.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    await comeBack();
+    await fireEvent.press(screen.getByText("Dismiss"));
+    await act(async () => land({ notice: null, warning: "backupOn" }));
+    expect(screen.queryByText(WARNING)).toBeNull();
+  });
+
   it("takes the warning away by itself once a passcode is set in the phone's Settings", async () => {
     says({ warning: "backupOn" });
     await render(<Told />);

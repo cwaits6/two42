@@ -38,11 +38,13 @@ export const pushDevices = created.push;
 export const session = createSessionStore(backend.auth, {
   redirectTo: RESET_REDIRECT,
   beforeSignOut: async ({ deleteMessages }) => {
-    const stopped = await unregisterThisDevice(pushDevices);
-    // While still signed in, so the server hears about this phone's Messages device too.
-    const state = session.get();
-    if (state.status === "signedIn") await backend.leaveMessages(state.userId, deleteMessages ? "delete" : "keep");
-    return stopped;
+    try {
+      return await unregisterThisDevice(pushDevices);
+    } finally {
+      // While still signed in, so the server hears about this phone's Messages device too.
+      const state = session.get();
+      if (state.status === "signedIn") await backend.leaveMessages(state.userId, deleteMessages ? "delete" : "keep");
+    }
   },
   forgetDevice: async () => {
     const state = session.get();

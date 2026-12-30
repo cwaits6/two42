@@ -33,7 +33,13 @@ export function SignOut({ userId, onCancel, onBusy }: { userId: string; onCancel
     if (running.current || !choice) return;
     wait(true);
     // The passcode may have been set or removed while the page was open: then it says so, and waits for another tap.
-    const now = await backend.signOutChoice(userId).catch(() => choice);
+    const now = await backend.signOutChoice(userId).catch(() => null);
+    if (now === null) {
+      // Read again, so the page never signs out on a sentence it can't check.
+      reload();
+      wait(false);
+      return;
+    }
     if (now !== choice) {
       setData(now);
       wait(false);

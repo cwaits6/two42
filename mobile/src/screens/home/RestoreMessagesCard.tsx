@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -20,12 +20,15 @@ export function RestoreMessagesCard() {
   // Asked once the prompt at sign-in is answered: locked messages need no restore.
   const open = lock?.viewerId === viewer.userId && lock.state === "open";
   const [offered, setOffered] = useState<string | null>(null);
+  // A check that started before Not now must not bring the card back.
+  const dismissals = useRef(0);
   useFocusEffect(
     useCallback(() => {
       if (!open) return;
       let live = true;
+      const at = dismissals.current;
       backend.offerRestoreOnHome(viewer).then(
-        (offer) => live && setOffered(offer ? viewer.userId : null),
+        (offer) => live && at === dismissals.current && setOffered(offer ? viewer.userId : null),
         () => live && setOffered(null),
       );
       return () => {
@@ -51,6 +54,7 @@ export function RestoreMessagesCard() {
           label={COPY.notNow}
           testID="home-restore-messages-not-now"
           onPress={() => {
+            dismissals.current += 1;
             setOffered(null);
             void backend.dismissRestoreOnHome(viewer).catch(() => undefined);
           }}
