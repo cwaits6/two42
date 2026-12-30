@@ -1,6 +1,6 @@
 # Issues, projects, and pull requests
 
-**Contributing from outside the project?** Start with [`CONTRIBUTING.md`](../../CONTRIBUTING.md). From this page you need only [Pull requests](#pull-requests): the title format and the templates. Where it says "ticket", read "GitHub issue". The maintainer adds the labels.
+**Contributing from outside the project?** Start with [`CONTRIBUTING.md`](../../CONTRIBUTING.md). From this page you need only the **Type** table under [Labels](#labels) and [Pull requests](#pull-requests), for the title and the template. Where it says "ticket", read "GitHub issue". The maintainer adds the labels.
 
 The rest is how the maintainer and their agents write tickets. Tickets live in Linear (team **two42**, key `T42`), a private planning tool. A GitHub issue is copied into Linear as a ticket, but a ticket made in Linear is not copied to GitHub. A ticket and an issue that are already linked stay in step both ways, so an edit to that ticket, or a reply in its synced comment thread, is public.
 

@@ -4,7 +4,7 @@ Contributions are welcome: bug reports, ideas, documentation and code. two42 is 
 
 ## Report a bug or suggest something
 
-Open a [GitHub issue](https://github.com/cwaits6/two42/issues/new/choose). The form asks what is wrong or missing, and who it affects. Everything marked optional can stay empty.
+Open a [GitHub issue](https://github.com/cwaits6/two42/issues/new/choose). The form asks what is wrong or missing, and who it affects. Only the fields marked with a star are required.
 
 Report a security problem to the address in [`SECURITY.md`](./SECURITY.md), not in a public issue.
 

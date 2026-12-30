@@ -17,7 +17,7 @@ body:
     id: type
     attributes:
       label: Type
-      description: bug: something behaves wrongly. polish: it works, but reads or looks wrong. feature: something people can't do yet. perf: too slow. The rest are for the project itself.
+      description: "bug: something behaves wrongly. polish: it works, but reads or looks wrong. feature: something people can't do yet. perf: too slow. The rest are for the project itself."
       options:
         - bug
         - polish
