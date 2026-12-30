@@ -38,7 +38,15 @@ function Loader({ title, withAccounts, children }: { title: string; withAccounts
       {state.status === "loading" ? <Loading rows={1} label="Loading this member" /> : null}
       {state.status === "failed" ? <Failed what="this member" reference={state.reference} onRetry={reload} /> : null}
       {state.status === "ready" ? (
-        <Empty message={state.data.member ? "This person isn’t in the group anymore." : "This member is no longer in your church."} />
+        <Empty
+          message={
+            !state.data.member
+              ? "This member is no longer in your church."
+              : state.data.member.hasLogin
+                ? "This member already has an account."
+                : "This member isn’t in the group anymore."
+          }
+        />
       ) : null}
     </FormFrame>
   );

@@ -63,7 +63,7 @@ const leader: GroupMembership = { groupId: "g1", name: "Group A", isLeader: true
 const manager: GroupMembership = { ...leader, isLeader: false, permissions: ["members"] };
 const dir = (id: string, first_name: string, over: object = {}) => ({ id, first_name, last_name: "Lee", preferred_name: null, suffix: null, email: null, has_login: true, ...over });
 const ann = dir("p2", "Ann", { email: "ann@example.test", has_login: false });
-const GONE = "This person isn’t in the group anymore.";
+const GONE = "This member isn’t in the group, or now has an account.";
 
 const inGroup = (node: React.ReactNode, group: GroupMembership = leader) => {
   mockGroups = [group];
@@ -308,7 +308,7 @@ describe("a church admin's forms", () => {
   it("don't open for a member who has an account now", async () => {
     b.churchMember.mockResolvedValue({ profile: ann, email: "ann@example.test", hasLogin: true, role: "member" } as never);
     await render(<AdminInvite />);
-    expect(await screen.findByText(GONE)).toBeTruthy();
+    expect(await screen.findByText("This member already has an account.")).toBeTruthy();
     expect(screen.queryByTestId("member-invite-send")).toBeNull();
   });
 
@@ -330,6 +330,6 @@ describe("a church admin's forms", () => {
   it("say when the member has left the group", async () => {
     b.memberGroups.mockResolvedValue([]);
     await render(<AdminInvite />);
-    expect(await screen.findByText(GONE)).toBeTruthy();
+    expect(await screen.findByText("This member isn’t in the group anymore.")).toBeTruthy();
   });
 });

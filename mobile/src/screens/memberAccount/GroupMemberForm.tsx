@@ -16,7 +16,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { FormFrame } from "./FormFrame";
 
 type Loaded = {
-  /** Null once the person has left the group or has an account. */
+  /** Null once the member has left the group or has an account. */
   person: DirectoryPerson | null;
   allowed: boolean;
   /** The people with an account whom the viewer can read, by name. */
@@ -70,7 +70,7 @@ export function GroupMemberForm({
       {!group ? <Empty message={failureMessage("open this page", 403)} /> : null}
       {group && state.status === "loading" ? <Loading rows={1} label="Loading this member" /> : null}
       {group && state.status === "failed" ? <Failed what="this member" reference={state.reference} onRetry={reload} /> : null}
-      {group && loaded ? <Empty message={loaded.person ? OTHER_GROUPS : "This person isn’t in the group anymore."} /> : null}
+      {group && loaded ? <Empty message={loaded.person ? OTHER_GROUPS : "This member isn’t in the group, or now has an account."} /> : null}
     </FormFrame>
   );
 }

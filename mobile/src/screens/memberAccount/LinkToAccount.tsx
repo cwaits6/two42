@@ -76,7 +76,11 @@ export function LinkToAccount({
             </Text>
             <Text variant="bodyStrong">{chosen.name}</Text>
           </View>
-          <Button kind="secondary" label="Change" disabled={busy} onPress={() => setChosen(null)} testID="link-account-change" />
+          <Button kind="secondary" label="Change" disabled={busy} onPress={() => {
+              setChosen(null);
+              setError(null);
+            }}
+            testID="link-account-change" />
         </Card>
       ) : (
         <>
@@ -86,6 +90,7 @@ export function LinkToAccount({
             onChangeText={(value) => {
               setQuery(value);
               setLimit(MAX_RESULTS);
+              setError(null);
             }}
             autoComplete="off"
             autoCorrect={false}
