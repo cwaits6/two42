@@ -13,7 +13,10 @@ vi.mock("@/lib/supabase/client", () => ({
   createClient: () => createClient(),
 }));
 
-vi.mock("browser-image-compression", () => ({ default: async (file: File) => file }));
+const compress = vi.fn<(file: File, options: { useWebWorker?: boolean }) => Promise<File>>(async (file) => file);
+vi.mock("browser-image-compression", () => ({
+  default: (file: File, options: { useWebWorker?: boolean }) => compress(file, options),
+}));
 
 const { deleteImage, mintSignedUrl, mintSignedUrls, signTeamPdf, uploadImage, uploadTeamPdf } = await import("@/lib/storage/upload");
 const { loggedLines } = await import("@/lib/log/testing");
@@ -150,6 +153,22 @@ describe("mintSignedUrls", () => {
       createSignedUrls: () => ({ data: null, error: { message: "boom" } }),
     });
     expect(await mintSignedUrls([urlFor("a"), urlFor("b")])).toEqual([null, null]);
+  });
+});
+
+describe("uploadImage", () => {
+  it("compresses on the page, never in the library's worker, which loads an outside script", async () => {
+    createClient.mockReturnValue({
+      rpc: async () => ({ data: ORG, error: null }),
+      storage: {
+        from: () => ({
+          upload: async () => ({ data: {}, error: null }),
+          getPublicUrl: (key: string) => ({ data: { publicUrl: key } }),
+        }),
+      },
+    });
+    await uploadImage(new File(["x"], "x.jpg"), "avatar", "profiles/ada/avatar");
+    expect(compress.mock.lastCall?.[1].useWebWorker).toBe(false);
   });
 });
 

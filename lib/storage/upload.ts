@@ -86,7 +86,8 @@ export async function uploadImage(
   const compressed = await imageCompression(file, {
     maxSizeMB: config.maxSizeMB,
     maxWidthOrHeight: config.maxWidthOrHeight,
-    useWebWorker: true,
+    // The library's worker imports itself from a CDN, which the page's policy refuses.
+    useWebWorker: false,
     fileType: "image/jpeg",
     initialQuality: 0.9,
   });

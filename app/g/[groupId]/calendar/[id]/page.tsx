@@ -45,6 +45,7 @@ import {
 import { CANCELLED_LABEL, dateState, isCancelledDate, isRemoved } from "@/lib/events/cancelled";
 import { getCancelledEvents, getRemovals } from "@/lib/events/cancelledEvents";
 import { COVER_COLUMNS, getCovers, type CoverRow } from "@/lib/events/coverPhotoReads";
+import { locationKey } from "@/lib/events/locationLookup";
 import { nextComingDate } from "@/lib/events/comingDates";
 import { everyDateStatuses } from "@/lib/events/everyDate";
 import { getEveryDateSaved } from "@/lib/events/everyDateReads";
@@ -826,10 +827,12 @@ export default async function EventDetailPage({
   const hasThere = !!shownFields(there);
   const hasItems = items === "failed" || showsList(items);
   const hasWide = hasReplies || hasMessages || hasItems;
+  // Without the server's Google key there is no map to ask for. The key itself stays here.
+  const mapLocation = locationKey() ? event.location : null;
   const layout = eventAreas({
     photo: !!cover && !isCard,
     about: !!event.description,
-    map: !!event.location,
+    map: !!mapLocation,
     there: hasThere,
     side: hasSide,
     replies: hasWide,
@@ -1047,9 +1050,9 @@ export default async function EventDetailPage({
             </div>
           )}
 
-          {event.location && (
+          {mapLocation && (
             <div className="min-w-0 empty:hidden md:[grid-area:map]">
-              <EventMap location={event.location} />
+              <EventMap location={mapLocation} />
             </div>
           )}
         </div>

@@ -433,115 +433,88 @@ describe("cookie scope regression", () => {
 });
 
 describe("content security policy", () => {
-  // The lesson paths are protected; a signed-out request redirects before the
-  // header is set.
+  // The whole list a production page gets. A new source is a decision: say why in docs/security/page-limits.md.
+  const PAGE_POLICY = [
+    "default-src 'self'",
+    "script-src 'self' 'nonce-N'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https://img.youtube.com http://127.0.0.1:54321",
+    "font-src 'self' data:",
+    "connect-src 'self' http://127.0.0.1:54321 ws://127.0.0.1:54321",
+    "frame-src https://www.youtube-nocookie.com",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "worker-src 'none'",
+    "manifest-src 'self'",
+  ];
+  const profile = { role: "admin", org_id: "org-1", setup_completed: true };
+
+  async function policy(path: string) {
+    const res = await updateSession(new NextRequest(`https://two42.io${path}`, { headers: { host: "two42.io" } }));
+    expect(res.headers.get("location")).toBeNull();
+    return res.headers
+      .get("Content-Security-Policy")!
+      .replace(/'nonce-[^']+'/, "'nonce-N'")
+      .split("; ");
+  }
+  const sources = async (path: string, directive: string) =>
+    (await policy(path)).find((d) => d.startsWith(`${directive} `))!.split(" ");
+
   beforeEach(() => {
     getClaims.mockReset();
+    const chain: Record<string, unknown> = {};
+    for (const method of ["select", "eq"]) chain[method] = () => chain;
+    chain.single = async () => ({ data: profile, error: null });
+    createServerClient.mockImplementation(() => ({
+      auth: { getClaims },
+      rpc: vi.fn(async () => ({ data: null, error: null })),
+      from: () => chain,
+    }));
+  });
+
+  it.each([
+    ["the landing page", "/"],
+    ["sign-in", "/login"],
+    ["password reset", "/forgot-password"],
+    ["account setup", "/setup-account"],
+    ["an invite", "/join/abc"],
+  ])("gives %s exactly this list, signed out", async (_kind, path) => {
+    getClaims.mockResolvedValue({ data: null });
+    expect(await policy(path)).toEqual(PAGE_POLICY);
+  });
+
+  it.each([
+    ["Home", "/dashboard"],
+    ["the calendar", "/calendar"],
+    ["a group's calendar", "/g/x/calendar"],
+    ["an event", "/g/x/calendar/y"],
+    ["Add event", "/g/x/calendar/new"],
+    ["Edit event", "/g/x/calendar/y/edit"],
+    ["a lesson", "/g/x/lectures/y"],
+    ["the directory", "/g/x/directory"],
+    ["Settings", "/settings"],
+    ["Messages", "/messages"],
+    ["church admin", "/admin/members"],
+  ])("gives %s exactly this list, signed in", async (_kind, path) => {
     getClaims.mockResolvedValue({ data: { claims: { sub: "user-1" } } });
+    expect(await policy(path)).toEqual(PAGE_POLICY);
   });
 
-  it("names no speed measurement host, and every other source is as before", async () => {
-    const req = new NextRequest("https://two42.io/", {
-      headers: { host: "two42.io" },
-    });
-    const res = await updateSession(req);
-    const directives = res.headers
-      .get("Content-Security-Policy")
-      ?.replace(/'nonce-[^']+'/, "'nonce-N'")
-      .split(";")
-      .map((d) => d.trim());
-    expect(directives?.find((d) => d.startsWith("connect-src "))).not.toContain("vitals.vercel-insights.com");
-    expect(directives).toEqual([
-      "default-src 'self'",
-      "script-src 'self' 'nonce-N' https://va.vercel-scripts.com https://maps.googleapis.com https://maps.gstatic.com blob:",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "img-src 'self' data: blob: https://maps.gstatic.com https://maps.googleapis.com https://img.youtube.com http://127.0.0.1:54321",
-      "font-src 'self' data: https://fonts.gstatic.com",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co http://127.0.0.1:54321 ws://127.0.0.1:54321 https://maps.googleapis.com https://places.googleapis.com https://maps.gstatic.com blob:",
-      "frame-src 'self' https://www.google.com https://www.youtube-nocookie.com",
-      "frame-ancestors 'none'",
-      "object-src 'none'",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "worker-src blob:",
-      "manifest-src 'self'",
-    ]);
+  it("gives each response its own nonce", async () => {
+    getClaims.mockResolvedValue({ data: null });
+    const nonce = async () =>
+      (await updateSession(new NextRequest("https://two42.io/", { headers: { host: "two42.io" } }))).headers
+        .get("Content-Security-Policy")!
+        .match(/'nonce-([^']+)'/)![1];
+    expect(await nonce()).not.toBe(await nonce());
   });
 
-  it("lets the browser reach the configured Supabase origin, local stacks included", async () => {
-    const req = new NextRequest("https://two42.io/", {
-      headers: { host: "two42.io" },
-    });
-    const res = await updateSession(req);
-    const connectSrc = res.headers
-      .get("Content-Security-Policy")
-      ?.split(";")
-      .map((d) => d.trim())
-      .find((d) => d.startsWith("connect-src "));
-    expect(connectSrc).toContain(" http://127.0.0.1:54321");
-    expect(connectSrc).toContain(" ws://127.0.0.1:54321");
-  });
-
-  it("lets YouTube's thumbnail host through img-src and nothing wider", async () => {
-    const req = new NextRequest("https://two42.io/g/x/lectures", {
-      headers: { host: "two42.io" },
-    });
-    const res = await updateSession(req);
-    expect(res.headers.get("location")).toBeNull();
-    const imgSrc = res.headers
-      .get("Content-Security-Policy")
-      ?.split(";")
-      .map((d) => d.trim())
-      .find((d) => d.startsWith("img-src "));
-    expect(imgSrc).toBe(
-      "img-src 'self' data: blob: https://maps.gstatic.com https://maps.googleapis.com https://img.youtube.com http://127.0.0.1:54321"
-    );
-  });
-
-  it("lets the origin lessonThumbnail builds through img-src", async () => {
-    const thumbnail = lessonThumbnail({ video_url: "https://youtu.be/jNQXAC9IVRw" });
-    expect(thumbnail).not.toBeNull();
-    const origin = new URL(thumbnail!).origin;
-    const req = new NextRequest("https://two42.io/g/x/lectures", {
-      headers: { host: "two42.io" },
-    });
-    const res = await updateSession(req);
-    expect(res.headers.get("location")).toBeNull();
-    const imgSrc = res.headers
-      .get("Content-Security-Policy")
-      ?.split(";")
-      .map((d) => d.trim())
-      .find((d) => d.startsWith("img-src "));
-    expect(imgSrc?.split(" ")).toContain(origin);
-  });
-
-  it("lets the origin lessonEmbedUrl builds through frame-src", async () => {
-    const embed = lessonEmbedUrl({ video_url: "https://youtu.be/jNQXAC9IVRw" });
-    expect(embed).not.toBeNull();
-    const origin = new URL(embed!).origin;
-    const req = new NextRequest("https://two42.io/g/x/lectures/y", {
-      headers: { host: "two42.io" },
-    });
-    const res = await updateSession(req);
-    expect(res.headers.get("location")).toBeNull();
-    const frameSrc = res.headers
-      .get("Content-Security-Policy")
-      ?.split(";")
-      .map((d) => d.trim())
-      .find((d) => d.startsWith("frame-src "));
-    expect(frameSrc?.split(" ")).toContain(origin);
-  });
-
-  it("allows the calendar's inline font and nothing wider", async () => {
-    const req = new NextRequest("https://two42.io/calendar", {
-      headers: { host: "two42.io" },
-    });
-    const res = await updateSession(req);
-    const fontSrc = res.headers
-      .get("Content-Security-Policy")
-      ?.split(";")
-      .map((d) => d.trim())
-      .find((d) => d.startsWith("font-src "));
-    expect(fontSrc).toBe("font-src 'self' data: https://fonts.gstatic.com");
+  it("lets a lesson's thumbnail and video through", async () => {
+    getClaims.mockResolvedValue({ data: { claims: { sub: "user-1" } } });
+    const lesson = { video_url: "https://youtu.be/jNQXAC9IVRw" };
+    expect(await sources("/g/x/lectures", "img-src")).toContain(new URL(lessonThumbnail(lesson)!).origin);
+    expect(await sources("/g/x/lectures/y", "frame-src")).toContain(new URL(lessonEmbedUrl(lesson)!).origin);
   });
 });

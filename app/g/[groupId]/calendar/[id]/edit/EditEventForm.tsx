@@ -18,7 +18,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { GoogleMapsScript } from "@/components/GoogleMapsScript";
 import { EventTimeFields } from "@/components/events/EventTimeFields";
 import { LocationInput } from "@/components/events/LocationInput";
 import { MeetingFieldsSection, meetingFieldErrors, type MeetingFieldErrors } from "@/components/events/MeetingFieldsSection";
@@ -618,7 +617,6 @@ export function EditEventForm({
 
   return (
     <PageContainer size="reading">
-      <GoogleMapsScript />
       <PageHeader
         title="Edit event"
         subtitle={event.title}

@@ -1,10 +1,9 @@
-// What the Maps JavaScript geocoder answers, narrowed to the fields the event
-// map reads. lat/lng are methods on the live LatLng object.
+// What Google's geocoder answers, narrowed to the fields the event map reads.
 export type GeocodeResult = {
   formatted_address: string;
   partial_match?: boolean;
   types: string[];
-  geometry: { location: { lat: () => number; lng: () => number } };
+  geometry: { location: { lat: number; lng: number } };
 };
 
 export type MappablePlace = { lat: number; lng: number; address: string };
@@ -32,16 +31,8 @@ export function mappablePlace(results: readonly GeocodeResult[] | null | undefin
   if (!top || top.partial_match) return null;
   if (top.types.every((t) => AREA_TYPES.has(t))) return null;
   return {
-    lat: top.geometry.location.lat(),
-    lng: top.geometry.location.lng(),
+    lat: top.geometry.location.lat,
+    lng: top.geometry.location.lng,
     address: top.formatted_address,
   };
-}
-
-/** Rejects after `ms`: a key the API refuses can leave the geocoder's promise unsettled. */
-export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms)),
-  ]);
 }

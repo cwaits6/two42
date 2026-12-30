@@ -65,7 +65,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => search,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: (line: string) => said(line), info: vi.fn(), warning: (line: string) => warned(line) } }));
-vi.mock("@/components/GoogleMapsScript", () => ({ GoogleMapsScript: () => null }));
 vi.mock("@/components/events/LocationInput", () => ({
   LocationInput: ({ id, name, value, onChange }: { id: string; name: string; value: string; onChange: (value: string) => void }) =>
     createElement("input", { id, name, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }),

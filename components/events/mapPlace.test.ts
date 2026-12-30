@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
-import { mappablePlace, withTimeout, type GeocodeResult } from "./mapPlace";
+import { describe, expect, it } from "vitest";
+import { mappablePlace, type GeocodeResult } from "./mapPlace";
 
 function result(overrides: Partial<GeocodeResult> = {}): GeocodeResult {
   return {
     formatted_address: "400 Main St, Springfield, IL 62701, USA",
     types: ["street_address"],
-    geometry: { location: { lat: () => 39.8, lng: () => -89.6 } },
+    geometry: { location: { lat: 39.8, lng: -89.6 } },
     ...overrides,
   };
 }
@@ -35,19 +35,5 @@ describe("mappablePlace", () => {
   it("shows no map when the best match is a whole town or region", () => {
     expect(mappablePlace([result({ types: ["locality", "political"] })])).toBeNull();
     expect(mappablePlace([result({ types: ["postal_code"] })])).toBeNull();
-  });
-});
-
-describe("withTimeout", () => {
-  it("passes a settled answer through", async () => {
-    await expect(withTimeout(Promise.resolve(1), 50)).resolves.toBe(1);
-  });
-
-  it("gives up on an answer that never comes", async () => {
-    vi.useFakeTimers();
-    const pending = withTimeout(new Promise(() => {}), 50);
-    vi.advanceTimersByTime(50);
-    await expect(pending).rejects.toThrow("timed out");
-    vi.useRealTimers();
   });
 });

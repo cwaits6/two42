@@ -12,7 +12,7 @@ two42 is open source under AGPL-3.0, so a church can host its own copy. A runnin
 - **Three edge functions.** Event reminders, serving reminders and a nightly clean-up, run on a schedule by `pg_cron` inside the database.
 - **Resend.** Sends the app's email: invites, setup links, approvals, serving emails and reminders. Password-reset emails come from Supabase Auth instead, through the SMTP sender you configure there.
 
-Google Maps is optional. Without a key, event locations are plain text.
+Google Maps is optional. One key on the server gives the website and the iPhone app address suggestions and event maps. Without it, event locations are plain text.
 
 ## Where to start
 

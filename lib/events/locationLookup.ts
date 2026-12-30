@@ -16,7 +16,7 @@ const MAP_MAX_SCALE = 2;
 export type LocationSuggestion = { id: string; text: string; main: string; secondary: string | null };
 export type MapSize = { width: number; height: number; scale: number };
 
-/** The server's Google key. Empty means event locations are not set up for the phone app. */
+/** The server's Google key. Empty means event locations are not set up, on the website and in the phone app. */
 export function locationKey(): string {
   return process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim() ?? "";
 }
@@ -77,7 +77,7 @@ export async function locationAddress(id: string, session: string): Promise<stri
   }
 }
 
-/** Google's REST geocoder answers plain numbers; the rule for a mappable place reads the browser's shape. */
+/** Google's answer with every field checked, since it comes from outside. */
 function geocodeResults(results: unknown): GeocodeResult[] {
   if (!Array.isArray(results)) return [];
   return results.flatMap((result) => {
@@ -89,7 +89,7 @@ function geocodeResults(results: unknown): GeocodeResult[] {
         formatted_address: text(formatted_address) ?? "",
         partial_match: partial_match === true,
         types: Array.isArray(types) ? types.filter((t): t is string => typeof t === "string") : [],
-        geometry: { location: { lat: () => lat, lng: () => lng } },
+        geometry: { location: { lat, lng } },
       },
     ];
   });
@@ -100,17 +100,22 @@ function geocodeResults(results: unknown): GeocodeResult[] {
  * address. A failure carries no `found`, so a caller keeps the first and asks
  * again after the second.
  */
-export type LocationMap = { map: string } | { map: null; found?: false };
+export type LocationMap = { map: string; address?: string } | { map: null; found?: false };
 
 const NOT_AN_ADDRESS: LocationMap = { map: null, found: false };
 const FAILED: LocationMap = { map: null };
 
 /**
  * A map picture of an event's location as base64 PNG, when the location is a
- * real address by the same rule as the web event page. The coordinates stay
- * on the server.
+ * real address. The coordinates stay on the server. `withAddress` adds the
+ * address the picture shows; without it the answer is the one installed phone
+ * app versions read.
  */
-export async function locationMap(location: string, size: MapSize): Promise<LocationMap> {
+export async function locationMap(
+  location: string,
+  size: MapSize,
+  { withAddress = false }: { withAddress?: boolean } = {}
+): Promise<LocationMap> {
   const key = locationKey();
   let step = "geocode";
   try {
@@ -147,7 +152,8 @@ export async function locationMap(location: string, size: MapSize): Promise<Loca
       logError("Location map refused", { status: picture.status }, { step });
       return FAILED;
     }
-    return { map: Buffer.from(await picture.arrayBuffer()).toString("base64") };
+    const map = Buffer.from(await picture.arrayBuffer()).toString("base64");
+    return withAddress ? { map, address: place.address || location } : { map };
   } catch (error) {
     logError("Location map unavailable", error, { step });
     return FAILED;

@@ -36,7 +36,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
   },
   {
     name: "Google Maps",
-    does: "Shows event maps and suggests addresses. On the web, the map loads in your browser. In the phone app, what you type in an event's Location and the location of an event you open go through two42's server to Google, without your name, your account, the event, the group or the church.",
+    does: "Shows event maps and suggests addresses. On the website and in the phone app, what you type in an event's Location and the location of an event you open go through two42's server to Google, without your name, your account, the event, the group or the church.",
   },
   { name: "YouTube", does: "Shows the thumbnail for a lesson's video. It loads in your browser." },
 ];
@@ -44,7 +44,7 @@ export const PROCESSORS: readonly { name: string; does: string }[] = [
 export const PRIVACY: LegalDocument = {
   title: "Privacy policy",
   summary: "How two42 handles the information a church and its members put into it.",
-  lastUpdated: "2026-12-29",
+  lastUpdated: "2026-12-30",
   sections: [
     {
       heading: "What this policy covers",

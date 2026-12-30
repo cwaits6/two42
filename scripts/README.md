@@ -391,6 +391,32 @@ see them:
 
 Tested with fixture strings in `scripts/check-profile-email-reads.test.mjs`.
 
+## `check-passkey-secret.mjs` — no website code asks a passkey for a secret
+
+A passkey can hand a page a secret through the WebAuthn PRF extension, and that
+secret opens a person's Messages backup. The website never needs it, so this
+check fails when website code names it, whatever for. Run it with
+`npm run guard:passkeys`; on a pull request it is a step of the required
+**Lint** job.
+
+It reads the syntax tree of every tracked script in `app/`, `components/`,
+`lib/` and `public/`, and the `.ts` files at the root, and prints the file and
+line of each identifier, property name or string that equals `prf`,
+`hmac-secret`, `hmacCreateSecret` or `hmacGetSecret`, in any case. Comments
+don't count, test files are skipped, and there is no marker to opt out with.
+Ordinary passkey sign-in, and adding a passkey, pass.
+
+What it can't see:
+
+- code in packages from `node_modules`;
+- a name built while the page runs, or one inside a longer string, such as JSON;
+- options a server sends, which the page passes on without naming them;
+- the phone apps, which it does not read.
+
+It reads the files git tracks, so `git add` a new file before trusting a pass.
+Tested in `scripts/check-passkey-secret.test.mjs`. The limits it belongs with
+are in [`docs/security/page-limits.md`](../docs/security/page-limits.md).
+
 ## `brand/render-link-preview.mjs` — the link-preview image
 
 Renders `app/opengraph-image.png` and `app/twitter-image.png`, the image a

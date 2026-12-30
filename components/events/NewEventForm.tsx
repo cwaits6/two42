@@ -21,7 +21,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { GoogleMapsScript } from "@/components/GoogleMapsScript";
 import { CopyTimeFields, EventTimeFields } from "@/components/events/EventTimeFields";
 import { CoHostsField } from "@/components/events/CoHostsField";
 import { CopiedItems } from "@/components/events/CopiedItems";
@@ -437,7 +436,6 @@ export function NewEventForm({
 
   return (
     <PageContainer size="reading">
-      <GoogleMapsScript />
       <PageHeader
         title="Add event"
         subtitle={`Posting to ${groupName}`}

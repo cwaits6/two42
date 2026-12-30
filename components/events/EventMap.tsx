@@ -1,101 +1,110 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { GoogleMapsScript } from "@/components/GoogleMapsScript";
-import { mappablePlace, withTimeout, type GeocodeResult, type MappablePlace } from "@/components/events/mapPlace";
+import { locationMap, type MapPicture } from "@/components/events/locationLookups";
+import { cn } from "@/lib/utils";
 
-declare global {
-  interface Window {
-    /** Called by the Maps JavaScript API when it refuses the key. */
-    gm_authFailure?: () => void;
-  }
+/** The widest picture Google draws, in points. A wider map area scales it up. */
+const MAX_WIDTH = 640;
+/** The narrowest the server's map lookup accepts. */
+const MIN_WIDTH = 100;
+const MAP_AREA = "aspect-[4/3] w-full @lg:aspect-[2/1] @3xl:aspect-[3/1]";
+
+type Size = { width: number; height: number };
+
+/** The picture to ask for: the map area's own shape, so nothing is cropped or stretched. Null before it has a size. */
+function pictureSize(area: Element): Size | null {
+  const { width, height } = area.getBoundingClientRect();
+  if (!width || !height) return null;
+  const asked = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(width)));
+  return { width: asked, height: Math.round((asked * height) / width) };
 }
 
-const SCRIPT_WAIT_MS = 5000;
-const GEOCODE_WAIT_MS = 8000;
-
-async function mapsReady(): Promise<boolean> {
-  const deadline = Date.now() + SCRIPT_WAIT_MS;
-  while (!window.google?.maps?.importLibrary) {
-    if (Date.now() > deadline) return false;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  return true;
-}
+const sameShape = (a: Size, b: Size) => Math.abs(a.width / a.height - b.width / b.height) < 0.1;
 
 /**
- * The map for an event's location, drawn only once the location geocodes to
- * a real place. Anything else — text like "Room 242", no key, a refused key,
- * a slow or failed request — renders nothing at all.
+ * The map for an event's location, a picture shown only once the location
+ * turns out to be a real place. Anything else, such as "Room 242" or a slow or
+ * failed request, renders nothing at all.
  */
 export function EventMap({ location }: { location: string }) {
-  const [place, setPlace] = useState<MappablePlace | null>(null);
-  const [failed, setFailed] = useState(false);
-  const mapRef = useRef<HTMLDivElement>(null);
+  // A new location starts again, so the last one's map never stands for it.
+  return <LocationMap key={location} location={location} />;
+}
+
+function LocationMap({ location }: { location: string }) {
+  const [measuring, setMeasuring] = useState(false);
+  const [size, setSize] = useState<Size | null>(null);
+  const [picture, setPicture] = useState<MapPicture | null>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLImageElement>(null);
+
+  // Layout effects, so the probe comes and goes before the browser paints and
+  // the page never shows a gap where a map might be.
+  useLayoutEffect(() => setMeasuring(true), []);
+  useLayoutEffect(() => {
+    if (!measuring || !probeRef.current) return;
+    setSize(pictureSize(probeRef.current));
+    setMeasuring(false);
+  }, [measuring]);
 
   useEffect(() => {
+    if (!size) return;
     let cancelled = false;
-    const previousAuthFailure = window.gm_authFailure;
-    window.gm_authFailure = () => {
-      if (!cancelled) setFailed(true);
-      previousAuthFailure?.();
-    };
-
-    (async () => {
-      try {
-        if (!(await mapsReady())) return;
-        const { Geocoder } = await window.google!.maps!.importLibrary("geocoding");
-        const { results } = (await withTimeout(
-          new Geocoder().geocode({ address: location }),
-          GEOCODE_WAIT_MS
-        )) as { results: GeocodeResult[] };
-        if (!cancelled) setPlace(mappablePlace(results));
-      } catch {
-        // ZERO_RESULTS, a refused key and a timeout all mean no map.
-      }
-    })();
-
+    void locationMap(location, size).then((answer) => {
+      if (!cancelled) setPicture(answer);
+    });
     return () => {
       cancelled = true;
-      window.gm_authFailure = previousAuthFailure;
     };
-  }, [location]);
+  }, [location, size]);
 
+  // The old picture stays, whole, until the one for the new shape arrives.
+  const shown = picture !== null;
   useEffect(() => {
-    if (!place || !mapRef.current) return;
-    const container = mapRef.current;
-    (async () => {
-      try {
-        const { Map } = await window.google!.maps!.importLibrary("maps");
-        const { Marker } = await window.google!.maps!.importLibrary("marker");
-        const position = { lat: place.lat, lng: place.lng };
-        const map = new Map(container, {
-          center: position,
-          zoom: 15,
-          disableDefaultUI: true,
-          zoomControl: true,
-          gestureHandling: "cooperative",
-          clickableIcons: false,
-        });
-        new Marker({ map, position, title: place.address });
-      } catch {
-        setFailed(true);
-      }
-    })();
-  }, [place]);
+    const area = areaRef.current;
+    if (!shown || !area) return;
+    const observer = new ResizeObserver(() => {
+      const next = pictureSize(area);
+      if (next) setSize((asked) => (asked && sameShape(asked, next) ? asked : next));
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [shown]);
 
-  if (!process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY) return null;
-  if (!place || failed) return <GoogleMapsScript />;
+  if (measuring) {
+    return (
+      <div aria-hidden="true" className="@container h-0 overflow-hidden border-x border-transparent">
+        <div ref={probeRef} className={MAP_AREA} />
+      </div>
+    );
+  }
+  if (!picture) return null;
 
+  const directions = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
   return (
     <div className="@container overflow-hidden rounded-2xl border border-border bg-card">
-      <GoogleMapsScript />
-      <div ref={mapRef} className="aspect-[4/3] w-full bg-muted @lg:aspect-[2/1] @3xl:aspect-[3/1]" />
+      <a
+        href={directions}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-ring"
+      >
+        {/* object-contain: a crop or a stretch would lose Google's logo and map credit. */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- a data: address, which next/image can't resize */}
+        <img
+          ref={areaRef}
+          src={picture.src}
+          alt={`Map of ${picture.address} (opens Google Maps)`}
+          onError={() => setPicture(null)}
+          className={cn(MAP_AREA, "block bg-muted object-contain")}
+        />
+      </a>
       <div className="flex items-center justify-between gap-3 px-4 py-2">
-        <span className="min-w-0 truncate font-sans text-base text-muted-foreground">{place.address}</span>
+        <span className="min-w-0 truncate font-sans text-base text-muted-foreground">{picture.address}</span>
         <a
-          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`}
+          href={directions}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap font-sans text-base font-semibold text-brand-primary-text hover:underline"

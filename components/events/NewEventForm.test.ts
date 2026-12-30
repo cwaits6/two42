@@ -16,7 +16,6 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/ui/select", () => import("@/components/ui/select.mock"));
-vi.mock("@/components/GoogleMapsScript", () => ({ GoogleMapsScript: () => null }));
 vi.mock("@/components/events/LocationInput", () => ({
   LocationInput: ({ id, name }: { id: string; name: string }) => createElement("input", { id, name }),
 }));

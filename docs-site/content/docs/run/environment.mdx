@@ -19,7 +19,6 @@ sources:
   - "lib/email/domainCap.ts"
   - "lib/events/sendMessage.ts"
   - "lib/notifications/pushFirst.ts"
-  - "components/GoogleMapsScript.tsx"
   - "instrumentation.ts"
   - "instrumentation.node.ts"
   - "components/analytics/PageMeasurement.tsx"
@@ -127,8 +126,7 @@ Only for [holding the website for the App Store](/docs/run/deploy#hold-the-websi
 
 | Variable | Kind | Required | What it does, and what breaks without it |
 |---|---|---|---|
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | public | no | Address suggestions and event maps. Empty or unset leaves them out and the location is a plain text field. Any other value loads Google Maps with it, so a placeholder shows a map error. See [Set up event locations](/docs/run/deploy#set-up-event-locations). |
-| `GOOGLE_MAPS_SERVER_API_KEY` | secret | no | Address suggestions and event maps in the iPhone app, which asks the server for them. Empty or unset leaves them out: **Location** in the iPhone app is a plain text field and an event's page shows no map. See [Event locations in the iPhone app](/docs/run/deploy#event-locations-in-the-iphone-app). |
+| `GOOGLE_MAPS_SERVER_API_KEY` | secret | no | Address suggestions and event maps. The website and the iPhone app both ask the server for them. Empty or unset leaves them out: **Location** is a plain text field and an event's page shows no map. See [Set up event locations](/docs/run/deploy#set-up-event-locations). |
 
 ### Branding fallbacks
 

@@ -139,6 +139,13 @@ describe("locationMap", () => {
     });
   });
 
+  it("adds the address only when asked, and falls back to the location when Google gives none", async () => {
+    fetchMock.mockResolvedValueOnce(geocoded()).mockResolvedValueOnce(picture());
+    expect(await locationMap(TYPED, SIZE, { withAddress: true })).toEqual({ map: "AQID", address: "200 Oak St, Springfield, IL 62701, USA" });
+    fetchMock.mockResolvedValueOnce(geocoded({ formatted_address: undefined })).mockResolvedValueOnce(picture());
+    expect(await locationMap(TYPED, SIZE, { withAddress: true })).toEqual({ map: "AQID", address: TYPED });
+  });
+
   it("draws a picture for a named place", async () => {
     fetchMock.mockResolvedValueOnce(geocoded({ types: ["establishment", "point_of_interest"] })).mockResolvedValueOnce(picture());
     expect((await locationMap("Oak House", SIZE)).map).toBeTruthy();

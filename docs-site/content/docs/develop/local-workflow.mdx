@@ -4,6 +4,7 @@ description: The checks to run before you push, and how to run each one against 
 sources:
   - "scripts/check-service-role-org-scope.mjs"
   - "scripts/check-profile-email-reads.mjs"
+  - "scripts/check-passkey-secret.mjs"
   - "supabase/config.toml"
   - "playwright.config.ts"
 ---
@@ -25,11 +26,12 @@ npx tsc --noEmit        # type check
 npm run test:run        # Vitest unit tests, once
 npm run build           # production build
 npm run guard:tenancy   # service-role org_id guard and profile email reads
+npm run guard:passkeys  # no website code asks a passkey for its secret
 ```
 
-`npm run lint`, `npm run test:run` and `npm run guard:tenancy` run on every pull request in [`.github/workflows/test.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/test.yml), and `Lint` is a required check. Run the type check and the build yourself before pushing.
+`npm run lint`, `npm run test:run`, `npm run guard:tenancy` and `npm run guard:passkeys` run on every pull request in [`.github/workflows/test.yml`](https://github.com/cwaits6/two42/blob/main/.github/workflows/test.yml), the last as part of the `Lint` job, and `Lint` is a required check. Run the type check and the build yourself before pushing.
 
-`npm run guard:tenancy` takes under a second. It reads only files git tracks, so `git add` a new file before trusting a pass. What it checks, and its three tiers, are in [`scripts/README.md`](https://github.com/cwaits6/two42/blob/main/scripts/README.md). Its strictest tier covers the code that emails many of a church's people at once, such as the email to church admins when a message is reported, or a host's message about an event: a read there without an `org_id` filter fails, and nothing marks it as allowed. It also fails a request-client read of all of a person's profile columns or of their email address; select `PROFILE_COLUMNS` from `lib/profileColumns.ts` instead.
+`npm run guard:tenancy` takes under a second. Both guards read only files git tracks, so `git add` a new file before trusting a pass. What the tenancy guard checks, and its three tiers, are in [`scripts/README.md`](https://github.com/cwaits6/two42/blob/main/scripts/README.md). Its strictest tier covers the code that emails many of a church's people at once, such as the email to church admins when a message is reported, or a host's message about an event: a read there without an `org_id` filter fails, and nothing marks it as allowed. It also fails a request-client read of all of a person's profile columns or of their email address; select `PROFILE_COLUMNS` from `lib/profileColumns.ts` instead.
 
 ## Regenerate the database types
 

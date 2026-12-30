@@ -52,7 +52,7 @@ npx supabase start
 
 The first start pulls the container images, then applies every migration and
 `supabase/seed.sql` and prints the stack's URLs and keys. Copy the example
-file, set six values and clear two:
+file, set six values and clear one:
 
 ```bash
 cp .env.example .env.local
@@ -69,13 +69,12 @@ cp .env.example .env.local
 
 | Clear | Why |
 |---|---|
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | the example sets a placeholder, and any non-empty value loads Google Maps with it, so event maps show an error instead of staying out |
 | `RESEND_API_KEY` | the example sets a placeholder; the app does not need Resend locally |
 
 Leave the rest as it is. The app runs without Resend or Google Maps: without a
-Resend key, invite emails fail with "We couldn't send the email", and with the
-Maps key empty the event location is a plain text field and event maps are left
-out.
+Resend key, invite emails fail with "We couldn't send the email", and with
+`GOOGLE_MAPS_SERVER_API_KEY` empty, as in the example, the event location is a
+plain text field and event maps are left out.
 
 ```bash
 npm run dev
@@ -148,8 +147,7 @@ described in [`scripts/README.md`](./scripts/README.md).
 | `PRAYER_BODY_KEY_PREVIOUS`, `PRAYER_AUTHOR_KEY_PREVIOUS` | no | Set only while rotating a prayer key |
 | `RESEND_API_KEY` | in production | Sends invite, setup, approval and serving emails. The app starts without it; every send fails |
 | `NEXT_PUBLIC_EMAIL_FROM` | in production | The `From:` address, `Name <address>`. Defaults to two42.io's, which Resend will refuse for any other account; use an address on a domain you have verified in Resend |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | no | Address suggestions and event maps ([setup](#event-locations)). Empty or unset leaves them out; any other value loads Google Maps with it |
-| `GOOGLE_MAPS_SERVER_API_KEY` | no | Address suggestions and event maps in the iPhone app ([setup](#event-locations)). A secret, read only on the server. Empty or unset leaves them out |
+| `GOOGLE_MAPS_SERVER_API_KEY` | no | Address suggestions and event maps, on the website and in the iPhone app ([setup](#event-locations)). A secret, read only on the server. Empty or unset leaves them out |
 | `SERVING_LINK_MODE` | no | `signed` (default) lets serving email links act without signing in; `login` sends people through sign-in. A group's own setting overrides it |
 | `NEXT_PUBLIC_TIME_ZONE` | no | Zone used when a church's own time zone cannot be read. Default `America/New_York` |
 | `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_DESCRIPTION`, `NEXT_PUBLIC_COLOR_PRIMARY`, `NEXT_PUBLIC_COLOR_PRIMARY_LIGHT`, `NEXT_PUBLIC_COLOR_ACCENT`, `NEXT_PUBLIC_COLOR_WARM`, `NEXT_PUBLIC_COLOR_BG_LIGHT`, `NEXT_PUBLIC_COLOR_BG_MUTED` | no | Fallbacks used when a church's branding row is empty. A church's name and accent color are set per church by an operator |
@@ -320,36 +318,24 @@ service at two42.io and names its operator
 ## Event locations
 
 Optional. Without a key, people type a location as plain text, and the calendar's
-list view still links it to Google Maps. With one, the location field suggests
-addresses, and the event page draws a map when Google can find the location.
+list view still links it to Google Maps. With one, **Location** suggests
+addresses, and an event's page shows a map when Google can find the location.
+The website and the iPhone app both ask the server, and the server asks Google
+with one key that never leaves it.
 
 1. In the [Google Cloud Console](https://console.cloud.google.com/), create or
    choose a project and attach a billing account, which Google Maps Platform
    requires.
-2. Enable the **Maps JavaScript API**, **Places API (New)** and **Geocoding
-   API**. Suggestions use Places, and the event map uses the other two.
-3. Create an API key under **Credentials**, and set it as
-   `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`.
-4. Restrict the key, because it is sent to every browser that loads the app.
-   Limit it to those three APIs, and under **Application restrictions** to your
-   domain, plus `http://localhost:*/*` if you use the same key locally.
-
-A person can always keep what they typed instead of picking a suggestion.
-
-The iPhone app can't use that key, which works only from your domain. It asks
-the server, and the server asks Google with a second key. Without it, the app's
-**Location** is a plain text field and an event's page shows no map.
-
-1. In the same project, enable the **Maps Static API**, and keep **Places API
-   (New)** and **Geocoding API** enabled.
-2. Create a second API key. Under **API restrictions**, limit it to **Places
-   API (New)**, **Geocoding API** and **Maps Static API**. Leave **Application
-   restrictions** at **None**, because Vercel has no fixed addresses.
-3. Set it as `GOOGLE_MAPS_SERVER_API_KEY` in the app's environment in Vercel
+2. Enable the **Places API (New)**, **Geocoding API** and **Maps Static API**.
+3. Create an API key under **Credentials**. Under **API restrictions**, limit
+   it to those three. Leave **Application restrictions** at **None**, because
+   Vercel has no fixed addresses.
+4. Set it as `GOOGLE_MAPS_SERVER_API_KEY` in the app's environment in Vercel
    and deploy again. It is a secret: it never gets the `NEXT_PUBLIC_` prefix
    and never goes in the phone app's build settings.
-4. If you like, set a daily quota on each of the three APIs. A quota belongs to the
-   Google Cloud project, not to one key, so the web app's requests count against it too.
+5. If you like, set a daily quota on each of the three APIs.
+
+A person can always keep what they typed instead of picking a suggestion.
 
 ## Where things live
 
@@ -363,7 +349,7 @@ the server, and the server asks Google with a second key. Without it, the app's
 - `supabase/seed.sql` — local sample data and logins
 - `e2e/` — Playwright specs for what a signed-in member can see
 - `scripts/` — the tenancy guard, the scheduled-jobs check and the storage re-key, described in `scripts/README.md`
-- `docs/security/` — the tenancy model, the service-role inventory, hosts, roles, and what is logged
+- `docs/security/` — the tenancy model, the service-role inventory, hosts, roles, what a page may load and send, and what is logged
 - `docs/design/DESIGN.md` — the design system; `CONTEXT.md` — the product's vocabulary
 - `AGENTS.md` — the working rules for contributors and coding agents
 

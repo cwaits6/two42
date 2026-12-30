@@ -17,6 +17,7 @@ sources:
   - "mobile/modules/two42-mls/compare-checksums.sh"
   - "scripts/ci/phone-library-version.mjs"
   - "scripts/ci/commit-generated-files.mjs"
+  - "scripts/check-passkey-secret.mjs"
 ---
 
 The workflows are in [`.github/workflows/`](https://github.com/cwaits6/two42/tree/main/.github/workflows). To run a check yourself before pushing, see [Local workflow](/docs/develop/local-workflow).
@@ -45,6 +46,8 @@ The workflows are in [`.github/workflows/`](https://github.com/cwaits6/two42/tre
 | MLS library for Android | `mobile-mls-binaries.yml` |
 
 Every workflow with a required check starts on every pull request, whatever it changes. A required check that never starts reports nothing, and the pull request would wait on it forever, so none of them has a path filter on pull requests. A job that is skipped counts as passing.
+
+"Lint" also runs `npm run guard:passkeys`, which fails when website code asks a passkey for the secret that opens a Messages backup. Ordinary passkey sign-in passes. See [`docs/security/page-limits.md`](https://github.com/cwaits6/two42/blob/main/docs/security/page-limits.md).
 
 "MLS crate tests" runs the encryption crate's format, lint and tests (its scenarios, the RFC 9420 interop vectors and a replay of the fuzz corpus), `cargo audit` and `cargo deny` (advisories and licenses), a minute of fuzzing on each boundary target, and a check that `rust/licenses.json`, the app's notices for the crate's dependencies, is current.
 

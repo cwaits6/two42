@@ -19,6 +19,8 @@ export function PageMeasurement() {
       // Remounts per address: two pages sharing a pattern would otherwise count as one view.
       key={pathname}
       framework="next"
+      // Left to choose, the package loads its debug script from Vercel's host in development.
+      mode="production"
       basePath={process.env.NEXT_PUBLIC_VERCEL_OBSERVABILITY_BASEPATH}
       configString={process.env.NEXT_PUBLIC_VERCEL_OBSERVABILITY_CLIENT_CONFIG}
       route={pattern}

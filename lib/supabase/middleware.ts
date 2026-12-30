@@ -17,29 +17,10 @@ import { CONSENT_COOKIE_NAMES } from "@/lib/auth/appSignInCookie";
 import { siteConfig } from "@/lib/config";
 import { logError, logWarn } from "@/lib/log";
 import { isMemberRole } from "@/lib/roles";
+import { contentSecurityPolicy } from "@/lib/security/pageLimits";
 import { bearerToken, hasAuthCookie } from "@/lib/supabase/server";
 
 const isDev = process.env.NODE_ENV === "development";
-
-// Narrow the CSP img-src allowlist to the specific Supabase project
-// origin rather than a wildcard. Falls back empty if not configured.
-const supabaseOrigin = (() => {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!url) return "";
-  try {
-    return new URL(url).origin;
-  } catch {
-    return "";
-  }
-})();
-
-// connect-src must name the configured origin too: the *.supabase.co
-// wildcard never matches a local stack (http://127.0.0.1:54321), which a
-// production build runs against in the e2e job. In production it repeats
-// the wildcard harmlessly.
-const supabaseConnectSources = supabaseOrigin
-  ? ` ${supabaseOrigin} ${supabaseOrigin.replace(/^http/, "ws")}`
-  : "";
 
 const PRAYER_REQUEST_ROUTES = /^\/g\/[^/]+\/prayer\/requests(\/|$)/;
 
@@ -73,25 +54,6 @@ export async function updateSession(request: NextRequest) {
   // prayer-request routes; pages render only for a cookie session, so the
   // header is dropped before any other route sees it.
   if (!acceptsBearer(request.nextUrl.pathname)) requestHeaders.delete("authorization");
-
-  // Build CSP dynamically with nonce instead of unsafe-inline
-  const cspHeader = [
-    "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}'${isDev ? " 'unsafe-eval'" : ""} https://va.vercel-scripts.com https://maps.googleapis.com https://maps.gstatic.com blob:`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    `img-src 'self' data: blob: https://maps.gstatic.com https://maps.googleapis.com https://img.youtube.com${supabaseOrigin ? ` ${supabaseOrigin}` : ""}${isDev ? " http://127.0.0.1:* http://localhost:*" : ""}`,
-    // data: is FullCalendar's inline icon font, which its stylesheet loads
-    // on every calendar page whether or not an icon is drawn.
-    "font-src 'self' data: https://fonts.gstatic.com",
-    `connect-src 'self' https://*.supabase.co wss://*.supabase.co${supabaseConnectSources} https://maps.googleapis.com https://places.googleapis.com https://maps.gstatic.com blob:${isDev ? " http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*" : ""}`,
-    "frame-src 'self' https://www.google.com https://www.youtube-nocookie.com",
-    "frame-ancestors 'none'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "worker-src blob:",
-    "manifest-src 'self'",
-  ].join("; ");
 
   let supabaseResponse = NextResponse.next({ request: { headers: requestHeaders } });
 
@@ -315,8 +277,10 @@ export async function updateSession(request: NextRequest) {
     });
   }
 
-  // Set CSP header on the response
-  supabaseResponse.headers.set("Content-Security-Policy", cspHeader);
+  supabaseResponse.headers.set(
+    "Content-Security-Policy",
+    contentSecurityPolicy({ nonce, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, dev: isDev })
+  );
 
   return supabaseResponse;
 }

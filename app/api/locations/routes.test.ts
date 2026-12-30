@@ -161,20 +161,31 @@ describe("POST /api/locations/map", () => {
     { location: TYPED, width: 320, height: 1001, scale: 2 },
     { location: TYPED, width: 320, height: 140, scale: 4 },
     { location: TYPED, width: "320", height: 140, scale: 2 },
+    { location: TYPED, width: 320, height: 140, scale: 2, address: "yes" },
+    { location: TYPED, width: 320, height: 140, scale: 2, address: null },
   ])("refuses %j", async (body) => {
     const { POST } = await ROUTES.map.load();
     expect((await POST(post(body))).status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("answers the picture as base64 for a street address", async () => {
+  const drawn = () =>
     fetchMock
       .mockResolvedValueOnce(
         google({ status: "OK", results: [{ formatted_address: "200 Oak St", types: ["street_address"], geometry: { location: { lat: 39.8, lng: -89.6 } } }] })
       )
       .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }));
+
+  it("answers an installed phone app the picture as base64, and nothing else", async () => {
+    drawn();
     const { POST } = await ROUTES.map.load();
     expect(await (await POST(post(ROUTES.map.body))).json()).toEqual({ map: "AQID" });
+  });
+
+  it("answers the website the picture and its address", async () => {
+    drawn();
+    const { POST } = await ROUTES.map.load();
+    expect(await (await POST(post({ ...ROUTES.map.body, address: true }))).json()).toEqual({ map: "AQID", address: "200 Oak St" });
   });
 
   it("answers no picture for text that is not an address", async () => {

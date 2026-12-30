@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 import { CONTENT_REDIRECTS } from "./lib/groups/contentRedirects";
+import { ASSET_PATH_CSP, ASSET_PATH_SOURCE, PERMISSIONS_POLICY } from "./lib/security/pageLimits";
 import { formatVersion } from "./lib/version";
 import { resolveBuildVersionId } from "./lib/versionId";
 
@@ -27,11 +28,10 @@ const versionId = resolveBuildVersionId(
 );
 
 const securityHeaders = [
-  // CSP is now generated dynamically per-request in lib/supabase/middleware.ts
-  // using a cryptographic nonce instead of unsafe-inline for script-src.
+  // Each page's CSP carries a nonce, so lib/supabase/middleware.ts sets it per request.
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    value: PERMISSIONS_POLICY,
   },
   {
     key: "X-Content-Type-Options",
@@ -77,6 +77,10 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
+      },
+      {
+        source: ASSET_PATH_SOURCE,
+        headers: [{ key: "Content-Security-Policy", value: ASSET_PATH_CSP }],
       },
     ];
   },

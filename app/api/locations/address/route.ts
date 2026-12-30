@@ -14,7 +14,7 @@ function parse(body: unknown): { id: string; session: string } | null {
   return typeof session === "string" && isUuid(session) ? { id, session } : null;
 }
 
-/** The full address of the suggestion a host chose in the phone app. Null when Google cannot give it. */
+/** The full address of the suggestion a host chose, on the website or in the phone app. Null when Google cannot give it. */
 export async function POST(request: Request) {
   const asked = await lookupRequest(request, parse, limiter);
   if (!asked.ok) return asked.response;

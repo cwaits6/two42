@@ -2,22 +2,22 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LocationInput } from "./LocationInput";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const prediction = (main: string, secondary: string, address: string) => ({
-  text: { text: `${main}, ${secondary}` },
-  mainText: { text: main },
-  secondaryText: { text: secondary },
-  toPlace: () => ({
-    formattedAddress: address,
-    fetchFields: vi.fn(async () => undefined),
-  }),
-});
+const suggestion = (id: string, main: string, secondary: string) => ({ id, text: `${main}, ${secondary}`, main, secondary });
 
+const ADDRESSES: Record<string, string> = {
+  cumming: "123 N Main St, Cumming, GA 30041, USA",
+  dallas: "123 W Main St, Dallas, TX 75201, USA",
+};
+
+const fetchMock = vi.fn();
 const fetchSuggestions = vi.fn();
+const fetchAddress = vi.fn();
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const changes: string[] = [];
+let LocationInput: typeof import("./LocationInput").LocationInput;
 let mounted: { root: Root; container: HTMLElement } | null = null;
 
 function Harness({ initial }: { initial: string }) {
@@ -66,25 +66,29 @@ function press(input: HTMLInputElement, key: string) {
 
 const options = () => [...document.querySelectorAll('[role="option"]')];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The lookups remember a server without a key until the page is loaded again.
+  vi.resetModules();
+  ({ LocationInput } = await import("./LocationInput"));
   vi.useFakeTimers();
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
   changes.length = 0;
   fetchSuggestions.mockReset();
   fetchSuggestions.mockResolvedValue({
     suggestions: [
-      { placePrediction: prediction("123 North Main Street", "Cumming, GA, USA", "123 N Main St, Cumming, GA 30041, USA") },
-      { placePrediction: prediction("123 West Main Street", "Dallas, TX, USA", "123 W Main St, Dallas, TX 75201, USA") },
+      suggestion("cumming", "123 North Main Street", "Cumming, GA, USA"),
+      suggestion("dallas", "123 West Main Street", "Dallas, TX, USA"),
     ],
   });
-  window.google = {
-    maps: {
-      importLibrary: async () => ({
-        AutocompleteSessionToken: class {},
-        AutocompleteSuggestion: { fetchAutocompleteSuggestions: fetchSuggestions },
-      }),
-    },
-  };
+  fetchAddress.mockReset();
+  fetchAddress.mockImplementation(async ({ id }: { id: string }) => ({ address: ADDRESSES[id] }));
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+    if (url === "/api/locations/suggest") return json(await fetchSuggestions(JSON.parse(init.body)));
+    if (url === "/api/locations/address") return json(await fetchAddress(JSON.parse(init.body)));
+    throw new Error(`unexpected address ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => {
@@ -93,9 +97,9 @@ afterEach(() => {
     mounted.container.remove();
     mounted = null;
   }
-  delete window.google;
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("LocationInput", () => {
@@ -128,7 +132,7 @@ describe("LocationInput", () => {
     expect(options()).toHaveLength(0);
   });
 
-  it("does not ask Google until there are three characters", async () => {
+  it("asks for nothing until there are three characters", async () => {
     const input = mount();
     type(input, "12");
     await settle();
@@ -153,7 +157,7 @@ describe("LocationInput", () => {
     await settle();
     type(input, "12");
     await act(async () => {
-      answer({ suggestions: [{ placePrediction: prediction("Stale", "Nowhere", "Stale") }] });
+      answer({ suggestions: [suggestion("stale", "Stale", "Nowhere")] });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(options()).toHaveLength(0);
@@ -167,7 +171,7 @@ describe("LocationInput", () => {
     await settle();
     act(() => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
     await act(async () => {
-      answer({ suggestions: [{ placePrediction: prediction("Late", "Nowhere", "Late") }] });
+      answer({ suggestions: [suggestion("late", "Late", "Nowhere")] });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(options()).toHaveLength(0);
@@ -185,8 +189,38 @@ describe("LocationInput", () => {
     expect(input.value).toBe("123 N Main St, Cumming, GA 30041, USA");
   });
 
-  it("keeps the field usable when Google refuses the request", async () => {
-    fetchSuggestions.mockRejectedValue(new Error("Requests from referer are blocked"));
+  it("ends the session its suggestions used, and starts another for the next search", async () => {
+    const input = mount();
+    type(input, "123 Main");
+    await settle();
+    type(input, "123 Main S");
+    await settle();
+    await act(async () => {
+      (options()[0] as HTMLElement).click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const sessions = () => fetchSuggestions.mock.calls.map(([body]) => body.session);
+    expect(new Set(sessions()).size).toBe(1);
+    expect(fetchAddress.mock.calls).toEqual([[{ id: "cumming", session: sessions()[0] }]]);
+    type(input, "456 Oak");
+    await settle();
+    expect(sessions()[2]).not.toBe(sessions()[0]);
+  });
+
+  it("keeps the suggestion's own text when its full address can't be read", async () => {
+    fetchAddress.mockResolvedValue({ address: null });
+    const input = mount();
+    type(input, "123 Main");
+    await settle();
+    await act(async () => {
+      (options()[0] as HTMLElement).click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(input.value).toBe("123 North Main Street, Cumming, GA, USA");
+  });
+
+  it("keeps the field usable when the lookup fails", async () => {
+    fetchSuggestions.mockRejectedValue(new Error("offline"));
     const input = mount();
     type(input, "123 Main");
     await settle();
@@ -194,15 +228,24 @@ describe("LocationInput", () => {
     expect(input.value).toBe("123 Main");
   });
 
-  it("keeps the field usable when the Maps script never loads", async () => {
-    delete window.google;
+  it("is a plain text field, with no error, when the server has no Google key", async () => {
+    fetchMock.mockImplementation(async () => json({ error: "Event locations are not set up.", code: "not_set_up" }, 503));
     const input = mount();
     type(input, "123 Main");
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(6000);
-    });
+    await settle();
+    type(input, "123 Main S");
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(options()).toHaveLength(0);
-    expect(input.value).toBe("123 Main");
+    expect(input.value).toBe("123 Main S");
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  it("keeps Google's line under the suggestions", async () => {
+    const input = mount();
+    type(input, "123 Main");
+    await settle();
+    expect(document.querySelector('[role="listbox"]')!.nextElementSibling!.textContent).toBe("Google Maps");
   });
 
   it("picks with the arrow keys and Enter", async () => {
