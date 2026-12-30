@@ -1,6 +1,6 @@
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
-import { Keyboard, StyleSheet, TextInput, View, type HostInstance, type ScrollViewInstance } from "react-native";
+import { BackHandler, Keyboard, StyleSheet, TextInput, View, type HostInstance, type ScrollViewInstance } from "react-native";
 
 import NoGroup from "@/app/(member)/no-group";
 import NotificationsIntro from "@/app/(member)/notifications-intro";
@@ -27,9 +27,23 @@ import { backend, session } from "@/services";
 import { palette } from "@/theme/palette";
 import { UpdateScreen } from "@/update/UpdateScreen";
 import type { KeyboardSpaceProps } from "@/ui/KeyboardSpace";
+import { sheetRequest } from "@/ui/actionSheet.android";
 import { Screen } from "@/ui/Screen";
 
-import { addSpouse, draft, drawn, inSetup, LIVE_GROUP, LIVE_HOUSEHOLD, PROFILE, START, VIEWER } from "./firstRunPages.testkit";
+import {
+  addSpouse,
+  draft,
+  drawn,
+  drawnNow,
+  FOUND_HOUSEHOLD,
+  inSetup,
+  LIVE_GROUP,
+  LIVE_HOUSEHOLD,
+  NO_HOUSEHOLD,
+  PROFILE,
+  START,
+  VIEWER,
+} from "./firstRunPages.testkit";
 
 let mockParams: Record<string, string> = {};
 let mockUrl: string | null = null;
@@ -53,6 +67,7 @@ jest.mock("@/ui/KeyboardSpace", () => {
     },
   };
 });
+jest.mock("@/ui/actionSheet", () => jest.requireActual("@/ui/actionSheet.android"));
 jest.mock("@/ui/PageBody", () => jest.requireActual("@/ui/PageBody.android"));
 jest.mock("react-native-safe-area-context", () => {
   const { View } = jest.requireActual("react-native");
@@ -80,6 +95,7 @@ jest.mock("expo-router", () => {
     Redirect: nothing,
     Link: ({ children, ...props }: { children: unknown }) =>
       createElement(jest.requireActual("react-native").Text, { accessibilityRole: "link", ...props }, children),
+    useFocusEffect: () => {},
     useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn() }),
     useLocalSearchParams: () => mockParams,
   };
@@ -105,6 +121,7 @@ jest.mock("@/services", () => ({
     ownProfileRecords: jest.fn(async () => null),
     auth: { getUser: jest.fn(async () => ({ data: { user: null } })) },
     ownProfile: jest.fn(), groupInvite: jest.fn(), householdInvite: jest.fn(), verifySetupLink: jest.fn(),
+    findHouseholds: jest.fn(), finishSetup: jest.fn(),
   },
 }));
 
@@ -372,7 +389,64 @@ describe("Birthday and Anniversary in Android's first-run setup", () => {
   });
 });
 
+describe("joining a household in Android's first-run setup", () => {
+  async function join() {
+    mocked.findHouseholds.mockResolvedValue(FOUND_HOUSEHOLD);
+    await drawn(inSetup(<Household />, NO_HOUSEHOLD));
+    await fireEvent.press(screen.getByTestId("setup-find-household"));
+    await fireEvent.press(screen.getByText("Join this household"));
+  }
+
+  it("draws the relationship and its error in dark with none of the light colors", async () => {
+    mode.mockReturnValue("dark");
+    await join();
+    await fireEvent.press(screen.getByTestId("setup-continue"));
+    expect(screen.getByText("Choose your relationship.")).toHaveStyle({ color: palette.dark.danger });
+    const lines = drawnNow();
+    const same = new Set(Object.values(palette.dark));
+    expect(Object.values(palette.light).filter((color) => !same.has(color) && lines.includes(color))).toEqual([]);
+  });
+
+  it("asks for the relationship in the app's own sheet, and keeps the one chosen", async () => {
+    await join();
+    await fireEvent.press(screen.getByTestId("relationship-choice"));
+    const { options, answer } = sheetRequest.get()!;
+    expect(options.title).toBe("Relationship");
+    await act(async () => answer());
+    expect(draft.current!.household!.relationship).toBeNull();
+    await fireEvent.press(screen.getByTestId("relationship-choice"));
+    await act(async () => sheetRequest.get()!.answer(options.options.indexOf("Spouse")));
+    expect(saved().profile).toMatchObject({ family_id: "h1", relationship: "spouse" });
+  });
+
+  it("holds the phone's Back only while Finish setup is saving", async () => {
+    const held = new Set<Parameters<typeof BackHandler.addEventListener>[1]>();
+    const listen = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_name, handler) => {
+      held.add(handler);
+      return { remove: () => held.delete(handler) };
+    });
+    let fail!: () => void;
+    mocked.finishSetup.mockReturnValue(
+      new Promise((resolve) => {
+        fail = () => resolve({ ok: false, message: "Try again.", profileSaved: false, peopleSaved: false } as never);
+      }),
+    );
+    await drawn(inSetup(<Work />));
+    expect(held.size).toBe(0);
+    // Awaited, the press would wait for the save it starts.
+    const pressed = fireEvent.press(screen.getByTestId("setup-finish"));
+    await waitFor(() => expect(held.size).toBe(1));
+    expect([...held].map((back) => back({} as never))).toEqual([true]);
+    await act(async () => {
+      fail();
+      await pressed;
+    });
+    await waitFor(() => expect(held.size).toBe(0));
+    listen.mockRestore();
+  });
+});
+
 function saved() {
   const { fields, profile, locks, household, people, stored, anniversary } = draft.current!;
-  return setupSave(fields, profile, locks, household!.id, people, stored, anniversary);
+  return setupSave(fields, profile, locks, household!, people, stored, anniversary);
 }

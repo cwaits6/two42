@@ -1,5 +1,5 @@
 import type { FamilyMemberRelationship } from "@/data/types";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
@@ -24,6 +24,7 @@ export function RelationshipChoice({
   onChange: (relationship: FamilyMemberRelationship) => void;
   disabled?: boolean;
 }) {
+  const colors = useColors();
   const choices = offerPrimary ? [PRIMARY, ...LISTED_RELATIONSHIPS] : LISTED_RELATIONSHIPS;
   const chosen = choices.find((c) => c.value === value)?.label ?? "Choose a relationship";
   function open() {

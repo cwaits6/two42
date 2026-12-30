@@ -61,7 +61,6 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "household-choice"
-- runFlow: steps/more-choices.yaml
 - tapOn: "Dummyfield"
 - extendedWaitUntil:
     visible: "Relationship, Choose a relationship"

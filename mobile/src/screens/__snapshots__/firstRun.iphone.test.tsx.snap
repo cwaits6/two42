@@ -313,6 +313,105 @@ exports[`the iPhone's signed-out and first-run pages draws every setup step: hou
             "Continue""
 `;
 
+exports[`the iPhone's signed-out and first-run pages draws every setup step: household found 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Step 4 of 5"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "The people you live with, listed together in the directory."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+        "Is one of these your household?"
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+          "Sampleton Family"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Ava Sampleton"
+        View {"accessibilityLabel":"Join this household, Sampleton Family","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-join-h1"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Join this household"
+      View {"accessibilityHint":"For a home of your own. You can add the people you live with next.","accessibilityLabel":"I have my own household","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-own-household"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "I have my own household"
+      Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+        "For a home of your own. You can add the people you live with next."
+      View {"accessibilityLabel":"Continue","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-continue"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Continue""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: household joined, no relationship 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Step 4 of 5"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "The people you live with, listed together in the directory."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":12}}
+          View {"name":{"android":"check_circle","ios":"checkmark.circle.fill"},"size":24,"testID":"symbol","tintColor":"#8A4227|#F0A586"}
+          View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+              "Sampleton Family"
+        View {"style":{"gap":8}}
+          View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":22,"borderWidth":0.5,"overflow":"hidden"}}
+            View {"accessibilityHint":"Choose your relationship.","accessibilityLabel":"Relationship, Choose a relationship","accessibilityRole":"button","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12},"testID":"relationship-choice"}
+              View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+                View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                  Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                    "Relationship"
+                  Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+                    "Choose a relationship"
+              View {"name":{"android":"chevron_right","ios":"chevron.right"},"size":14,"testID":"symbol","tintColor":"#5C5044|#A7A7AD"}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Choose Child if you live with your parents, whatever your age."
+        Text {"accessibilityRole":"alert","maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Choose your relationship."
+        View {"accessibilityLabel":"Choose a different household","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-different-household"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Choose a different household"
+      View {"accessibilityLabel":"Continue","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-continue"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Continue""
+`;
+
+exports[`the iPhone's signed-out and first-run pages draws every setup step: no household 1`] = `
+"RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  View {}
+    View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+      View {"style":{"gap":8}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "Step 4 of 5"
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "The people you live with, listed together in the directory."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+          "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
+      View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "We’ll look for a household under your last name, Sampleton."
+        View {"accessibilityLabel":"Find my household","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-find-household"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Find my household"
+      View {"accessibilityLabel":"Continue","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"setup-continue"}
+        View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Continue""
+`;
+
 exports[`the iPhone's signed-out and first-run pages draws every setup step: work 1`] = `
 "RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
   View {}

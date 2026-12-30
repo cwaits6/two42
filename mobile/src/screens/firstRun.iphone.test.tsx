@@ -32,7 +32,18 @@ import { Stepper } from "@/ui/Stepper";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
-import { addSpouse, drawn, drawnNow, inSetup, LIVE_GROUP, LIVE_HOUSEHOLD, PROFILE, VIEWER } from "./firstRunPages.testkit";
+import {
+  addSpouse,
+  drawn,
+  drawnNow,
+  FOUND_HOUSEHOLD,
+  inSetup,
+  LIVE_GROUP,
+  LIVE_HOUSEHOLD,
+  NO_HOUSEHOLD,
+  PROFILE,
+  VIEWER,
+} from "./firstRunPages.testkit";
 
 let mockParams: Record<string, string> = {};
 let mockMember: object | null = null;
@@ -51,6 +62,7 @@ jest.mock("expo-router", () => {
       Toolbar,
     }),
     Redirect: nothing,
+    useFocusEffect: () => {},
     Link: ({ children, ...props }: { children: unknown }) =>
       jest.requireActual("react").createElement(jest.requireActual("react-native").Text, props, children),
     usePathname: () => "/",
@@ -104,6 +116,7 @@ jest.mock("@/services", () => {
       householdInvite: jest.fn(),
       verifySetupLink: jest.fn(),
       teamGroup: jest.fn(),
+      findHouseholds: jest.fn(),
     },
   };
 });
@@ -198,6 +211,14 @@ describe("the iPhone's signed-out and first-run pages", () => {
     await drawn(inSetup(<Household />));
     await addSpouse();
     expect(drawnNow()).toMatchSnapshot("household");
+    mocked.findHouseholds.mockResolvedValueOnce(FOUND_HOUSEHOLD);
+    await drawn(inSetup(<Household />, NO_HOUSEHOLD));
+    expect(drawnNow()).toMatchSnapshot("no household");
+    await fireEvent.press(screen.getByTestId("setup-find-household"));
+    expect(drawnNow()).toMatchSnapshot("household found");
+    await fireEvent.press(screen.getByText("Join this household"));
+    await fireEvent.press(screen.getByTestId("setup-continue"));
+    expect(drawnNow()).toMatchSnapshot("household joined, no relationship");
     expect(await drawn(inSetup(<Work />))).toMatchSnapshot("work");
     mockParams = { relationship: "spouse" };
     expect(await drawn(inSetup(<AddPerson />))).toMatchSnapshot("add a spouse");

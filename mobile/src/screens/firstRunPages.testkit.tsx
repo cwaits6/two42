@@ -48,6 +48,14 @@ export const START: SetupStart = {
   records: null,
 };
 
+/** Setup before a household is found, and what its search then finds. */
+export const NO_HOUSEHOLD: SetupStart = { ...START, profile: { ...PROFILE, family_id: null }, householdName: null };
+
+export const FOUND_HOUSEHOLD = {
+  ok: true as const,
+  matches: [{ id: "h1", family_name: "Sampleton Family", members: [{ name: "Ava Sampleton", relationship: "primary" as const }] }],
+};
+
 export const LIVE_GROUP = {
   kind: "live",
   groupId: "g1",
