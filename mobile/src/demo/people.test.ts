@@ -98,7 +98,7 @@ describe("demo people pages", () => {
     const { backend, viewer } = await signIn(LEADER);
     await expect(
       backend.addMemberWithoutAccount(GROUP_B, { firstName: "Ann", lastName: "Lee", email: "", phone: "" }),
-    ).resolves.toEqual({ added: true, errors: null });
+    ).resolves.toEqual({ added: true, id: expect.any(String), errors: null });
     let admin = await backend.memberAdmin(viewer, GROUP_B);
     const ann = admin.memberships.find((m) => admin.noAccount.includes(m.profileId))!;
     await expect(backend.setMemberLabels(viewer, GROUP_B, ann.id, [admin.labels[0].id], [])).resolves.toEqual({ ok: true });
@@ -133,6 +133,13 @@ describe("demo people pages", () => {
       ok: false,
       message: "Could not apply the label.",
     });
+  });
+
+  it("invites only someone added without an account", async () => {
+    const { backend, viewer } = await signIn(LEADER);
+    const added = await backend.addMemberWithoutAccount(GROUP_B, { firstName: "Ann", lastName: "Lee", email: "ann@example.test", phone: "" });
+    await expect(backend.inviteMemberWithoutAccount(GROUP_B, added.id!, "ann@example.test")).resolves.toEqual({ ok: true });
+    await expect(backend.inviteMemberWithoutAccount(GROUP_B, viewer.userId, "x@example.test")).resolves.toMatchObject({ ok: false });
   });
 
   it("shows the Directory what the people pages wrote", async () => {

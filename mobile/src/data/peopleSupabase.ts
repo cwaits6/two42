@@ -7,6 +7,7 @@ import {
   addInviteLink,
   addLabel,
   addMemberWithoutAccount,
+  inviteMemberWithoutAccount,
   deleteLabel,
   labelMembers,
   removeGroupMember,
@@ -38,6 +39,7 @@ export function createSupabasePeople(client: SupabaseClient): PeopleBackend {
     memberAdmin: (viewer, groupId) => readMemberAdmin(client, viewer, groupId),
     addGroupMember: (viewer, groupId, profileId) => addGroupMember(client, viewer, groupId, profileId),
     addMemberWithoutAccount: (groupId, draft) => addMemberWithoutAccount(client, groupId, draft),
+    inviteMemberWithoutAccount: (groupId, profileId, email) => inviteMemberWithoutAccount(client, groupId, profileId, email),
     saveMemberWithoutAccount: (groupId, profileId, draft, nameOnly) =>
       saveMemberWithoutAccount(client, groupId, profileId, draft, nameOnly),
     setMemberRole: (viewer, groupId, membershipId, role) => setMemberRole(client, viewer, groupId, membershipId, role),

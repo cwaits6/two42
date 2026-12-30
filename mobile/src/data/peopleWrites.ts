@@ -6,10 +6,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 import { expiresAtFromPreset, maxUsesFromPreset, type ExpiryPreset, type UsePreset } from "@/shared/invites";
+import { failureMessage } from "@/shared/errorCopy";
 import { reviewErrorMessage } from "@/shared/joining";
 import { labelFormErrors } from "@/shared/labelForm";
 import { DUPLICATE_NAME, UNIQUE_VIOLATION } from "@/shared/labelsCopy";
 import { LAST_LEADER, LAST_LEADER_MESSAGE } from "@/shared/lastLeader";
+import {
+  INVITE_DECLINED,
+  INVITE_ELSEWHERE,
+  INVITE_HAS_ACCOUNT,
+  INVITE_IN_USE,
+  INVITE_NOT_SENT,
+  INVITE_SETTING_UP,
+  type MemberAccountResponse,
+} from "@/shared/memberAccountResponse";
 import { memberSinceRefusal, type MemberSince } from "@/shared/memberSince";
 import type { WithoutAccountDraft, WithoutAccountErrors } from "@/shared/memberWithoutAccount";
 import { normalizePhone } from "@/shared/sanitize";
@@ -247,7 +257,44 @@ export async function addMemberWithoutAccount(client: SupabaseClient, groupId: s
     logWarn("Member without an account add refused", undefined, { route: "/g/[groupId]/directory", step: "without_account", ids: { status: answer.status } });
   }
   const message = typeof body.error === "string" ? body.error : added ? null : "Could not add this member.";
-  return { added, errors: message ? { [body.field ?? "firstName"]: message } : null };
+  return { added, ...(added ? { id: body.id } : {}), errors: message ? { [body.field ?? "firstName"]: message } : null };
+}
+
+// The invite route's answers that are shown as sent; anything else it says is replaced with fixed copy.
+const INVITE_REFUSALS = new Set([
+  "Enter a valid email address.",
+  INVITE_HAS_ACCOUNT,
+  INVITE_DECLINED,
+  INVITE_IN_USE,
+  INVITE_NOT_SENT,
+  INVITE_ELSEWHERE,
+  INVITE_SETTING_UP,
+]);
+
+/** Sends a member without an account the email that sets up their account. The address is never logged. */
+export async function inviteMemberWithoutAccount(
+  client: SupabaseClient,
+  groupId: string,
+  profileId: string,
+  email: string,
+): Promise<WriteResult> {
+  const action = "send the invite";
+  let answer: WebAnswer;
+  try {
+    answer = await callWeb(client, `/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(profileId)}/invite`, {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  } catch (error) {
+    logWarn("Member invite unanswered", error, { route: "/g/[groupId]/directory", step: "invite" });
+    return refused(failureMessage(action, "network"));
+  }
+  if (answer === "signedOut") return refused(failureMessage(action, 401));
+  const body = (answer.body ?? {}) as MemberAccountResponse;
+  if (answer.status === 200 && body.sent === true) return { ok: true };
+  logWarn("Member invite refused", undefined, { route: "/g/[groupId]/directory", step: "invite", ids: { status: answer.status } });
+  const known = typeof body.error === "string" && INVITE_REFUSALS.has(body.error) ? body.error : null;
+  return refused(known ?? failureMessage(action, answer.status));
 }
 
 export async function saveMemberWithoutAccount(

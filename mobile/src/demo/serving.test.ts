@@ -188,6 +188,32 @@ describe("the demo church's serving", () => {
     expect((await serving.servingHome(me, group()))[0].signedUp).toBe(false);
   });
 
+  it("puts a couple on an open date, then one of them, and refuses what the server does", async () => {
+    const serving = createDemoServing(() => AVA);
+    const me = viewer(AVA);
+    const page = async () => (await serving.servingTeam(me, group(), DEMO_SERVING_TEAM))!;
+    const read = await page();
+    const own = read.signups.find((s) => s.attendees.some((a) => a.id === AVA))!;
+    expect(own.assigned_by).toBeNull();
+    const date = read.dates.find((d) => !read.signups.some((s) => s.service_date === d))!;
+    const input = { teamId: DEMO_SERVING_TEAM, date };
+
+    await expect(serving.servingAssign(input, [HENRY, NOAH])).resolves.toMatchObject({ ok: false });
+    await expect(serving.servingAssign(input, [MIA])).resolves.toMatchObject({ ok: false });
+    await expect(serving.servingAssign({ ...input, date: "2000-01-02" }, [HENRY])).resolves.toMatchObject({ ok: false });
+    await expect(serving.servingAssign(input, [HENRY, CHLOE])).resolves.toEqual({ ok: true, message: "" });
+    await expect(serving.servingAssign(input, [NOAH])).resolves.toEqual({ ok: false, message: "Someone is already on that date." });
+
+    const filled = (await page()).signups.find((s) => s.service_date === date)!;
+    expect(filled).toMatchObject({ assigned_by: AVA, created_by: HENRY });
+    await expect(serving.servingAssign({ ...input, signupId: filled.id }, [CHLOE])).resolves.toEqual({ ok: true, message: "" });
+    expect((await page()).signups.find((s) => s.id === filled.id)!.attendees.map((a) => a.id)).toEqual([CHLOE]);
+    await expect(serving.servingAssign({ ...input, signupId: own.id }, [CHLOE])).resolves.toEqual({
+      ok: false,
+      message: "Couldn't change who's serving. They signed up themselves, or are no longer on the team.",
+    });
+  });
+
   it("takes only the member off a date a former spouse is still on", async () => {
     const seeded = (profileId: string) => DEMO_PEOPLE.find((p) => p.id === profileId);
     // Henry has moved to a household of his own since he and Chloe took the date.

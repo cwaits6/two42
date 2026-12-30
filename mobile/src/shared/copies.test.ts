@@ -11,6 +11,9 @@ const REPO = new URL("../../", SRC);
 const COPIES: Record<string, string> = {
   "shared/address-case.ts": "supabase/functions/_shared/address-case.ts",
   "shared/announcementResponses.ts": "lib/announcementResponses.ts",
+  "shared/assignCopy.ts": "lib/serving/assignCopy.ts",
+  "shared/couple.ts": "lib/serving/couple.ts",
+  "shared/memberAccountResponse.ts": "app/api/groups/[groupId]/members/[profileId]/response.ts",
   "shared/answerDetails.ts": "lib/events/answerDetails.ts",
   "shared/answerNotices.ts": "lib/events/answerNotices.ts",
   "shared/attendees.ts": "lib/events/attendees.ts",
@@ -97,6 +100,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/weekGrid.ts": "components/events/weekGrid.ts",
   "shared/aboutChanges.ts": "app/g/[groupId]/about/edit/aboutChanges.ts",
   "shared/announcements.ts": "lib/announcements.ts",
+  "shared/assignable.ts": "lib/serving/assignable.ts",
   "shared/bookingOutcome.ts": "lib/serving/bookingOutcome.ts",
   "shared/bringList.ts": "lib/supperClub/bringList.ts",
   "shared/calendarSubscriptionRows.ts": "app/g/[groupId]/settings/details/CalendarSubscriptionCard.tsx",

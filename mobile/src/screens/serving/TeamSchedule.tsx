@@ -7,7 +7,6 @@ import { managesTeams, type ServingTeamRead, type ServingWriteResult } from "@/d
 import { useGroup } from "@/member/GroupContext";
 import { publishServingChange } from "@/member/servingChanges";
 import { backend } from "@/services";
-import { openWeb } from "@/shared/openWeb";
 import { ASK_TEAM } from "@/shared/emailTeam";
 import { formatServingDate, openDatesAfter } from "@/shared/servingDates";
 import { TEAM_NOTE_FAILED } from "@/shared/teamNote";
@@ -27,7 +26,7 @@ import { Notice } from "./Notice";
 import { TeamReading } from "./TeamReading";
 import { TeamRequests } from "./TeamRequests";
 import { cancelPrompt, SIGN_UPS_OFF, teamPage, type ScheduleRow, type TeamPage } from "./servingTeam";
-import { sheetOutcome, sheetRequest } from "./sheet";
+import { assignRequest, sheetOutcome, sheetRequest } from "./sheet";
 import { ownDateAction } from "./signupChoices";
 import { teamPageTools } from "./teamManage";
 import { teamPageNotice } from "./teamNotices";
@@ -285,6 +284,18 @@ export function TeamSchedule({
     router.push(sheet);
   }
 
+  function assign(row: ScheduleRow) {
+    assignRequest.set({
+      teamId,
+      teamName: page.name,
+      date: row.date,
+      today: read.today,
+      signupId: row.entry?.id,
+      currentIds: row.entry?.attendeeIds ?? [],
+    });
+    router.push(`/g/${group.groupId}/group/serving/assign` as Href);
+  }
+
   function cancel(row: ScheduleRow) {
     const entry = row.entry;
     if (!entry) return;
@@ -295,9 +306,28 @@ export function TeamSchedule({
     ]);
   }
 
+  const canAssign = tools.canAssign && rosterRead;
+  // The date's place in the list, which the simulator flow can name on any day it runs.
+  const assignId = (row: ScheduleRow) => `assign-date-${read.dates.indexOf(row.date)}`;
+
+  /** Change on a date a leader filled. The viewer's own date can have a Change of its own beside it. */
+  function reassign(row: ScheduleRow) {
+    if (!canAssign || !row.entry?.assigned) return null;
+    return (
+      <Button
+        kind="secondary"
+        label={row.mine && read.spouse ? "Change person" : "Change"}
+        accessibilityLabel={`Change who is serving on ${row.label}`}
+        disabled={busy}
+        onPress={() => assign(row)}
+        testID={assignId(row)}
+      />
+    );
+  }
+
   function action(row: ScheduleRow) {
     if (!row.entry) {
-      return page.canSignUp ? (
+      const own = page.canSignUp ? (
         <Button
           kind="secondary"
           label="Sign up"
@@ -309,6 +339,21 @@ export function TeamSchedule({
         <Text variant="callout" color={colors.muted}>
           Open
         </Text>
+      );
+      return (
+        <>
+          {own}
+          {canAssign ? (
+            <Button
+              kind="secondary"
+              label="Add someone"
+              accessibilityLabel={`Add someone to ${row.label}`}
+              disabled={busy}
+              onPress={() => assign(row)}
+              testID={assignId(row)}
+            />
+          ) : null}
+        </>
       );
     }
     if (row.mine) {
@@ -335,6 +380,7 @@ export function TeamSchedule({
               onPress={() => cancel(row)}
             />
           )}
+          {reassign(row)}
         </>
       );
     }
@@ -343,6 +389,7 @@ export function TeamSchedule({
         <Text variant="callout" color={colors.muted} style={styles.other}>
           {row.entry.label}
         </Text>
+        {reassign(row)}
         {page.canManage ? (
           <Pressable
             accessibilityRole="button"
@@ -435,7 +482,7 @@ export function TeamSchedule({
               <Card style={styles.rows}>
                 {month.rows.map((row) => (
                   <AdaptiveRow key={row.date} style={styles.row}>
-                    <Text variant="bodyStrong" style={styles.rowLabel}>
+                    <Text variant="bodyStrong" style={styles.dateLabel}>
                       {row.label}
                     </Text>
                     <AdaptiveRow style={styles.rowAction}>{action(row)}</AdaptiveRow>
@@ -445,17 +492,6 @@ export function TeamSchedule({
             </View>
           ))
         : null}
-      {tools.canAssign && rosterRead ? (
-        <RowGroup>
-          <Row
-            icon="calendarAdd"
-            label="Put someone on a date"
-            detail="On the web"
-            onPress={() => openWeb(`/g/${group.groupId}/serving/${teamId}`)}
-            accessibilityHint="Opens the team's dates on the web"
-          />
-        </RowGroup>
-      ) : null}
       <TeamReading teamId={teamId} canEdit={page.canManage} reread={reread} onChanged={refresh} />
       {page.canManage && rosterRead && tools.noRosterLine ? (
         <Text variant="callout" color={colors.muted}>
@@ -496,7 +532,9 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.hairline,
   },
   rowLabel: adaptiveText,
-  rowAction: { gap: space.md },
+  // Never squeezed: a date's buttons wrap under each other instead of breaking "Sun, Nov 8".
+  dateLabel: { flexGrow: 1, flexShrink: 0 },
+  rowAction: { flexShrink: 1, flexWrap: "wrap", justifyContent: "flex-end", columnGap: space.md, rowGap: space.sm },
   mine: { flexDirection: "row", alignItems: "center", gap: space.xs },
   other: { flexShrink: 1, textAlign: "right" },
   remove: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
