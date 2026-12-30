@@ -231,6 +231,32 @@ describe("someone whose phone has not set up Messages", () => {
     expect((await a.conversations(ann.viewer))[0]).toMatchObject({ preview: "You: Welcome to the group!", notJoinedFor: null });
   });
 
+  it.each(["waiting", "failed"] as const)("reads the list again once, not forever, while the message is %s", async (status) => {
+    const c = church();
+    const ann = phone(c, ANN, 1);
+    const a = ann.start();
+    await a.setUpMessages(ann.viewer);
+    const started = await a.startDirect(ann.viewer, BEN);
+    if (!started.ok) throw new Error("not started");
+    const side = await a.openConversation(ann.viewer, started.conversationId);
+    if (status === "failed") {
+      const ben = phone(c, BEN, 2);
+      await ben.start().setUpMessages(ben.viewer);
+      jest.spyOn(ann.mls, "encrypt").mockRejectedValue(new Error("broken"));
+    }
+    let reads = 0;
+    // The Messages tab reads the list at every change. Capped, so a loop fails here instead of hanging.
+    const stop = a.watchMessages(ann.viewer, () => {
+      reads += 1;
+      if (reads < 50) void a.conversations(ann.viewer).catch(() => undefined);
+    });
+    side.send("Welcome!", []);
+    for (let i = 0; i < 10; i += 1) await settled();
+    expect(side.get().messages.map((m) => m.status)).toEqual([status]);
+    expect(reads).toBeLessThan(5);
+    stop();
+  });
+
   it("shows the other person the conversation, waiting on the sender's next visit", async () => {
     const c = church();
     const ann = phone(c, ANN, 1);

@@ -151,6 +151,25 @@ describe("backing up", () => {
     expect(c.backups.get(ANN)).not.toBe(first);
   });
 
+  it("stores a change while a message waits for someone who has no phone set up, however often the list is read", async () => {
+    const c = fakeChurch({ [ANN]: { first: "Ann", last: "Lee" }, [BEN]: { first: "Ben", last: "Ortiz" } });
+    const ann = phone(c, ANN, 1);
+    const a = ann.start();
+    await a.setUpMessages(ann.viewer);
+    await a.turnOnBackup(ann.viewer, "key");
+    const started = await a.startDirect(ann.viewer, BEN);
+    if (!started.ok) throw new Error("not started");
+    const first = c.backups.get(ANN);
+    (await a.openConversation(ann.viewer, started.conversationId)).send("Welcome!", []);
+    await settled();
+    for (let i = 0; i < 3; i += 1) {
+      ann.advance(BACKUP_AFTER_MS / 2);
+      await a.conversations(ann.viewer);
+      await settled();
+    }
+    expect(c.backups.get(ANN)).not.toBe(first);
+  });
+
   it("stores a waiting backup when the app leaves the front", async () => {
     const { c, ann, a, benSide } = await talking();
     await a.turnOnBackup(ann.viewer, "key");
