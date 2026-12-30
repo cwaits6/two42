@@ -6,7 +6,7 @@ export type TextVariant = keyof typeof type;
 
 // Past about twice its size, a word no longer fits a phone's width and breaks
 // mid-word. Headings stop growing sooner, so the content under them still shows.
-const TEXT_MAX_SCALE = 2;
+export const TEXT_MAX_SCALE = 2;
 const HEADING_MAX_SCALE = 1.6;
 
 export function Text({
