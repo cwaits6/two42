@@ -21,6 +21,7 @@ let mockSearch: (text: string) => void = () => {};
 let mockFontScale = 1;
 
 jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual("react");
   const Toolbar = Object.assign(({ children }: { children?: unknown }) => children ?? null, { Button: () => null });
   const SearchBar = ({ onChangeText }: { onChangeText: (event: { nativeEvent: { text: string } }) => void }) => {
     mockSearch = (text) => onChangeText({ nativeEvent: { text } });
@@ -30,6 +31,7 @@ jest.mock("expo-router", () => {
     Stack: { Screen: () => null, Toolbar, SearchBar },
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useLocalSearchParams: () => mockParams,
+    useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));

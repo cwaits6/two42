@@ -177,11 +177,11 @@ describe("a page whose background read fails", () => {
     expect(shown()).toEqual(before);
   });
 
-  it("keeps which team is the prayer team, and which give permissions", async () => {
+  it("keeps which team is the prayer team, which give permissions and what they give", async () => {
     world.reads = {
       servingTeamsAdmin: async (stored) => {
         const read = (await stored()) as ServingTeamsAdminRead;
-        return { ...read, prayerTeamId: read.teams[0].id, permissionTeamIds: read.teams.map((t) => t.id) };
+        return { ...read, prayerTeamId: read.teams[0].id, permissionTeamIds: read.teams.map((t) => t.id), teamPermissions: { [read.teams[0].id]: ["calendar"] } };
       },
     };
     // Beside the list, and to someone who isn't a leader, the open team says whether it gives permissions.
@@ -191,8 +191,8 @@ describe("a page whose background read fails", () => {
     await act(async () => fireEvent.press(screen.getByTestId(`teams-team-${DEMO_SERVING_TEAM}`)));
     await settle();
     const before = shown();
-    expect(before).toEqual(expect.arrayContaining(["Prayer team", PERMISSION_TEAM_LINE]));
-    await comeBackTo({ servingTeamsAdmin: (read: ServingTeamsAdminRead) => ({ ...read, prayerTeamId: undefined, permissionTeamIds: undefined }) });
+    expect(before).toEqual(expect.arrayContaining(["Prayer team", "Members get: Calendar", PERMISSION_TEAM_LINE]));
+    await comeBackTo({ servingTeamsAdmin: (read: ServingTeamsAdminRead) => ({ ...read, prayerTeamId: undefined, permissionTeamIds: undefined, teamPermissions: undefined }) });
     expect(shown()).toEqual(before);
   });
 });
