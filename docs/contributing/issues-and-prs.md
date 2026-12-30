@@ -170,7 +170,7 @@ PR       fix(directory): keep member rows on one line on phones
   | `members` (retired) | `directory` or `profile` |
 - Breaking changes add `!` after the scope and a `BREAKING CHANGE:` footer.
 
-**Body** starts with `Closes T42-NN`, one line per ticket. The merge moves each ticket to Done. When the ticket has a GitHub issue, add `Closes #NNN` as well.
+**Body** starts with `Closes T42-NN`, one line per ticket. The merge moves each ticket to Done. When the ticket has a GitHub issue, add `Closes #NNN` as well. A pull request from outside the project has no ticket number to give: it starts with `Closes #NNN`, or `No ticket`.
 
 **Docs** ship in the same PR: a change to anything a member, leader, church admin or operator sees, or to a setup step, updates the matching page under `docs-site/content/docs/`, using the app's own copy. A change nobody can see gets the `docs-not-needed` label instead. The `Docs freshness` check names each page whose `sources` the change touched; [`docs-site/README.md`](../../docs-site/README.md) explains it.
 

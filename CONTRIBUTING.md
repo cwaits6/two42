@@ -4,8 +4,9 @@ Thanks for your interest — contributions are welcome. two42 is open source und
 
 ## Before you start
 
-- **Start with an issue.** Issues the maintainer has marked ready (Todo) are open for a pull request. For anything else, agree on the approach in the issue first, so your work isn't wasted.
-- A pull request with no issue is still read, but it may be turned into an issue to discuss first, or closed with a reason.
+- **You don't need permission to start.** Open an issue, a pull request, or both together, whenever you like. Put `Closes #123` in the pull request for the issue it finishes, or `No ticket` if there isn't one.
+- For a large change, or one that touches the database, asking in an issue first is optional but can save you work. The maintainer decides what is merged, and a pull request that isn't taken is closed with a reason.
+- Working with an AI agent? [`AGENTS.md`](./AGENTS.md) holds the rules it needs.
 - If your change adds or changes a screen, include screenshots. They are reviewed as the design before the code.
 - How work moves from idea to release: [`docs/contributing/workflow.md`](./docs/contributing/workflow.md).
 - Contributions are accepted under the repository's AGPL-3.0 license (inbound = outbound). There is no CLA to sign.
