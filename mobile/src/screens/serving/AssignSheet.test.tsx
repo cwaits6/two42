@@ -446,12 +446,16 @@ describe("at the largest text size", () => {
   const LONG = "Bartholomew-Featherstone";
   // Jest does no layout, so this pins what cuts text off: a line limit, text held at one size, or a fixed height.
   const uncut = () => {
-    for (const text of screen.root!.queryAll((node) => node.type === "Text")) {
+    const texts = screen.container.queryAll((node) => node.type === "Text");
+    expect(texts).not.toHaveLength(0);
+    for (const text of texts) {
       expect(text.props.numberOfLines).toBeUndefined();
       expect(text.props.allowFontScaling).not.toBe(false);
       expect(text.props.adjustsFontSizeToFit).toBeFalsy();
       for (let box: typeof text | null = text; box; box = box.parent) {
         const style = StyleSheet.flatten(box.props.style) ?? {};
+        // The photo circle holds only initials, and keeps its size.
+        if (style.width === 40 && style.height === 40) break;
         expect(style.height).toBeUndefined();
         expect(style.maxHeight).toBeUndefined();
       }
