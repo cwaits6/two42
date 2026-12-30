@@ -1083,6 +1083,10 @@ again just before acting, so one set meanwhile locks instead.
 | No passcode, and the server's answer is still unclear | The readable files, by reading the phone's storage. The app shows none of it, and the notification extension has no key | |
 | Deleted, past 90 days once the app has run, or the passcode removed | Nothing of the messages | Everything |
 
+A phone that held no messages at sign-out has its files deleted, not locked. If
+the person had tapped **Not now** on Home or **Start fresh**, a record of that
+stays under their id, so the phone doesn't offer the restore again.
+
 Only the phone can delete what it holds, so the 90 days and a deleted account
 take effect on it the next time the app runs there.
 

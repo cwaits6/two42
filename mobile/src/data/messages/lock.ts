@@ -27,7 +27,8 @@ export type SavedSession = { userId: string; sessionId: string | null } | "none"
  * the first look. `passed`: the time counted between looks, so a clock set back doesn't take off
  * what was already counted. `asked`: the sign-in that already answered the prompt. `deleting`: a
  * delete that must finish. `held`: whether what is locked, or is being deleted, had messages.
- * `stale`: devices the server may still hold and this phone no longer is.
+ * `stale`: devices the server may still hold and this phone no longer is. `notNowOnHome` and `fresh`:
+ * the person's answers to the offers to restore, kept here while their backup record is gone.
  */
 type LockRecord = {
   url: string;
@@ -41,6 +42,8 @@ type LockRecord = {
   notice: MessagesNotice | null;
   warningDismissed: boolean;
   stale: string[];
+  notNowOnHome: boolean;
+  fresh: boolean;
 };
 
 const LOCKS = "locks";
@@ -68,6 +71,8 @@ function parseRecord(raw: string | null, url: string): LockRecord {
     notice: r.notice === "noPasscode" || r.notice === "passcodeRemoved" || r.notice === "expired" ? r.notice : null,
     warningDismissed: r.warningDismissed === true,
     stale: Array.isArray(r.stale) ? r.stale.filter(isUuid) : [],
+    notNowOnHome: r.notNowOnHome === true,
+    fresh: r.fresh === true,
   };
 }
 
@@ -180,15 +185,19 @@ export function createKeeper(deps: KeeperDeps) {
   /**
    * Deletes everything of the person's on this phone. What was decided is written first, so a delete cut
    * short is finished by the next sweep. `notice` is kept for them only if messages were lost; `gone`
-   * keeps nothing at all, for an account that no longer exists.
+   * keeps nothing at all, for an account that no longer exists. `answers` keeps what they said to the
+   * offers to restore, for when no messages were lost: without it, the phone offers once more.
    */
-  async function erase(id: string, why: { notice?: MessagesNotice; held?: boolean; gone?: boolean } = {}): Promise<void> {
+  async function erase(id: string, why: { notice?: MessagesNotice; held?: boolean; gone?: boolean; answers?: boolean } = {}): Promise<void> {
     const device = await files(id).device().catch(() => null);
+    const backup = why.answers ? await files(id).backupRecord().catch(() => null) : null;
     const record = await update(id, (r) => ({
       deleting: true,
       notice: why.gone ? null : why.notice && why.held ? why.notice : r.notice,
       stale: why.gone ? [] : [...new Set([...r.stale, ...[r.deviceId, device?.deviceId].filter((d) => d != null)])],
       deviceId: null,
+      notNowOnHome: why.answers === true && (r.notNowOnHome || backup?.notNowOnHome === true),
+      fresh: why.answers === true && (r.fresh || backup?.fresh === true),
     }));
     await share?.forget(id);
     await deleteAll(id, record);
@@ -199,7 +208,7 @@ export function createKeeper(deps: KeeperDeps) {
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     if (failed) throw failed.reason;
     const stale = await removeStale(id, record.stale);
-    if (!record.notice && stale.length === 0) {
+    if (!record.notice && stale.length === 0 && !record.notNowOnHome && !record.fresh) {
       await after(writes, id, () => folder.remove(recordFile(id)));
       return;
     }
@@ -296,8 +305,10 @@ export function createKeeper(deps: KeeperDeps) {
         if (answer !== "ended") return;
         // A passcode set while the server was asked locks the messages instead.
         const last = await native.passcode();
-        if (last === "none") await erase(id, { notice: "noPasscode", held: await hasMessages(id) });
-        else if (last === "set") await lockNow(id);
+        if (last === "none") {
+          const held = await hasMessages(id);
+          await erase(id, { notice: "noPasscode", held, answers: !held });
+        } else if (last === "set") await lockNow(id);
         return;
       }
       // Even when it couldn't be locked, the account may be gone, and deleting needs no lock.
@@ -368,11 +379,20 @@ export function createKeeper(deps: KeeperDeps) {
         return true;
       }),
 
-    /** After the person's device opened: what a later sweep needs to know about it. */
+    /** After the person's device opened: puts back their answers to the offers to restore, and keeps what a later sweep needs. */
     async opened(id: string, deviceId: string): Promise<void> {
       const now = await deps.saved();
       const sessionId = typeof now === "object" && now.userId === id ? now.sessionId : null;
-      await update(id, () => ({ url: deps.url, deviceId, sessionId }));
+      const { notNowOnHome, fresh } = await read(id);
+      if (notNowOnHome || fresh) {
+        const backup = await files(id).backupRecord();
+        await files(id).saveBackupRecord({
+          ...backup,
+          notNowOnHome: backup.notNowOnHome || notNowOnHome,
+          ...(fresh && !backup.on && { decided: true, fresh: true }),
+        });
+      }
+      await update(id, () => ({ url: deps.url, deviceId, sessionId, notNowOnHome: false, fresh: false }));
     },
 
     /**
@@ -418,7 +438,7 @@ export function createKeeper(deps: KeeperDeps) {
         if (how === "delete" || empty) {
           // Their own choice, so there is nothing to tell them later.
           await update(id, () => ({ notice: null }));
-          return erase(id);
+          return erase(id, { answers: how !== "delete" });
         }
         if (now.state === "open" && (await native.passcode()) === "set") await lockNow(id);
         // Told even when nothing could be locked: a later sweep locks with no sign-in left to tell the server with.

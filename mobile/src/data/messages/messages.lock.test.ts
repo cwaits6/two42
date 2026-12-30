@@ -715,6 +715,22 @@ describe("what can no longer be opened", () => {
     expect(isLocked(ann)).toBe(false);
   });
 
+  it("keeps the days since the lock when that record is lost and the clock is then set back", async () => {
+    const { ann, a } = await talking();
+    await signOut(ann, a);
+    ann.folder.files.delete(`locks/${ANN}.json`);
+    ann.advance(80 * DAY);
+    await a.sweepMessages();
+    ann.advance(-60 * DAY);
+    await a.sweepMessages();
+    ann.advance(10 * DAY - 1);
+    await a.sweepMessages();
+    expect(isLocked(ann)).toBe(true);
+    ann.advance(1);
+    await a.sweepMessages();
+    expect(isLocked(ann)).toBe(false);
+  });
+
   it("doesn't open a lock older than 90 days even when no sweep ran, says so once and offers the backup", async () => {
     const { c, ann, a } = await talking();
     await a.turnOnBackup(ann.viewer, "key");
@@ -782,6 +798,75 @@ describe("deleting", () => {
     await expect(next.restart().offerRestoreOnHome(next.viewer)).resolves.toBe(false);
     next.online.value = false;
     await expect(next.restart().offerRestoreOnHome(next.viewer)).resolves.toBe(false);
+  });
+});
+
+describe("the answers to the offers to restore, on a phone with no messages yet", () => {
+  /** Ann's new phone, with a backup stored from her old one and no messages of its own. */
+  async function newPhone() {
+    const { c, ann, a } = await talking();
+    await a.turnOnBackup(ann.viewer, "key");
+    const next = phone(c, ANN, 3);
+    const n = next.start();
+    await expect(n.offerRestoreOnHome(next.viewer)).resolves.toBe(true);
+    return { next, n };
+  }
+
+  /** The ways a sign-in ends that delete an empty phone's files without losing a message. */
+  const ends = {
+    "a sign-out by hand": async (next: Phone, n: ReturnType<Phone["start"]>) => {
+      await expect(n.signOutChoice(ANN)).resolves.toBe("none");
+      await signOut(next, n);
+    },
+    "a sign-in that ended on its own with no passcode": async (next: Phone, n: ReturnType<Phone["start"]>) => {
+      next.lock.passcode.value = "none";
+      next.signedOut();
+      await n.sweepMessages();
+    },
+  };
+
+  it.each(Object.keys(ends) as (keyof typeof ends)[])("keeps Not now on Home after %s, each time", async (how) => {
+    const { next, n } = await newPhone();
+    await n.dismissRestoreOnHome(next.viewer);
+    let messages = n;
+    for (let time = 0; time < 2; time++) {
+      await ends[how](next, messages);
+      expect(readable(next)).toEqual([]);
+      messages = next.restart();
+      await messages.sweepMessages();
+      next.signsIn();
+      await expect(messages.offerRestoreOnHome(next.viewer)).resolves.toBe(false);
+      // Not now on Home says nothing about the offer in Messages.
+      await expect(messages.backupPrompt(next.viewer)).resolves.toMatch(/restore/);
+    }
+  });
+
+  it.each(Object.keys(ends) as (keyof typeof ends)[])("keeps Start fresh after %s", async (how) => {
+    const { next, n } = await newPhone();
+    await n.startFresh(next.viewer);
+    await ends[how](next, n);
+    next.signsIn();
+    const messages = next.restart();
+    await expect(messages.offerRestoreOnHome(next.viewer)).resolves.toBe(false);
+    await expect(messages.backupPrompt(next.viewer)).resolves.not.toMatch(/restore/);
+  });
+
+  it("keeps Not now when the person signs out again before Messages is set up", async () => {
+    const { next, n } = await newPhone();
+    await n.dismissRestoreOnHome(next.viewer);
+    await signOut(next, n);
+    next.signsIn();
+    await signOut(next, n);
+    next.signsIn();
+    await expect(n.offerRestoreOnHome(next.viewer)).resolves.toBe(false);
+  });
+
+  it("offers once more after the person chose to delete", async () => {
+    const { next, n } = await newPhone();
+    await n.dismissRestoreOnHome(next.viewer);
+    await signOut(next, n, "delete");
+    next.signsIn();
+    await expect(n.offerRestoreOnHome(next.viewer)).resolves.toBe(true);
   });
 });
 
