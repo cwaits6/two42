@@ -55,6 +55,7 @@ import {
   type ConversationKind,
   type ConversationRow,
   type ConversationView,
+  type HeldKey,
   type MessagesBackend,
   type OpenConversation,
   type Restored,
@@ -120,6 +121,7 @@ type Session = { profileId: string; orgId: string; device: OpenDevice; files: Me
    * the old record's `keyId` would read as replaced and delete the new key.
    * `answered` is the id the server said it stored, in case the phone couldn't note that beside the key.
    * `seen` is the id of the last key the person was shown.
+   * `making` settles when the new key being made is stored or put back.
    */
   backup: {
     cancel: (() => void) | null;
@@ -129,6 +131,7 @@ type Session = { profileId: string; orgId: string; device: OpenDevice; files: Me
     unsaved: BackupRecord | null;
     answered: string | null;
     seen: string | null;
+    making: Promise<unknown>;
   };
 };
 
@@ -322,7 +325,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       engine,
       photos,
       sending: new Map(),
-      backup: { cancel: null, running: Promise.resolve(), stop: () => {}, failed: false, unsaved: null, answered: null, seen: null },
+      backup: { cancel: null, running: Promise.resolve(), stop: () => {}, failed: false, unsaved: null, answered: null, seen: null, making: Promise.resolve() },
     };
     saveDone = () => scheduleBackup(s);
     // Leaving the app stores a backup that was waiting, since the phone may not run it later;
@@ -556,7 +559,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     const waiting = s.backup.cancel !== null;
     s.backup.cancel?.();
     s.backup.cancel = null;
-    const made = await queued(s, failed(NOT_BACKED_UP), async (): Promise<BackupMade> => {
+    const run = queued(s, failed(NOT_BACKED_UP), async (): Promise<BackupMade> => {
       if (session !== s) return failed(NOT_BACKED_UP);
       const name = backupKeyName(s.profileId);
       const idName = backupKeyIdName(s.profileId);
@@ -623,9 +626,30 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         return failed(NOT_BACKED_UP);
       }
     });
+    s.backup.making = run.catch(() => undefined);
+    const made = await run;
     // Changes that were waiting for an upload still go into the backup that stays.
     if ((!made.ok && waiting) || (made.ok && s.backup.failed)) scheduleBackup(s);
     return made;
+  }
+
+  /** The key this phone holds, beside what the server has. */
+  async function keyHere(s: Session, m: Mls): Promise<HeldKey> {
+    const stored = await server.storedBackup(s.orgId, s.profileId).catch(() => null);
+    const held = await heldKeyId(s, m);
+    const keyId = held?.keyId ?? (await backupRecordOf(s).catch(() => null))?.keyId;
+    // Another phone made a new key or turned backup off, so this key opens nothing. The upload finds the same and turns backup off here.
+    if (stored !== null && keyId && !unconfirmed(s, held) && (stored === "none" || stored.keyId !== keyId)) {
+      await storeBackup(s);
+      return { ok: false, why: "changed" };
+    }
+    const key = await loadKey(s, m);
+    return key ? { ok: true, key, stored: !unconfirmed(s, held) } : { ok: false, why: "unreadable" };
+  }
+
+  async function loadKey(s: Session, m: Mls): Promise<string | null> {
+    const bytes = await m.loadState(backupKeyName(s.profileId)).catch(() => null);
+    return bytes && readKey(new TextDecoder().decode(bytes));
   }
 
   /**
@@ -1374,20 +1398,16 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     async backupKey(viewer) {
       const s = await setUp(viewer);
       if (!s || !mls) return { ok: false, why: "unreadable" };
-      const stored = await server.storedBackup(s.orgId, s.profileId).catch(() => null);
-      const held = await heldKeyId(s, mls);
-      const keyId = held?.keyId ?? (await backupRecordOf(s).catch(() => null))?.keyId;
-      // Another phone made a new key or turned backup off, so this key opens nothing. The upload finds the same and turns backup off here.
-      if (stored !== null && keyId && !unconfirmed(s, held) && (stored === "none" || stored.keyId !== keyId)) {
-        await storeBackup(s);
-        return { ok: false, why: "changed" };
+      // A new key is written here before the server has it, and taken back if refused: the answer waits for that, not for uploads.
+      for (;;) {
+        const making = s.backup.making;
+        await making;
+        const answer = await keyHere(s, mls);
+        if (making === s.backup.making) return answer;
       }
-      const bytes = await mls.loadState(backupKeyName(s.profileId)).catch(() => null);
-      const key = bytes && readKey(new TextDecoder().decode(bytes));
-      return key ? { ok: true, key, stored: !unconfirmed(s, held) } : { ok: false, why: "unreadable" };
     },
 
-    async keySeen(viewer) {
+    async keySeen(viewer, key) {
       const m = mls;
       if (!m) return;
       // Known at once, even while an upload holds the queue.
@@ -1395,6 +1415,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         const s = await setUp(viewer);
         if (!s) return null;
         const shown = (await heldKeyId(s, m))?.keyId ?? null;
+        // A page still showing a key that has since been replaced says nothing about the new one.
+        if (key !== undefined && (await loadKey(s, m)) !== key) return null;
         s.backup.seen = shown;
         return { s, shown };
       })();

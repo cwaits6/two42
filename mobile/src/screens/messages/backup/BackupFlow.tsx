@@ -137,9 +137,9 @@ export function BackupFlow({
     });
 
   // Never waited for: it can take as long as an upload, and if it fails the key is only offered again.
-  const keySeen = () => void backend.keySeen(viewer).catch(() => undefined);
-  const leaveKey = () => {
-    keySeen();
+  const keySeen = (shown?: string) => void backend.keySeen(viewer, shown).catch(() => undefined);
+  const leaveKey = (shown?: string) => {
+    keySeen(shown);
     onDone();
   };
 
@@ -201,7 +201,7 @@ export function BackupFlow({
           <Failure message={failure} />
           <View style={styles.actions}>
             <Button label={COPY.unseenShow} busy={busy === "show"} disabled={busy !== null} onPress={showKey} testID="backup-show-new-key" />
-            <Button kind="plain" label={COPY.notNow} disabled={busy !== null} onPress={leaveKey} testID="backup-not-now" />
+            <Button kind="plain" label={COPY.notNow} disabled={busy !== null} onPress={() => leaveKey()} testID="backup-not-now" />
           </View>
         </Page>
       );
@@ -211,8 +211,8 @@ export function BackupFlow({
         <KeyPage
           messagesKey={step.key}
           notices={[...(step.alone ? [COPY.keyNotice] : []), ...(step.stored ? [] : [COPY.waitingBody])]}
-          onKept={keySeen}
-          onDone={leaveKey}
+          onKept={() => keySeen(step.key)}
+          onDone={() => leaveKey(step.key)}
         />
       );
 

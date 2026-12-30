@@ -330,6 +330,22 @@ describe("backing up", () => {
     expect(new TextDecoder().decode(ann.keychain.get(backupKeyName(ANN)))).toBe(made.key);
   });
 
+  it("shows no key the server then refuses", async () => {
+    const { ann, a } = await talking();
+    const first = await a.turnOnBackup(ann.viewer, "key");
+    if (!first.ok) throw new Error("not on");
+    ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+    let refuse = () => {};
+    jest.spyOn(ann.server, "replaceBackup").mockImplementation(() => new Promise((resolve) => (refuse = () => resolve("refused"))));
+    const made = a.makeNewKey(ann.viewer);
+    await settled();
+    const shown = a.backupKey(ann.viewer);
+    await settled();
+    refuse();
+    await expect(made).resolves.toMatchObject({ ok: false });
+    await expect(shown).resolves.toEqual({ ok: true, key: first.key, stored: true });
+  });
+
   it("keeps a new key whose answer never came, and the next upload stores it again", async () => {
     const { c, ann, a } = await talking();
     const first = await a.turnOnBackup(ann.viewer, "key");
@@ -1074,6 +1090,18 @@ describe("never loses a good backup", () => {
   });
 
   describe("a key the person hasn't seen", () => {
+    it("stays offered when the page closed was still showing the key before it", async () => {
+      const { ann, a } = await talking();
+      const first = await a.turnOnBackup(ann.viewer, "key");
+      ann.mls.createStoreKey = async () => new Uint8Array(32).fill(9);
+      const next = await a.makeNewKey(ann.viewer);
+      if (!first.ok || !next.ok) throw new Error("no key");
+      await a.keySeen(ann.viewer, first.key);
+      await expect(a.backupPrompt(ann.viewer)).resolves.toBe("unseenKey");
+      await a.keySeen(ann.viewer, next.key);
+      await expect(a.backupPrompt(ann.viewer)).resolves.toBe("none");
+    });
+
     it.each(["turning on with a key", "making a new key"])("is offered when the app was closed while %s", async (what) => {
       const f = fakePasskeys();
       const { ann, a } = await talking(f.passkeys());

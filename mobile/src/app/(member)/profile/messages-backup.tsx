@@ -1,5 +1,5 @@
 import { Redirect, Stack } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
@@ -18,15 +18,22 @@ import { Text } from "@/ui/Text";
 /** Settings › Messages backup: turn it on or off, restore one this phone hasn't, see the key, and make a new one. */
 export default function MessagesBackup() {
   const viewer = useViewer();
-  const { state, reload } = useLoad(() => backend.backupStatus(viewer), [viewer.userId], "/profile/messages-backup");
+  const { state, reload, refresh } = useLoad(() => backend.backupStatus(viewer), [viewer.userId], "/profile/messages-backup");
   const [choosing, setChoosing] = useState<"offer" | "newKey" | "restore" | "restoreKey" | { key: string; stored: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [leftOn, setLeftOn] = useState(false);
+  const status = state.status === "ready" ? state.data : null;
+
+  // A waiting backup is stored later by a retry, which nothing tells this page about.
+  const waiting = status?.state === "waiting";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, [waiting, refresh]);
 
   if (viewer.role === "pending") return <Redirect href="/" />;
-
-  const status = state.status === "ready" ? state.data : null;
 
   const stored = status?.state === "off" ? status.stored : undefined;
   const restorable = stored === "unknown" ? undefined : stored;
@@ -40,7 +47,7 @@ export default function MessagesBackup() {
   }
 
   // Never waited for: it can take as long as an upload, and if it fails Messages only offers the key again.
-  const keySeen = () => void backend.keySeen(viewer).catch(() => undefined);
+  const keySeen = (shown: string) => void backend.keySeen(viewer, shown).catch(() => undefined);
 
   if (choosing) {
     return (
@@ -50,9 +57,9 @@ export default function MessagesBackup() {
           <KeyPage
             messagesKey={choosing.key}
             notices={choosing.stored ? [] : [COPY.waitingBody]}
-            onKept={keySeen}
+            onKept={() => keySeen(choosing.key)}
             onDone={() => {
-              keySeen();
+              keySeen(choosing.key);
               finish();
             }}
           />

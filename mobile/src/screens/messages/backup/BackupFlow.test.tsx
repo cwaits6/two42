@@ -261,7 +261,7 @@ describe("the key page", () => {
     await act(async () => jest.advanceTimersByTime(2000));
     expect(labels()).toEqual(["Copy again", "Done", "Share"]);
     await tap("Done");
-    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer, expect.any(String));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
@@ -273,7 +273,7 @@ describe("the key page", () => {
     expect(backend.keySeen).not.toHaveBeenCalled();
     share.mockReset().mockResolvedValueOnce({ action: Share.sharedAction, activityType: undefined });
     await tap(how);
-    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer, expect.any(String));
     expect(screen.getByTestId("messages-key")).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
   });
@@ -289,7 +289,7 @@ describe("the key page", () => {
     jest.mocked(backend.keySeen).mockReturnValueOnce(new Promise(() => {}));
     const onDone = await openKey();
     await tap("Done");
-    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer, expect.any(String));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
@@ -567,14 +567,14 @@ describe("a key the app closed before showing", () => {
     expect(screen.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(backend.keySeen).not.toHaveBeenCalled();
     await tap("Done");
-    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer, expect.any(String));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it("isn't offered again after Not now", async () => {
     const onDone = await open("unseenKey");
     await tap("Not now");
-    expect(backend.keySeen).toHaveBeenCalledWith(viewer);
+    expect(backend.keySeen).toHaveBeenCalledWith(viewer, undefined);
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 

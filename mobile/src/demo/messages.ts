@@ -864,7 +864,9 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     async makeNewKey(viewer) {
       const how = backupOf(viewer.userId).stored === "passkey" ? "passkey" : "key";
       if (how === "passkey" && demoBackup.passkey !== "works") {
-        return { ok: false, why: demoBackup.passkey === "offline" ? "needs_key" : demoBackup.passkey };
+        return demoBackup.passkey === "offline"
+          ? { ok: false, why: "failed", message: "Couldn’t make a new key. Check your connection and try again." }
+          : { ok: false, why: demoBackup.passkey };
       }
       return sealed(viewer.userId, how);
     },
