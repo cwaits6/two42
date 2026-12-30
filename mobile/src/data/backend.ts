@@ -120,7 +120,7 @@ export class ReadError extends Error {
  */
 export function unreadParts(...reads: [error: unknown, ...parts: string[]][]): PartRead {
   const unread = reads.flatMap(([error, ...parts]) => (error && !isRefusal(error) ? parts : []));
-  return unread.length > 0 ? { unread } : {};
+  return unread.length > 0 ? { unreadParts: unread } : {};
 }
 
 /**
@@ -137,7 +137,7 @@ export type CommentPosted = ({ ok: true } & PostedPrayerComment) | { ok: false; 
 
 /**
  * `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read;
- * so are `hosts`. `access` allows nothing when it couldn't be checked, and is then named in `unread`.
+ * so are `hosts`. `access` allows nothing when it couldn't be checked, and is then named in `unreadParts`.
  */
 export type EventDetail = {
   event: Event;
@@ -208,7 +208,7 @@ export type Backend = {
   everyDateAnswers(viewer: Viewer, dates: readonly Event[]): Promise<EveryDateRead>;
   /** The events of these groups whose quick Going opens their page, a moved date by its series; null when they couldn't be read. */
   formEventIds(viewer: Viewer, groupIds: string[]): Promise<string[] | null>;
-  /** The spots, waiting places and settings of the dates List shows; what couldn't be read is named in `unread`, and never fails the list. */
+  /** The spots, waiting places and settings of the dates List shows; what couldn't be read is named in `unreadParts`, and never fails the list. */
   listSpots(viewer: Viewer, dates: readonly Event[]): Promise<ListSpots>;
   prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
   setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;

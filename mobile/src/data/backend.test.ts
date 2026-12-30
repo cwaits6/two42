@@ -22,6 +22,6 @@ it.each([
 
 it("names the parts a page keeps, but none the server refused", () => {
   const dropped = new TypeError("Network request failed");
-  expect(unreadParts([dropped, "contact", "phone"], [null, "place"], [{ code: "42501" }, "household"])).toEqual({ unread: ["contact", "phone"] });
+  expect(unreadParts([dropped, "contact", "phone"], [null, "place"], [{ code: "42501" }, "household"])).toEqual({ unreadParts: ["contact", "phone"] });
   expect(unreadParts([null, "place"], [{ status: 403 }, "household"])).toEqual({});
 });

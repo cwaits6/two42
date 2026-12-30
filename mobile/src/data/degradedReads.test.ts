@@ -64,7 +64,7 @@ describe("an event whose access check fails", () => {
     const detail = await backend.event(viewer, "g1", "e1", null);
     expect(detail?.event.id).toBe("e1");
     expect(detail?.access).toEqual({ canEdit: false, canDelete: false });
-    expect(detail?.unread).toEqual(["access"]);
+    expect(detail?.unreadParts).toEqual(["access"]);
   });
 
   it("names nothing to keep when the server refuses the check", async () => {
@@ -74,7 +74,7 @@ describe("an event whose access check fails", () => {
     );
     const detail = await backend.event(viewer, "g1", "e1", null);
     expect(detail?.access).toEqual({ canEdit: false, canDelete: false });
-    expect(detail).not.toHaveProperty("unread");
+    expect(detail).not.toHaveProperty("unreadParts");
   });
 });
 
@@ -174,7 +174,7 @@ describe("labels that can't be read", () => {
     expect(await backend.event(viewer, "g1", "e1", null)).toEqual({
       event: { ...event, is_rsvp_enabled: false },
       groupName: "",
-      unread: ["groupName"],
+      unreadParts: ["groupName"],
       replies: null,
       hasDateToCome: true,
       removed: false,

@@ -15,7 +15,7 @@ export type Loaded<T> =
 
 /**
  * How a read is kept between openings: under what name, and what of the shown data outlives a part that failed.
- * `merge` gets the new data with the parts it named in `unread` kept already, and `answer` as it was read.
+ * `merge` gets the new data with the parts it named in `unreadParts` kept already, and `answer` as it was read.
  */
 export type Keep<T> = { name: string; merge?: (shown: T, next: T, answer: T) => T; eachRead?: boolean; keepNone?: boolean };
 

@@ -250,7 +250,7 @@ export async function readGive(
   const canAdd = canManageGiving || membersMayAdd;
   const hidden = canAdd
     ? await readHidden(client, viewer, group.groupId, new Set(funds.map((f) => f.id)), canManageGiving, named)
-    : { funds: [], reference: null, unread: undefined };
+    : { funds: [], reference: null, unreadParts: undefined };
   return {
     funds,
     canAdd,
@@ -259,7 +259,7 @@ export async function readGive(
     today,
     hidden: hidden.funds,
     hiddenReference: hidden.reference,
-    ...(hidden.unread ? { unread: hidden.unread } : {}),
+    ...(hidden.unreadParts ? { unreadParts: hidden.unreadParts } : {}),
   };
 }
 

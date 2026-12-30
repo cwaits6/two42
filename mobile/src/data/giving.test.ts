@@ -291,7 +291,7 @@ describe("readGive's hidden funds", () => {
     const from = client.from.bind(client);
     let asked = 0;
     client.from = ((table: string) => (table === "giving_funds" && ++asked === 2 ? dropped : { from }).from(table)) as typeof client.from;
-    expect(await readGive(client, viewer, group(["giving"]), NOW)).toMatchObject({ hidden: null, unread: ["hidden", "hiddenReference"] });
+    expect(await readGive(client, viewer, group(["giving"]), NOW)).toMatchObject({ hidden: null, unreadParts: ["hidden", "hiddenReference"] });
   });
 
   it("reads none for a member who may not add a fund", async () => {

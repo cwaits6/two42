@@ -141,7 +141,7 @@ describe("a page whose background read fails", () => {
         ...read,
         access: { canEdit: false, canDelete: false },
         replies: read.replies && read.replies !== "unavailable" ? { ...read.replies, going: 0, goingNames: [], host: undefined } : read.replies,
-        unread: ["access"],
+        unreadParts: ["access"],
       }),
     });
     expect(shown()).toEqual(before);

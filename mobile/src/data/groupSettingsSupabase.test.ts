@@ -258,7 +258,7 @@ describe("privacy and joining", () => {
       isPrivate: true,
       policy: "open",
       discoveryOn: false,
-      unread: ["discoveryOn"],
+      unreadParts: ["discoveryOn"],
     });
   });
 

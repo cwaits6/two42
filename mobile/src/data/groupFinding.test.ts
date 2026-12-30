@@ -102,7 +102,7 @@ describe("findAGroup", () => {
     const { client } = recordingClient(
       answers({ organizations: settings(true, "approval"), discoverable_groups: ok([GROUP]), group_requests: failed() }),
     );
-    await expect(findAGroup(client, viewer())).resolves.toMatchObject({ groups: [{ id: "g3" }], pendingRequests: [], unread: ["pendingRequests"] });
+    await expect(findAGroup(client, viewer())).resolves.toMatchObject({ groups: [{ id: "g3" }], pendingRequests: [], unreadParts: ["pendingRequests"] });
   });
 });
 

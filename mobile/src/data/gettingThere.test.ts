@@ -52,7 +52,7 @@ describe("an event's getting there", () => {
       parking: "Lot B",
       contact: cole,
       phone: null,
-      unread: ["contact", "contactId", "phone"],
+      unreadParts: ["contact", "contactId", "phone"],
     });
     const failed = recordingClient({ events: refused }, { rpc: { event_contact_phone: ok(null) } });
     await expect(createSupabaseGettingThere(failed.client).eventGettingThere(viewer, "g1", "s1", "2027-01-05")).rejects.toBeInstanceOf(ReadError);

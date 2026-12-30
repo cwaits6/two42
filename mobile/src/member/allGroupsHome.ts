@@ -90,7 +90,7 @@ export async function readAllGroupsHome(
       now,
     ),
     discoveryOn: discoveryOn === true,
-    ...(discoveryOn === null ? { unread: ["discoveryOn"] } : {}),
+    ...(discoveryOn === null ? { unreadParts: ["discoveryOn"] } : {}),
   };
 }
 

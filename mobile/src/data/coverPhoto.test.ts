@@ -217,7 +217,7 @@ describe("a date saved on its own", () => {
     const rows = [row("d2", "s2")];
     expect(await attachCovers(recordingClient({ events: refused }).client, viewer, "g1", rows)).toEqual(rows);
     expect(await attachCovers(recordingClient({ events: dropped }).client, viewer, "g1", [...rows, row("s1", null)])).toEqual([
-      { ...rows[0], unread: ["cover_photo_url", "cover_photo_shape", "cover_photo_description"] },
+      { ...rows[0], unreadParts: ["cover_photo_url", "cover_photo_shape", "cover_photo_description"] },
       row("s1", null),
     ]);
   });

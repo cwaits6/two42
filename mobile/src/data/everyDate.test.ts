@@ -75,7 +75,7 @@ describe("the answers for every date List shows", () => {
       answers: null,
       repeatingIds: ["s1"],
       askingIds: ["s1"],
-      unread: ["askingIds"],
+      unreadParts: ["askingIds"],
     });
   });
 });

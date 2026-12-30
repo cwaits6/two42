@@ -15,7 +15,7 @@ import { Conversation, JOINED_LATE_LINE, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
 import { MessagesList } from "./MessagesList";
 import { messagesAnswer } from "./messagesAnswer";
-import { resetMessagesState } from "./messagesState";
+import { markMessagesChanged, resetMessagesState } from "./messagesState";
 import { NewMessage } from "./NewMessage";
 import { choosePhotos, discardPicked } from "./pickPhotos";
 
@@ -219,6 +219,17 @@ describe("the Messages list", () => {
     expect(screen.getByText("Meal train")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("messages-row-c2"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c2");
+  });
+
+  it("shows a chat just started, and a count that went down, while another conversation has unread messages", async () => {
+    conversations.mockResolvedValue([row({ unread: 2 }), row({ id: "c2", title: "Bo Reed", unread: 5 })]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("5")).toBeTruthy();
+    conversations.mockResolvedValue([row({ id: "c3", kind: "chat", title: "Sunday setup" }), row({ unread: 2 }), row({ id: "c2", title: "Bo Reed", unread: 0 })]);
+    await act(async () => markMessagesChanged());
+    expect(screen.getByText("Sunday setup")).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.queryByText("5")).toBeNull();
   });
 
   it("offers the backup before the list the first time, and Not now shows the list with no warning", async () => {

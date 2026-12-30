@@ -77,7 +77,7 @@ describe("the spots of the dates on a screen", () => {
   it("names each part a dropped connection left out", async () => {
     const { client } = pagedClient({ event_spots: dropped, my_waiting_positions: dropped, can_manage_event: dropped });
     expect(await readSpots(client, [event("a", { spot_limit: 3, reply_by: REPLY_BY })], "/r", days)).toMatchObject({
-      unread: ["spots", "positions", "hostedIds"],
+      unreadParts: ["spots", "positions", "hostedIds"],
     });
   });
 });
@@ -114,6 +114,6 @@ describe("the List's spots", () => {
     const { client, rpcs } = pagedClient(answers, refused);
     expect(settings(await readListSpots(client, viewer, [edited]))).toEqual({});
     expect(rpcs).toEqual([]);
-    expect(await readListSpots(pagedClient(answers, dropped).client, viewer, [edited])).toMatchObject({ unread: ["settings", "read"] });
+    expect(await readListSpots(pagedClient(answers, dropped).client, viewer, [edited])).toMatchObject({ unreadParts: ["settings", "read"] });
   });
 });

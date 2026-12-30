@@ -307,6 +307,6 @@ describe("All groups Home", () => {
         throw new Error("offline");
       }),
     };
-    expect(await readAllGroupsHome(failed, viewer, [a, b], now)).toMatchObject({ discoveryOn: false, unread: ["discoveryOn"] });
+    expect(await readAllGroupsHome(failed, viewer, [a, b], now)).toMatchObject({ discoveryOn: false, unreadParts: ["discoveryOn"] });
   });
 });

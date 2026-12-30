@@ -101,7 +101,7 @@ function keepUnreadParts(shown: KeptEvent | null, next: KeptEvent | null, answer
   const [was, is] = [replyKey(shown.event, zone), replyKey(next.event, zone)];
   if (was.eventId !== is.eventId || was.date !== is.date) return next;
   // Without the host's check the new replies leave out what only a host is shown.
-  const unread = next.replies === "unavailable" || (!!next.replies && !!answer?.unread?.includes("access"));
+  const unread = next.replies === "unavailable" || (!!next.replies && !!answer?.unreadParts?.includes("access"));
   const keepReplies = unread && !!shown.replies && shown.replies !== "unavailable";
   return {
     ...next,

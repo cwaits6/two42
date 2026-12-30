@@ -146,7 +146,7 @@ describe("findSpouse", () => {
   });
 
   it("offers nobody when the read fails, and says it was not read", async () => {
-    await expect(findSpouse(stubClient({ team_members: [failed] }).client, viewer, self, "t1")).resolves.toEqual({ spouse: null, unread: ["spouse"] });
+    await expect(findSpouse(stubClient({ team_members: [failed] }).client, viewer, self, "t1")).resolves.toEqual({ spouse: null, unreadParts: ["spouse"] });
   });
 
   it("asks nothing for someone who is not one of a couple", async () => {

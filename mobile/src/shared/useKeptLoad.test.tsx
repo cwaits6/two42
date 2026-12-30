@@ -226,7 +226,7 @@ describe("the memory", () => {
 
 describe("a read that brings only some of its parts", () => {
   const whole = { title: "Supper", hosts: ["Ann"] };
-  const partial = { title: "Dinner", hosts: [], unread: ["hosts"] };
+  const partial = { title: "Dinner", hosts: [], unreadParts: ["hosts"] };
 
   it("keeps the part it names as shown, takes the rest, and hands `merge` the answer as it was read", async () => {
     const { read, asked } = byHand();

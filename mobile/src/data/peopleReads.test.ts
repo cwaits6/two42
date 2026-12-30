@@ -161,7 +161,7 @@ describe("readJoinRequests", () => {
       requests: [row],
       newPeople: [newcomer],
       emptyText: "No pending requests.",
-      unread: ["emptyText"],
+      unreadParts: ["emptyText"],
     });
   });
 
@@ -193,7 +193,7 @@ describe("readInviteLinks", () => {
     const named = await readInviteLinks(pagingClient(answer, [hiddenPerson("h1", "Ruth", "Fixtureton")]).client, viewer, "g1");
     expect(named[0].creator).toEqual({ first_name: "Ruth", last_name: "Fixtureton", preferred_name: null, suffix: null });
     const unread = await readInviteLinks(pagingClient(answer, failed()).client, viewer, "g1");
-    expect(unread).toEqual([expect.objectContaining({ creator: null, unread: ["creator"] })]);
+    expect(unread).toEqual([expect.objectContaining({ creator: null, unreadParts: ["creator"] })]);
   });
 });
 

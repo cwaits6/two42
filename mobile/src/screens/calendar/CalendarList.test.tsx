@@ -343,7 +343,7 @@ describe("a date with a spot limit on the List", () => {
     expect(row().getByText("Full")).toBeTruthy();
     jest.mocked(backend.listSpots).mockResolvedValue({
       ...listSpots(3),
-      read: { spots: [], positions: [], hostedIds: [], unread: ["spots", "positions"] },
+      read: { spots: [], positions: [], hostedIds: [], unreadParts: ["spots", "positions"] },
     });
     await act(async () => publishReply({ eventId: "s1", date: null, from: "elsewhere" }));
     expect(backend.listSpots).toHaveBeenCalledTimes(2);
@@ -431,7 +431,7 @@ describe("the choice for every date on a List row", () => {
     await renderList();
     expect(every("no").props.accessibilityState.selected).toBe(true);
     // As when the series of a date edited on its own can't be read.
-    const partly = { ...everyDate({ u1: "yes" }), unread: ["answers", "repeatingIds", "askingIds"] };
+    const partly = { ...everyDate({ u1: "yes" }), unreadParts: ["answers", "repeatingIds", "askingIds"] };
     jest.mocked(backend.everyDateAnswers).mockResolvedValueOnce(everyDate({ u1: "no" })).mockResolvedValue(partly);
     await fireEvent.press(every("yes"));
     await act(async () => {});

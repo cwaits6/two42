@@ -68,7 +68,7 @@ describe("readOwnDirectoryEntry", () => {
     const { client } = recordingClient(answers({ team_members: refused, families_directory_full: refused }), email);
     expect(await readOwnDirectoryEntry(client, viewer, "id")).toMatchObject({ person: { groups: [] }, household: null });
     const offline = recordingClient(answers({ team_members: dropped, families_directory_full: dropped }), email);
-    expect(await readOwnDirectoryEntry(offline.client, viewer, "id")).toMatchObject({ person: { unread: ["groups"] }, unread: ["household"] });
+    expect(await readOwnDirectoryEntry(offline.client, viewer, "id")).toMatchObject({ person: { unreadParts: ["groups"] }, unreadParts: ["household"] });
   });
 
   it("fails when the profile or the email can't be read", async () => {
