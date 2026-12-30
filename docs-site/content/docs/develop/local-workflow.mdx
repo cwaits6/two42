@@ -16,7 +16,7 @@ Start the local stack and the app first, as in [Run it locally](/docs/run/local)
 - Apply new migrations with `npx supabase migration up`. Do not use `supabase db reset` or `supabase test db` on a stack whose data you want to keep: both reset the database.
 - Run the CLI as `npx supabase`, the version pinned in `package.json`. Its database commands target the local stack unless told otherwise.
 - `supabase/config.toml` also points the stack's password reset and email change emails at `supabase/templates/`. A running stack keeps the templates it started with.
-- The same file turns passkeys on, for pages opened at `http://localhost:3000` and `http://localhost:3142` only. A stack started before that shows no **Sign in with Face ID**, and the passkey spec skips.
+- The same file turns passkeys on, for pages opened at `http://localhost:3000` and `http://localhost:3142` only. A stack started before that shows no **Sign in with a passkey**, and the passkey spec skips.
 - Never pass `--remote` (or `--linked`, `--project-ref`, or a non-local `--db-url`) while developing. Migrations reach the hosted project only through CI; see [Deploy from GitHub Actions](/docs/run/deploy#deploy-from-github-actions).
 
 ## Run the app checks

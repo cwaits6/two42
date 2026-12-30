@@ -121,49 +121,42 @@ export default function Settings() {
               <Text variant="body" color={colors.subtle}>
                 You’re signed in as <Text variant="bodyStrong">{state.data}</Text>
               </Text>
-              <AdaptiveRow style={styles.actions}>
-                <Button
-                  kind="secondary"
-                  label="Change password"
-                  accessibilityState={{ expanded: panel === "password" }}
-                  onPress={() => toggle("password")}
-                />
-                <Button
-                  kind="secondary"
-                  label="Change email"
-                  accessibilityState={{ expanded: panel === "email" }}
-                  onPress={() => toggle("email")}
-                />
-                {passkeys?.on ? (
-                  <Button
-                    kind="secondary"
-                    label={PASSKEY_COPY.title}
-                    testID="open-passkeys"
-                    onPress={() => {
-                      setDone(null);
-                      router.push("/profile/passkeys" as Href);
-                    }}
-                  />
-                ) : null}
-              </AdaptiveRow>
-              {panel === "password" ? (
-                <PasswordForm
-                  signInEmail={state.data}
-                  onCancel={close}
-                  onDone={() => {
-                    finish("password", opened, accountMessages.passwordChanged);
-                    setChanged(({ count }) => ({ count: count + 1, asking: true }));
+            </Card>
+            <RowGroup>
+              <Row label="Change password" expanded={panel === "password"} onPress={() => toggle("password")} testID="change-password" />
+              <Row label="Change email" expanded={panel === "email"} onPress={() => toggle("email")} testID="change-email" />
+              {passkeys?.on ? (
+                <Row
+                  label={PASSKEY_COPY.title}
+                  testID="open-passkeys"
+                  onPress={() => {
+                    setDone(null);
+                    router.push("/profile/passkeys" as Href);
                   }}
                 />
               ) : null}
-              {panel === "email" ? (
-                <EmailForm
-                  signInEmail={state.data}
-                  onCancel={close}
-                  onDone={() => finish("email", opened, accountMessages.emailLinksSent)}
-                />
-              ) : null}
-            </Card>
+            </RowGroup>
+            {panel !== "none" ? (
+              <Card style={styles.card}>
+                {panel === "password" ? (
+                  <PasswordForm
+                    signInEmail={state.data}
+                    onCancel={close}
+                    onDone={() => {
+                      finish("password", opened, accountMessages.passwordChanged);
+                      setChanged(({ count }) => ({ count: count + 1, asking: true }));
+                    }}
+                  />
+                ) : null}
+                {panel === "email" ? (
+                  <EmailForm
+                    signInEmail={state.data}
+                    onCancel={close}
+                    onDone={() => finish("email", opened, accountMessages.emailLinksSent)}
+                  />
+                ) : null}
+              </Card>
+            ) : null}
           </>
         ) : null}
         <Card style={styles.card} testID="appearance">

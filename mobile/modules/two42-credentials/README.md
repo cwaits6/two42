@@ -7,6 +7,9 @@ secret that locks their Messages key. A local module, linked into the app from
 - `available()` says whether this phone can use a passkey: an iPhone with a
   passcode, or Android 9 or later with a screen lock and Google Play services
   or another password app.
+- `biometry()` says whether an iPhone or iPad has Face ID (`face`) or Touch ID
+  (`touch`), without asking for it. It is `null` on one with neither, and
+  Android has no such function.
 - `createPasskey(host, challenge, userId, name, salt, exclude, secretNeeded)`
   asks the phone to make a passkey, with Face ID, Touch ID, a fingerprint or
   the passcode required. With `secretNeeded`, a phone that can never give the

@@ -16,7 +16,7 @@ appId: app.two42.mobile
     visible:
       id: "passkey-offer"
     timeout: 60000
-- assertVisible: "Sign in with Face ID next time\\."
+- assertVisible: "Sign in with (Face ID|Touch ID|a passkey) next time\\."
 - takeScreenshot: ${SHOT}-1-offer
 - tapOn:
     id: "passkey-offer-add"

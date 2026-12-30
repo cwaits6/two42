@@ -13,7 +13,7 @@ const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hu
 const PERRY = { id: "0e2e0000-0000-4000-8000-000000000801", email: "perry.passkey.e2e@example.test", first: "Perry" };
 const NOOR = { id: "0e2e0000-0000-4000-8000-000000000802", email: "noor.passkey.e2e@example.test", first: "Noor" };
 const PEOPLE = [PERRY, NOOR];
-const OFFER = "Sign in with Face ID next time.";
+const OFFER = "Sign in with a passkey next time.";
 
 function sql(statement: string): string {
   return execFileSync(
@@ -106,7 +106,7 @@ test("a passkey added from the offer signs the person in, until they delete it",
 
     await page.context().clearCookies();
     await page.goto("/login");
-    await button(page, "Sign in with Face ID").click();
+    await button(page, "Sign in with a passkey").click();
     await expectSignedIn(page);
 
     await page.goto("/settings/passkeys");
@@ -119,7 +119,7 @@ test("a passkey added from the offer signs the person in, until they delete it",
 
     await page.context().clearCookies();
     await page.goto("/login");
-    await button(page, "Sign in with Face ID").click();
+    await button(page, "Sign in with a passkey").click();
     await expect(page.locator("form").getByRole("alert")).toHaveText(
       "That passkey no longer signs you in. Sign in with your email and password.",
     );

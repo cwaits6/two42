@@ -20,6 +20,17 @@ public class Two42CredentialsModule: Module {
       LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
     }
 
+    // The kind is known only once a policy was checked, and is set even when nothing is enrolled.
+    Function("biometry") { () -> String? in
+      let context = LAContext()
+      _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+      switch context.biometryType {
+      case .faceID: return "face"
+      case .touchID: return "touch"
+      default: return nil
+      }
+    }
+
     AsyncFunction("createPasskey") {
       (host: String, challenge: String, userId: String, name: String, salt: String, exclude: [String], secretNeeded: Bool) async -> [String: Any] in
       guard let challenge = Data(base64url: challenge), let userId = Data(base64url: userId), let salt = Data(base64url: salt) else {

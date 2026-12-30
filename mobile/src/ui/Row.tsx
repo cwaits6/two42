@@ -32,6 +32,7 @@ export function Row({
   accessibilityLabel,
   accessibilityHint,
   selected,
+  expanded,
   disabled,
   destructive,
   testID,
@@ -51,6 +52,8 @@ export function Row({
   accessibilityLabel?: string;
   accessibilityHint?: string;
   selected?: boolean;
+  /** For a row that opens something under its list: whether it is open. The chevron points down or up. */
+  expanded?: boolean;
   /** Keeps the row a button that can't be pressed, so it still says whether it is selected. */
   disabled?: boolean;
   destructive?: boolean;
@@ -93,7 +96,7 @@ export function Row({
         main
       )}
       {trailing}
-      {onPress && !trailing ? <Icon name="chevronRight" size={14} tintColor={colors.muted} /> : null}
+      {onPress && !trailing ? <Icon name={expanded === undefined ? "chevronRight" : expanded ? "chevronUp" : "chevronDown"} size={14} tintColor={colors.muted} /> : null}
     </>
   );
   const spoken = rowAccessibilityLabel(label, count, detail);
@@ -111,7 +114,7 @@ export function Row({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? spoken}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ selected: !!selected, disabled: !!disabled }}
+      accessibilityState={{ selected: !!selected, disabled: !!disabled, ...(expanded === undefined ? null : { expanded }) }}
       disabled={disabled}
       onPress={onPress}
       accessibilityActions={action ? [{ name: "action", label: action.label }] : undefined}

@@ -12,6 +12,7 @@ import Settings from "../../app/(member)/profile/settings";
 import { ARRIVING_MS } from "@/screens/messages/backup/Page";
 import { forgetLockAnswer } from "@/screens/messages/lock/lockState";
 
+import { passkeyWords } from "./passkeyCopy";
 import { PasskeyList } from "./PasskeyList";
 import { PasskeyOffer } from "./PasskeyOffer";
 
@@ -74,7 +75,7 @@ beforeEach(() => {
 describe("the sign-in page", () => {
   it("offers Face ID, and says how to sign in without a passkey", async () => {
     await render(<SignIn />);
-    expect(await screen.findByText("Sign in with Face ID")).toBeTruthy();
+    expect(await screen.findByText("Sign in with a passkey")).toBeTruthy();
     expect(screen.getByText("No passkey? Sign in with your email and password.")).toBeTruthy();
   });
 
@@ -94,7 +95,7 @@ describe("the sign-in page", () => {
     jest.mocked(session.signInWithPasskey).mockResolvedValue({ ok: false, message: null });
     await render(<SignIn />);
     await fireEvent.changeText(screen.getByTestId("sign-in-email"), "maya@example.test");
-    await press("Sign in with Face ID");
+    await press("Sign in with a passkey");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByTestId("sign-in-email").props.value).toBe("maya@example.test");
   });
@@ -102,7 +103,7 @@ describe("the sign-in page", () => {
   it("says what went wrong otherwise", async () => {
     jest.mocked(session.signInWithPasskey).mockResolvedValue({ ok: false, message: "That passkey no longer signs you in." });
     await render(<SignIn />);
-    await press("Sign in with Face ID");
+    await press("Sign in with a passkey");
     expect(await screen.findByText("That passkey no longer signs you in.")).toBeTruthy();
   });
 });
@@ -142,7 +143,7 @@ describe("the offer after a password sign-in", () => {
 
   it("comes before anything else, and Not now goes on", async () => {
     await open();
-    expect(await screen.findByText("Sign in with Face ID next time.")).toBeTruthy();
+    expect(await screen.findByText("Sign in with a passkey next time.")).toBeTruthy();
     expect(screen.queryByText("Home")).toBeNull();
     await press("Not now");
     expect(screen.getByText("Home")).toBeTruthy();
@@ -462,4 +463,23 @@ describe("Settings", () => {
     expect(await screen.findByText("Change password")).toBeTruthy();
     expect(screen.queryByText("Passkeys")).toBeNull();
   });
+});
+
+describe("the words for signing in", () => {
+  it.each([
+    ["face", "Sign in with Face ID"],
+    ["touch", "Sign in with Touch ID"],
+    [null, "Sign in with a passkey"],
+  ] as const)("for %s are %s", (biometry, words) => {
+    expect(passkeyWords(biometry)).toMatchObject({ signIn: words, offer: `${words} next time.` });
+  });
+});
+
+it("shows the sign-in settings as rows, and says which one is open", async () => {
+  await render(<Settings />);
+  const password = await screen.findByTestId("change-password");
+  expect(password.props.accessibilityState).toMatchObject({ expanded: false });
+  await fireEvent.press(password);
+  expect(screen.getByTestId("change-password").props.accessibilityState).toMatchObject({ expanded: true });
+  expect(screen.getByTestId("open-passkeys").props.accessibilityState?.expanded).toBeUndefined();
 });

@@ -26,7 +26,12 @@ export type PasskeySignedIn = {
   secret?: string;
 };
 
+/** What an iPhone or iPad unlocks with. */
+export type Biometry = "face" | "touch";
+
 export type NativeCredentials = {
+  /** Never prompts. Null when the phone has neither. Android has no such function: it can't tell which one it will ask for. */
+  biometry?(): Biometry | null;
   /** Whether this phone can make and use a passkey at all. */
   available(): boolean;
   /** `excluded` when one of the `exclude` passkeys is already in the person's password app. */

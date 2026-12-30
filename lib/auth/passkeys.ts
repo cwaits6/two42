@@ -5,16 +5,16 @@ import { logWarn } from "@/lib/log";
 export const PASSKEYS_WAIT_MS = 3_000;
 
 export const PASSKEY_COPY = {
-  signIn: "Sign in with Face ID",
+  signIn: "Sign in with a passkey",
   none: "No passkey? Sign in with your email and password.",
   deleted: "That passkey no longer signs you in. Sign in with your email and password.",
   failed: "Couldn't sign in with your passkey. Try again, or use your password.",
-  offer: "Sign in with Face ID next time.",
+  offer: "Sign in with a passkey next time.",
   add: "Add a passkey",
   notNow: "Not now",
   cancel: "Cancel",
   title: "Passkeys",
-  about: "A passkey signs you in with Face ID, a fingerprint or your screen lock. Your password still works.",
+  about: "A passkey signs you in with your face, fingerprint or screen lock. Your password still works.",
   empty: "You have no passkeys.",
   unnamed: "Passkey",
   added: "Passkey added.",

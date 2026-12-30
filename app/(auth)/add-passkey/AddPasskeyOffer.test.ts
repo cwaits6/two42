@@ -39,7 +39,7 @@ afterEach(async () => {
 describe("AddPasskeyOffer", () => {
   it("shows the offer it claimed, and goes on after Not now", async () => {
     await show();
-    expect(text()).toContain("Sign in with Face ID next time.");
+    expect(text()).toContain("Sign in with a passkey next time.");
     expect(claims()).toHaveLength(1);
     await press(COPY.notNow);
     expect(replace).toHaveBeenCalledWith("/g/1");

@@ -1,15 +1,31 @@
+import { credentials, type Biometry } from "../../../modules/two42-credentials";
+
+/** What the phone asks for, by the name its owner knows. Null, as on Android, where it may be a face, a fingerprint or a PIN. */
+export function passkeyWords(biometry: Biometry | null) {
+  if (!biometry)
+    return {
+      signIn: "Sign in with a passkey",
+      offer: "Sign in with a passkey next time.",
+      about: "A passkey signs you in with your face, fingerprint or screen lock. Your password still works.",
+    };
+  const name = biometry === "face" ? "Face ID" : "Touch ID";
+  return {
+    signIn: `Sign in with ${name}`,
+    offer: `Sign in with ${name} next time.`,
+    about: `A passkey signs you in with ${name} or your passcode. Your password still works.`,
+  };
+}
+
 /** The words about passkeys. Those the web app shows too are its own, and passkeys.test.ts checks they match. */
 export const PASSKEY_COPY = {
-  signIn: "Sign in with Face ID",
+  ...passkeyWords(credentials?.biometry?.() ?? null),
   none: "No passkey? Sign in with your email and password.",
   deleted: "That passkey no longer signs you in. Sign in with your email and password.",
   failed: "Couldn't sign in with your passkey. Try again, or use your password.",
-  offer: "Sign in with Face ID next time.",
   add: "Add a passkey",
   notNow: "Not now",
   cancel: "Cancel",
   title: "Passkeys",
-  about: "A passkey signs you in with Face ID, a fingerprint or your screen lock. Your password still works.",
   empty: "You have no passkeys.",
   unnamed: "Passkey",
   added: "Passkey added.",

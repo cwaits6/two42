@@ -551,13 +551,13 @@ For links to open the app, the operator sets two values. Until both are set, eve
 
 The next build turns on **Associated Domains** for the app on Apple's side by itself. A phone reads Apple's copy of the file when the app is installed or updated, then checks it for changes about once a week, so links start opening the app after the next update. There is no way to make Apple or a phone fetch the file sooner, and reinstalling the app doesn't guarantee it; until a phone has the new file, links can keep opening on the web.
 
-The same file and the same **Associated Domains** entitlement let the app make and use a passkey for the web app's address, which signing in with Face ID and Messages backup need (see the next section). Until a phone has read the file, **Turn on backup** shows a key to keep instead.
+The same file and the same **Associated Domains** entitlement let the app make and use a passkey for the web app's address, which signing in with a passkey and Messages backup need (see the next section). Until a phone has read the file, **Turn on backup** shows a key to keep instead.
 
 The Android app uses a file of its own for the same links, and opens them only once the key that signed the app is listed there. See [Android app links](/docs/run/environment#android-app-links).
 
 ## Turn on passkeys
 
-People can sign in to the app and the website with a passkey (see [Sign in with Face ID](/docs/use/sign-in#sign-in-with-face-id)), and the app turns on Messages backup with one, so most people never see a key (see [Back up your messages](/docs/use/messages-backup)). Passkeys are off in Supabase until the operator turns them on. While they are off, nothing about them shows on the sign-in page or in Settings, **Turn on backup** shows a key to keep instead, with no error, and a backup someone already turned on with a passkey still opens with it.
+People can sign in to the app and the website with a passkey (see [Sign in with a passkey](/docs/use/sign-in#sign-in-with-a-passkey)), and the app turns on Messages backup with one, so most people never see a key (see [Back up your messages](/docs/use/messages-backup)). Passkeys are off in Supabase until the operator turns them on. While they are off, nothing about them shows on the sign-in page or in Settings, **Turn on backup** shows a key to keep instead, with no error, and a backup someone already turned on with a passkey still opens with it.
 
 **Turn them on once the web app you run has a Passkeys page in Settings.** Someone who gets hold of a member's signed-in session can add a passkey of their own to that account. With the page, the member can see it and delete it, and two42 emails them each time one is added. That email needs the scheduled jobs; see [Environment variables](/docs/run/environment).
 
