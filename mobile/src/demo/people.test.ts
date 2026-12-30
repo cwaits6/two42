@@ -57,6 +57,23 @@ describe("demo people pages", () => {
     await expect(member.groupToDo(henry, his)).resolves.toEqual([]);
   });
 
+  it("gives a leader the drafts to publish, naming the draft while there is only one", async () => {
+    const backend = createDemoBackend();
+    await backend.auth.signInWithPassword({ email: "admin@local.dev", password: SEED_PASSWORD });
+    const viewer = (await backend.viewer())!;
+    const group = (await backend.memberships(viewer)).find((g) => g.groupId === GROUP_A)!;
+    const row = async () => (await backend.groupToDo(viewer, group)).find((r) => r.kind === "announcement");
+    const [draft] = await backend.unpublishedAnnouncements(viewer, GROUP_A);
+    expect(await row()).toMatchObject({ title: "1 announcement to publish", detail: "Christmas party plans", draftId: draft.id });
+    await backend.addAnnouncement(viewer, GROUP_A, { title: "Picnic", content: "", is_published: false, published_at: null });
+    expect(await row()).toMatchObject({ title: "2 announcements to publish" });
+    expect(await row()).not.toHaveProperty("draftId");
+    for (const { id, title, content } of await backend.unpublishedAnnouncements(viewer, GROUP_A)) {
+      await backend.saveAnnouncement(viewer, GROUP_A, id, { title, content, is_published: true, published_at: new Date().toISOString() });
+    }
+    expect(await row()).toBeUndefined();
+  });
+
   it("adds and revokes invite links", async () => {
     const { backend, viewer } = await signIn(LEADER);
     const added = await backend.addInviteLink(viewer, GROUP_B, "7d", "1", false);

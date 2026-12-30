@@ -491,7 +491,8 @@ function cancelledEvents(): Event[] {
 
 /**
  * Home's fixtures that are not events, for the two groups the simulator flows open on: whose birthday and
- * anniversary fall this week, who is new, and which weekly event's next date the viewer serves on.
+ * anniversary fall this week, who is new, which weekly event's next date the viewer serves on, and which
+ * seeded lesson shows as posted this week.
  */
 const HOME_FIXTURES: Record<string, { birthday: string; anniversary: string; joined: string; servingOn: string; lesson: string }> = {
   [GROUP_A]: {
@@ -499,14 +500,14 @@ const HOME_FIXTURES: Record<string, { birthday: string; anniversary: string; joi
     anniversary: "f0000000-0000-0000-0000-000000000004",
     joined: "a0000000-0000-0000-0000-000000000108",
     servingOn: MEETING,
-    lesson: "1e000000-0000-0000-0000-00000000000a",
+    lesson: "1e000000-0000-0000-0000-000000000003",
   },
   [GROUP_B]: {
     birthday: "a0000000-0000-0000-0000-000000000117",
     anniversary: "f0000000-0000-0000-0000-000000000009",
     joined: "a0000000-0000-0000-0000-000000000120",
     servingOn: "e0000000-0000-0000-0000-000000000002",
-    lesson: "1e000000-0000-0000-0000-00000000000b",
+    lesson: "1e000000-0000-0000-0000-000000000008",
   },
 };
 const HOME_ANSWERED = "b1000000-0000-0000-0000-000000000004";
@@ -1789,6 +1790,10 @@ export function createDemoBackend(): Backend {
           .filter((email): email is string => !!email),
       labels,
       teamRequests: (group) => serving.waitingRequests(group),
+      drafts: (groupId) =>
+        announcements
+          .filter((a) => a.group_id === groupId && !a.is_published)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at)),
       join(profileId, groupId) {
         const key = `${profileId}:${groupId}`;
         left.delete(key);
@@ -2655,8 +2660,9 @@ export function createDemoBackend(): Backend {
       const wall = await this.prayerWall(viewer, groupId);
       const open = wall.filter((r) => !r.is_answered);
       const pick = open.find((r) => !r.mine && !r.i_am_praying);
+      const lesson = fixtures ? (await this.lesson(viewer, groupId, fixtures.lesson))?.lesson : undefined;
       // The seed's birthdays and anniversaries are fixed dates, so Home gets one of each dated this
-      // week; the Directory keeps the seeded dates.
+      // week and none of the others, which would show in some weeks only; the Directory keeps the seeded dates.
       const birthday = daysAhead(2);
       const anniversary = daysAhead(4);
       const served = fixtures ? events.find((e) => e.id === fixtures.servingOn) : undefined;
@@ -2668,11 +2674,16 @@ export function createDemoBackend(): Backend {
         spots: await spotsFor(viewer, events.filter((e) => e.group_id === groupId && !e.series_id)),
         lessonCount: fixtures ? 1 : 0,
         people: directory.people.map((p) =>
-          p.id === fixtures?.birthday ? { ...p, birth_month: birthday.month, birth_day: birthday.day } : p,
+          p.id === fixtures?.birthday
+            ? { ...p, birth_month: birthday.month, birth_day: birthday.day }
+            : { ...p, birth_month: null, birth_day: null },
         ),
-        households: directory.households.map((h) =>
-          h.id === fixtures?.anniversary ? { ...h, anniversary_month: anniversary.month, anniversary_day: anniversary.day } : h,
-        ),
+        households: directory.households.map((h) => ({
+          ...h,
+          anniversary_month: h.id === fixtures?.anniversary ? anniversary.month : null,
+          anniversary_day: h.id === fixtures?.anniversary ? anniversary.day : null,
+          family_members_list: h.family_members_list.map((m) => ({ ...m, birth_month: null, birth_day: null })),
+        })),
         roster: inGroup(groupId).map((p) => ({
           profile_id: p.id,
           joined_at: p.id === fixtures?.joined ? hoursAgo(5) : hoursAgo(24 * 60),
@@ -2687,14 +2698,14 @@ export function createDemoBackend(): Backend {
               },
             ]
           : [],
-        lessons: fixtures
+        lessons: lesson
           ? [
               {
-                id: fixtures.lesson,
-                title: "No Condemnation",
-                video_url: "https://example.test/lessons/no-condemnation",
+                id: lesson.id,
+                title: lesson.title,
+                video_url: lesson.video_url,
                 lecture_date: daysAhead(-1).date,
-                scripture_reference: "Romans 8:1–17",
+                scripture_reference: null,
                 created_at: hoursAgo(20),
               },
             ]

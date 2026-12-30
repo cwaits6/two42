@@ -45,6 +45,8 @@ sources:
   - "mobile/src/app/(member)/profile/index.tsx"
   - "mobile/src/screens/TabHeader.tsx"
   - "mobile/src/app/(member)/g/[groupId]/(home)/index.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/(home)/add-event.tsx"
+  - "mobile/src/app/(member)/g/[groupId]/(home)/lessons/**"
   - "mobile/src/screens/AllGroupsHome.tsx"
   - "mobile/src/screens/home/groupHome.ts"
   - "mobile/src/app/(member)/setup/**"
@@ -110,21 +112,21 @@ Each time you come back, **Prayer**, **Serving**, **Group settings**, **My profi
 
 Home shows the chosen group, top to bottom:
 
-- **To do**, for a leader of the group, and for a team leader whose team is running out of dates. It lists the same things as the web's To do: "2 people asked to join", a team's open dates, "Sunday team needs more dates", and announcements to publish. Tap a row to open it. Requests and a team open in the app; announcements to publish open on the web. A church admin also sees **Church requests** first, with how many requests are waiting across the church, such as "3 requests waiting." It opens Church admin's **Requests**, with the profile menu beneath it. The web's To do has no such row; on the web the number shows on **Requests** in the church admin menu.
-- **Starting now**, while an online event is open to join, if the event has **Show the Join button on Home** on. It has the Join button, or the meeting ID and passcode to enter in your meeting app. After the event ends it says **This event has ended**, and **Watch the recording** opens Lessons on the web. That line shows for three hours, and only when the group has a lesson.
+- **To do**, for a leader of the group, and for a team leader whose team is running out of dates. It lists the same things as the web's To do: "2 people asked to join", a team's open dates, "Sunday team needs more dates", and announcements to publish. Tap a row to open it. One announcement to publish opens its edit form, where you publish it; when there are more, the row opens **Drafts and scheduled**. A church admin also sees **Church requests** first, with how many requests are waiting across the church, such as "3 requests waiting." It opens Church admin's **Requests**, with the profile menu beneath it. The web's To do has no such row; on the web the number shows on **Requests** in the church admin menu.
+- **Starting now**, while an online event is open to join, if the event has **Show the Join button on Home** on. It has the Join button, or the meeting ID and passcode to enter in your meeting app. After the event ends it says **This event has ended**, and **Watch the recording** opens the group's lessons. That line shows for three hours, and only when the group has a lesson.
 - **A notice for each changed date** of a repeating event in the next 7 days: "No Sunday morning on Nov 8" for a deleted date, with the next one, or "Sunday morning on Nov 8 moves" with the new time or place. A deleted date gets no notice when the event still has another date that day.
 - **A notice for a cancelled event or date** in the next 7 days: "Sunday morning on Nov 8 is cancelled", with the next one, or "Sunday morning is cancelled" when every date is. Tap it to open the event. Someone who took the event off their calendar gets no notice. A cancelled date is not in **This week** and has no Join button.
 - **Your next supper**, when you're at a table, with **Open Supper club**.
 - **A card for each of your teams with an open date**, two at most. **See open dates** opens the team. Leaders don't get the serving cards.
 - **This week**: the group's events in the next 7 days. An event with a [cover photo](/docs/administer/events#cover-photo) shows it small at the right of its row. An event that takes replies and doesn't repeat daily or weekly has **Going**, **Maybe** and **Can’t go** on its row. Tap one to reply, and tap it again to clear it. A date that got its answer from your answer for every date says **From your answer for every date**; tapping that answer changes nothing, and clearing one you gave the date itself goes back to it. **Going** opens the event's page instead when the event has a required question or asks about food needs. The row also shows the spots left, your number on the waiting list and the date to reply by, when the event has them. The reply shows on the event's page and on the web. A date you are signed up to serve says **You’re serving**. A date you serve with no event on it has its own row, which opens the team. Below the events, **Birthday this week** and **Anniversary this week** name who in the group has one; tap either to open the Directory.
-- **New in the group**: the three newest things from the last 14 days, from lessons, announcements, answered prayer requests and people who joined. A lesson opens on the web. **All announcements** opens the group's announcements, even when nothing is new.
+- **New in the group**: the three newest things from the last 14 days, from lessons, announcements, answered prayer requests and people who joined. Tap a lesson to open its page. **All announcements** opens the group's announcements, even when nothing is new.
 - **Prayer**: the newest open request that isn't yours and that you aren't praying for yet.
 
 A section that couldn't load says so and offers **Try again**; the rest of Home still shows.
 
 With **All groups** chosen, Home shows a card for each of your groups with its next event and, beneath it, how many announcements and open prayer requests it has, for example "2 announcements · 1 prayer request". Cancelled events of any of your groups in the next 7 days have a notice above **This week**, whose rows show an event's cover photo small, as on one group's Home. **Find a group**, beside **Your groups**, opens the app's own Find a group. It shows when your church lists groups to join.
 
-A leader whose group has no events or announcements coming up gets **Add event** and **Add announcement**, which open those pages on the web.
+A leader whose group has no events or announcements coming up gets **Add event** and **Add announcement**, which open the app's own forms. A leader also gets **Add event** when nothing is on the calendar this week, and **Add announcement** when nothing is new in the group. **Cancel** and a save both return to Home, which shows the change without a pull to refresh.
 
 ### Calendar
 

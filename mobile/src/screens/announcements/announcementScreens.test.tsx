@@ -336,6 +336,19 @@ describe("Edit announcement", () => {
     expect(announcementSession.get().notice?.text).toBe("Announcement deleted.");
   });
 
+  it.each([
+    ["draft", () => draft],
+    ["scheduled announcement", () => ({ ...draft, is_published: true, published_at: new Date(Date.now() + DAY).toISOString() })],
+  ])("goes back to wherever a deleted %s was opened from, as it has no page of its own", async (_kind, target) => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await render(<AnnouncementForm announcement={target()} />);
+    await fireEvent.press(screen.getByTestId("announcement-delete"));
+    alert.mock.calls.at(-1)![2]!.find((b) => b.style === "destructive")!.onPress!();
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(mockDismissTo).not.toHaveBeenCalled();
+    expect(announcementSession.get().notice?.text).toBe("Announcement deleted.");
+  });
+
   it("says when the announcement is gone", async () => {
     api.managedAnnouncement.mockResolvedValue(null);
     await render(<EditAnnouncementScreen id="gone" />);

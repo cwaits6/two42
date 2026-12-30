@@ -257,7 +257,7 @@ describe("the Starting now panel", () => {
 
   it("stays through the ended grace period when there is a lesson to open, then goes", () => {
     const withLesson = (hoursAgo: number) => buildGroupHome(reads({ events: [ended(hoursAgo)], lessonCount: 1 }), ctx());
-    expect(withLesson(2).startingNow).toMatchObject({ title: "Call", recordings: { web: "/g/g1/lectures" } });
+    expect(withLesson(2).startingNow).toMatchObject({ title: "Call", recordings: { app: "/g/g1/lessons" } });
     expect(withLesson(4).startingNow).toBeNull();
   });
 
@@ -620,7 +620,7 @@ describe("New in the group", () => {
     expect(result.map((t) => t.key)).toEqual(["announcement-new", "prayer-p", "announcement-older"]);
   });
 
-  it("opens an announcement and Prayer in the app, and a lesson on the web", () => {
+  it("opens an announcement, a lesson and Prayer in the app", () => {
     const result = tiles({
       lessons: [lesson({ id: "l" })],
       announcements: [announcement("a", "2026-11-03T10:00:00Z")],
@@ -629,7 +629,7 @@ describe("New in the group", () => {
     expect(Object.fromEntries(result.map((t) => [t.kind, t.open]))).toEqual({
       announcement: { app: "/g/g1/announcements/a" },
       prayer: { app: "/g/g1/group/prayer", anchored: true },
-      lesson: { web: "/g/g1/lectures/l" },
+      lesson: { app: "/g/g1/lessons/l" },
     });
   });
 

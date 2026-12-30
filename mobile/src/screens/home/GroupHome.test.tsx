@@ -7,6 +7,9 @@ import type { GroupHomeReads } from "@/data/homeReads";
 import type { Event, GroupMembership, PrayerWallRow, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { publishReply, replyChanges } from "@/member/replyChanges";
+import { announcementSession } from "@/screens/announcements/announcementSession";
+import { publishEventChange } from "@/screens/calendar/eventChanges";
+import { lessonSession } from "@/screens/lessons/lessonSession";
 import { setBlocked } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { NO_HEAD_COUNT_SETTINGS } from "@/shared/headCounts";
@@ -17,7 +20,14 @@ import { dayKey } from "@/shared/zone";
 const mockNavigate = jest.fn();
 const mockPush = jest.fn();
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate, push: mockPush }), useFocusEffect: () => {} }));
+// Home has focus from the mount to the unmount.
+jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual("react");
+  return {
+    useRouter: () => ({ navigate: mockNavigate, push: mockPush }),
+    useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
+  };
+});
 jest.mock("@/screens/TabHeader", () => ({ TabHeader: () => null }));
 jest.mock("@/screens/AllGroupsHome", () => ({ AllGroupsHome: () => null }));
 jest.mock("@/member/MemberContext", () => ({ useMember: () => ({ groups: [] }) }));
@@ -146,6 +156,9 @@ beforeEach(() => {
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
 });
 
+// Every row and button of Home opens a page of the app.
+afterEach(() => expect(openWeb).not.toHaveBeenCalled());
+
 describe("one group's Home", () => {
   const greeters = { teamId: "t1", title: "Greeters needs you", detail: "2 open dates", signedUp: false, href: "" };
 
@@ -254,7 +267,7 @@ describe("one group's Home", () => {
     expect(mockNavigate).toHaveBeenCalledWith(`/g/g1/calendar/potluck?occurrence=${encodeURIComponent(potluck.start_time)}`);
   });
 
-  it("says an ended meeting has ended and opens the recording in Lessons on the web", async () => {
+  it("says an ended meeting has ended and opens the recording in Lessons", async () => {
     const ended = event({
       id: "call",
       title: "Midweek Check-in",
@@ -267,7 +280,7 @@ describe("one group's Home", () => {
     expect(screen.getByText("This event has ended")).toBeTruthy();
     expect(screen.getByText("Missed it? The recording is posted to Lessons.")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Watch the recording"));
-    expect(openWeb).toHaveBeenCalledWith("/g/g1/lectures");
+    expect(mockNavigate).toHaveBeenCalledWith("/g/g1/lessons");
   });
 
   it("offers the Join button only for an event set to show it on Home", async () => {
@@ -332,7 +345,7 @@ describe("one group's Home", () => {
     expect(screen.getByText("LESSON")).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId("home-new-lesson"));
-    expect(openWeb).toHaveBeenCalledWith("/g/g1/lectures/l1");
+    expect(mockNavigate).toHaveBeenCalledWith("/g/g1/lessons/l1");
     await fireEvent.press(screen.getByTestId("home-birthday"));
     expect(mockNavigate).toHaveBeenCalledWith("/g/g1/directory");
   });
@@ -406,7 +419,8 @@ describe("Home's To do", () => {
     detail: "Next is Sun, Dec 13",
     href: "/g/g1/serving/t1",
   };
-  const drafts = { kind: "announcement" as const, key: "announcement", title: "1 announcement to publish", detail: "Picnic", href: "/g/g1/announcements" };
+  const drafts = { kind: "announcement" as const, key: "announcement", title: "1 announcement to publish", detail: "Picnic", href: "/g/g1/announcements", draftId: "d1" };
+  const picnic = { id: "d1", group_id: "g1", title: "Picnic", content: "", published_at: fromNow(-HOUR), created_at: fromNow(-HOUR) };
 
   it("lists what is waiting, each row opening where it is done", async () => {
     group = { ...MEMBER, isLeader: true };
@@ -418,11 +432,30 @@ describe("Home's To do", () => {
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/settings/requests", { withAnchor: true });
     await fireEvent.press(screen.getByLabelText("Greeters has 2 open dates, Next is Sun, Dec 13"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/group/serving/t1", { withAnchor: true });
-    const before = groupToDo.mock.calls.length;
     await fireEvent.press(screen.getByLabelText("1 announcement to publish, Picnic"));
-    expect(openWeb).toHaveBeenCalledWith("/g/g1/announcements");
-    // A draft published in the in-app browser leaves the list once it closes.
-    await waitFor(() => expect(groupToDo.mock.calls.length).toBeGreaterThan(before));
+    expect(mockNavigate).toHaveBeenLastCalledWith("/g/g1/announcements/edit/d1");
+  });
+
+  it("opens Drafts and scheduled when more than one draft waits", async () => {
+    group = { ...MEMBER, isLeader: true };
+    groupToDo.mockResolvedValue([{ ...drafts, title: "2 announcements to publish", draftId: undefined }]);
+    await show(reads({ events: [potluck] }));
+    await fireEvent.press(await screen.findByLabelText("2 announcements to publish, Picnic"));
+    expect(mockNavigate).toHaveBeenLastCalledWith("/g/g1/announcements/drafts");
+  });
+
+  it("takes a published draft off the list, and shows it as new, without a pull", async () => {
+    group = { ...MEMBER, isLeader: true };
+    groupToDo.mockResolvedValue([drafts]);
+    await show(reads({ events: [potluck] }));
+    expect(await screen.findByText("1 announcement to publish")).toBeTruthy();
+    groupToDo.mockResolvedValue([]);
+    groupHome.mockResolvedValue(reads({ events: [potluck], announcements: [picnic] }));
+    await act(async () => announcementSession.wrote("g1", { kind: "success", text: "Announcement published." }));
+    await waitFor(() => expect(screen.getByTestId("home-new-announcement")).toBeTruthy());
+    expect(screen.getByText("Picnic")).toBeTruthy();
+    expect(screen.queryByText("1 announcement to publish")).toBeNull();
+    expect(screen.getByText("Announcement published.")).toBeTruthy();
   });
 
   it("gives a member who can answer a team's requests a row that opens the team's page", async () => {
@@ -448,19 +481,94 @@ describe("Home's To do", () => {
     expect(screen.getByText("Potluck Dinner")).toBeTruthy();
   });
 
-  it("offers a leader of an empty group Add event and Add announcement, on the web", async () => {
+  it("offers a leader of an empty group Add event and Add announcement, each above Home", async () => {
     group = { ...MEMBER, isLeader: true };
     await show(reads());
     await fireEvent.press(screen.getByText("Add event"));
-    expect(openWeb).toHaveBeenCalledWith("/g/g1/calendar/new");
+    expect(mockPush).toHaveBeenLastCalledWith("/g/g1/add-event");
     await fireEvent.press(screen.getByText("Add announcement"));
-    expect(openWeb).toHaveBeenCalledWith("/g/g1/announcements/new");
+    expect(mockPush).toHaveBeenLastCalledWith("/g/g1/announcements/new");
+  });
+
+  it("shows an event and an announcement added from Home without a pull", async () => {
+    group = { ...MEMBER, isLeader: true };
+    await show(reads());
+    groupHome.mockResolvedValue(reads({ events: [potluck] }));
+    await act(async () => publishEventChange("saved"));
+    expect(await screen.findByText("Potluck Dinner")).toBeTruthy();
+    groupHome.mockResolvedValue(reads({ events: [potluck], announcements: [picnic] }));
+    await act(async () => announcementSession.wrote("g1", null));
+    expect(await screen.findByText("Picnic")).toBeTruthy();
+  });
+
+  it("drops a deleted lesson without a pull", async () => {
+    const grace = { id: "l1", title: "Grace", video_url: "https://example.test/v", lecture_date: null, scripture_reference: null, created_at: fromNow(-HOUR) };
+    await show(reads({ lessonCount: 1, lessons: [grace] }));
+    expect(screen.getByText("Grace")).toBeTruthy();
+    groupHome.mockResolvedValue(reads({ events: [potluck] }));
+    await act(async () => lessonSession.wrote("g1", { kind: "success", text: "Lesson deleted." }, "/g/g1"));
+    await waitFor(() => expect(screen.queryByText("Grace")).toBeNull());
+    expect(screen.getByText("Lesson deleted.")).toBeTruthy();
+  });
+
+  it("leaves a lesson's line to the page the form closed to, when that isn't Home", async () => {
+    await show(reads());
+    await act(async () => lessonSession.wrote("g1", { kind: "success", text: "Lesson saved." }));
+    expect(screen.queryByText("Lesson saved.")).toBeNull();
+    await act(async () => lessonSession.wrote("g1", { kind: "success", text: "Lesson deleted." }, "/g/g1/group/lessons"));
+    expect(screen.queryByText("Lesson deleted.")).toBeNull();
+  });
+
+  it("says what the form did, only for its own group, and drops the line once Home is left", async () => {
+    group = { ...MEMBER, isLeader: true };
+    await show(reads());
+    await act(async () => announcementSession.wrote("g2", { kind: "success", text: "Draft saved." }));
+    expect(screen.queryByText("Draft saved.")).toBeNull();
+    await act(async () => announcementSession.wrote("g1", { kind: "success", text: "Draft saved." }));
+    expect(screen.getByText("Draft saved.")).toBeTruthy();
+    await act(async () => lessonSession.wrote("g1", { kind: "success", text: "Lesson deleted." }));
+    await screen.unmount();
+    expect(announcementSession.get().notice).toBeNull();
+    expect(lessonSession.get().notice).toBeNull();
+  });
+
+  it("offers neither to someone who manages the calendar and announcements but doesn't lead the group", async () => {
+    group = { ...MEMBER, permissions: ["calendar", "announcements"] };
+    await show(reads());
+    expect(screen.queryByText("Add event")).toBeNull();
+    expect(screen.queryByText("Add announcement")).toBeNull();
   });
 
   it("offers a member of an empty group neither", async () => {
     await show(reads());
     expect(screen.queryByText("Add event")).toBeNull();
     expect(screen.queryByText("Add announcement")).toBeNull();
+  });
+
+  describe("with nothing this week and nothing new, in a group that has more", () => {
+    const quiet = () => reads({ events: [event({ id: "later", start_time: fromNow(20 * 24 * HOUR) })] });
+
+    it.each([
+      ["a member", []],
+      ["someone who manages the calendar and announcements but doesn't lead the group", ["calendar", "announcements"]],
+    ] as [string, GroupMembership["permissions"]][])("offers %s neither", async (_who, permissions) => {
+      group = { ...MEMBER, permissions };
+      await show(quiet());
+      expect(screen.getByText("Nothing on the calendar this week.")).toBeTruthy();
+      expect(screen.getByText("New in the group")).toBeTruthy();
+      expect(screen.queryByText("Add event")).toBeNull();
+      expect(screen.queryByText("Add announcement")).toBeNull();
+    });
+
+    it("offers a leader both, each above Home", async () => {
+      group = { ...MEMBER, isLeader: true };
+      await show(quiet());
+      expect(screen.getByText("Nothing on the calendar this week.")).toBeTruthy();
+      await fireEvent.press(screen.getByText("Add event"));
+      expect(mockPush).toHaveBeenLastCalledWith("/g/g1/add-event");
+      await fireEvent.press(screen.getByText("Add announcement"));
+      expect(mockPush).toHaveBeenLastCalledWith("/g/g1/announcements/new");
+    });
   });
 });
 

@@ -1,14 +1,13 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 
-import { useGroup } from "@/member/GroupContext";
 import { LessonDetail } from "@/screens/LessonDetail";
+import { useLessonsBase } from "@/screens/lessons/lessonsPlace";
 import { Screen } from "@/ui/Screen";
 
 export default function LessonScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { group } = useGroup();
   const router = useRouter();
-  const base = `/g/${group.groupId}/group/lessons`;
+  const base = useLessonsBase();
   return (
     <>
       <Stack.Screen options={{ title: "Lesson" }} />

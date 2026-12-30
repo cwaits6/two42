@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef } from "react";
 import { StyleSheet } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
+import { useRefreshOnAnnouncementWrite } from "@/screens/announcements/announcementSession";
 import { ChurchToDoRow } from "@/screens/churchAdmin/ChurchToDoRow";
 import { useRequestsWaiting } from "@/screens/churchAdmin/useRequestsWaiting";
 import { backend } from "@/services";
-import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
@@ -42,11 +42,8 @@ export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onO
       shown.current = true;
     }, [refresh]),
   );
-  // A draft is published in the in-app browser, and Home stays in front beneath it.
-  const openRow = (target: HomeOpen) => {
-    if ("web" in target) void openWeb(target.web).then(() => refresh());
-    else onOpen(target);
-  };
+  // A save can land once Home is already back in front.
+  useRefreshOnAnnouncementWrite(refresh);
   if (state.status === "loading") return null;
   if (state.status === "failed") {
     return (
@@ -73,7 +70,7 @@ export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onO
             label={row.title}
             detail={row.detail}
             leading={<Icon name={TODO_ICONS[row.kind]} size={22} tintColor={colors.clayText} />}
-            onPress={() => openRow(toDoTarget(row, group.groupId))}
+            onPress={() => onOpen(toDoTarget(row, group.groupId))}
             testID={`todo-${row.key}`}
           />
         ))}

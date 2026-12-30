@@ -7,6 +7,7 @@ import { LessonDetail } from "@/screens/LessonDetail";
 import { library, type Library } from "@/screens/lessonLibrary";
 import { canEditLesson, managesLessons } from "@/screens/lessons/lessonRules";
 import { lessonNoticeFor, lessonSession, useRefreshOnLessonWrite } from "@/screens/lessons/lessonSession";
+import { useLessonsBase } from "@/screens/lessons/lessonsPlace";
 import { Notice } from "@/screens/supperClub/Notice";
 import { LessonPoster } from "@/screens/LessonPoster";
 import { LessonRows } from "@/screens/LessonRow";
@@ -97,7 +98,7 @@ export default function Lessons() {
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const base = `/g/${group.groupId}/group/lessons`;
+  const base = useLessonsBase();
   const { state, refresh, refreshing, reload } = useLoad(
     () => backend.lessons(viewer, group.groupId),
     [group.groupId],

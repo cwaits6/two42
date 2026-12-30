@@ -53,7 +53,7 @@ export function StartingNow({ event, now, onOpen }: { event: StartingNowEvent; n
           <Button
             kind="secondary"
             label="Watch the recording"
-            accessibilityHint="Opens Lessons on the web"
+            accessibilityHint="Opens Lessons"
             onPress={() => onOpen(recordings)}
           />
         </>

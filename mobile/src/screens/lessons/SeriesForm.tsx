@@ -1,4 +1,4 @@
-import { Stack, useRouter, type Href } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
 
@@ -19,11 +19,13 @@ import { Text } from "@/ui/Text";
 
 import { managesLessons } from "./lessonRules";
 import { lessonSession } from "./lessonSession";
+import { useAfterLessonsDelete } from "./lessonsPlace";
 
 function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSeriesPage: boolean }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();
+  const afterDelete = useAfterLessonsDelete();
   const [draft, setDraft] = useState<SeriesDraft>({ name: series?.name ?? "", teacher: series?.teacher ?? "" });
   const [isPast, setIsPast] = useState(series?.is_archived ?? false);
   const [error, setError] = useState<string | null>(null);
@@ -74,9 +76,10 @@ function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSer
       setFailure(result.message);
       return;
     }
-    lessonSession.wrote(group.groupId, { kind: "success", text: "Series deleted." });
+    const landsOn = fromSeriesPage ? afterDelete() : undefined;
+    lessonSession.wrote(group.groupId, { kind: "success", text: "Series deleted." }, landsOn);
     // The series' own page may be beneath the form, and it is gone.
-    back(fromSeriesPage ? (`/g/${group.groupId}/group/lessons` as Href) : undefined);
+    back(landsOn);
   }
 
   return (

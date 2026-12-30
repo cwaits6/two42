@@ -1,18 +1,21 @@
+import type { Href } from "expo-router";
 import { useEffect, useRef } from "react";
 
 import type { PageNotice } from "@/screens/supperClub/supperSession";
 import { createStore, useStore } from "@/shared/store";
 
 // A save can land after the member has moved to another group, so a notice carries the group it is about.
-type Session = { writes: number; notice: PageNotice | null; groupId: string | null };
+// `landsOn` is the page a delete closes to. Home shows a line only when it is that page, so one from the Group tab stays there.
+type Session = { writes: number; notice: PageNotice | null; groupId: string | null; landsOn: Href | null };
 
-const store = createStore<Session>({ writes: 0, notice: null, groupId: null });
+const store = createStore<Session>({ writes: 0, notice: null, groupId: null, landsOn: null });
 
 /** What the lesson and series forms tell the pages beneath them when they close: read again, and the line to show. */
 export const lessonSession = {
   get: store.get,
   subscribe: store.subscribe,
-  wrote: (groupId: string, notice: PageNotice | null) => store.set({ writes: store.get().writes + 1, notice, groupId }),
+  wrote: (groupId: string, notice: PageNotice | null, landsOn: Href | null = null) =>
+    store.set({ writes: store.get().writes + 1, notice, groupId, landsOn }),
   say: (notice: PageNotice | null) => store.set({ ...store.get(), notice }),
 };
 

@@ -135,8 +135,8 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
       return;
     }
     announcementSession.wrote(group.groupId, { kind: "success", text: "Announcement deleted." });
-    // The announcement's own page may be beneath the form, and it is gone.
-    close(`/g/${group.groupId}/announcements` as Href);
+    // Only a published announcement has a page of its own that may be beneath the form, and it is gone.
+    close(announcementStatus(target) === "Published" ? (`/g/${group.groupId}/announcements` as Href) : undefined);
   }
 
   const action = ACTION[choice];

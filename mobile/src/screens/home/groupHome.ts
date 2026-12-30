@@ -32,10 +32,10 @@ export type HomeContext = {
 };
 
 /**
- * Where a row or tile goes: a screen of the app, or a page of the web app for an area the app does not hold.
+ * Where a row or tile goes: a screen of the app.
  * `anchored` is for a screen inside another tab, so Back there reaches that tab's first screen.
  */
-export type HomeOpen = { app: string; anchored?: true } | { web: string };
+export type HomeOpen = { app: string; anchored?: true };
 
 export type HomeNotice = {
   kind: "skipped" | "moved" | "cancelled";
@@ -294,8 +294,7 @@ export function dateNotices(events: Event[], ctx: HomeContext, removals: readonl
  */
 function startingNowEvent(occurrences: Event[], anchors: Map<string, Event>, ctx: HomeContext, hasLessons: boolean) {
   const { now, groupId } = ctx;
-  // Lessons are a page of the web app.
-  const recordings: HomeOpen | null = hasLessons ? { web: `/g/${groupId}/lectures` } : null;
+  const recordings: HomeOpen | null = hasLessons ? { app: `/g/${groupId}/lessons` } : null;
   const candidates = occurrences.flatMap((occurrence) => {
     const meeting = (occurrence.series_id && anchors.get(occurrence.series_id)) || occurrence;
     return hasMeeting(meeting) && meeting.meeting_show_on_dashboard ? [{ occurrence, meeting }] : [];
@@ -559,7 +558,7 @@ export function newTiles(
         title: l.title,
         detail:
           [l.scripture_reference, l.lecture_date && formatServingDate(l.lecture_date, today)].filter(Boolean).join(" · ") || null,
-        open: { web: `/g/${groupId}/lectures/${l.id}` },
+        open: { app: `/g/${groupId}/lessons/${l.id}` },
       }),
     ),
     ...announcements.map(

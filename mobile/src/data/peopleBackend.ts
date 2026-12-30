@@ -1,9 +1,9 @@
 import type { ExpiryPreset, UsePreset } from "@/shared/invites";
 import type { MemberDates, MemberSince, MemberSinceErrors } from "@/shared/memberSince";
 import type { WithoutAccountDraft, WithoutAccountErrors } from "@/shared/memberWithoutAccount";
-import type { TodoRow } from "@/shared/servingCards";
 
 import type { WriteResult } from "./backend";
+import type { ToDoItem } from "./toDoItem";
 import type { GroupMembership, Viewer } from "./types";
 
 /** One row of pending_group_join_requests(); `email` is null when the requester hides it. */
@@ -93,7 +93,7 @@ export type MemberSinceSaved = { ok: true } | { ok: false; message: string; erro
 
 export type PeopleBackend = {
   /** Home's To do, under the web's rules for leaders and team leads. */
-  groupToDo(viewer: Viewer, group: GroupMembership): Promise<TodoRow[]>;
+  groupToDo(viewer: Viewer, group: GroupMembership): Promise<ToDoItem[]>;
   joinRequests(viewer: Viewer, groupId: string): Promise<JoinRequestsRead>;
   reviewJoinRequest(requestId: string, approve: boolean): Promise<ReviewResult>;
   /** Through the web route, which mails the setup link when the approval lets them in. */

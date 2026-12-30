@@ -1,0 +1,242 @@
+# Signs in to the demo build as EMAIL, the church admin, who leads the group the app
+# opens on, and uses each of Home's shortcuts, checking that it opens a page of the
+# app and that going back returns to Home. In that group: the new lesson and its
+# series, then the group's lessons, which Watch the recording opens. The demo has no
+# online event that just ended, so a link opens them. Then it adds a group, whose Home
+# is empty: Add event, left and then saved, and Add announcement, saved as a draft
+# that To do lists and publishes. Home shows each change without a pull to refresh.
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- scrollUntilVisible:
+    element:
+      id: "home-new-lesson"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    # The floating tab bar covers a tile that has only just scrolled into view.
+    centerElement: true
+- takeScreenshot: ${SHOT}-1-home-new-lesson
+- tapOn:
+    id: "home-new-lesson"
+- extendedWaitUntil:
+    visible: "Salt and Light"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-lesson
+- scrollUntilVisible:
+    element:
+      id: "view-series"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "view-series"
+- extendedWaitUntil:
+    visible: "Current series.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-3-series
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "view-series"
+    timeout: 30000
+- runFlow: steps/back.yaml
+# Home keeps its place, so the tile is still in view.
+- extendedWaitUntil:
+    visible:
+      id: "home-new-lesson"
+    timeout: 30000
+- runFlow:
+    file: open-first-link.yaml
+    env:
+      LINK: "two42://g/c0000000-0000-0000-0000-00000000000a/lessons"
+      ARRIVED: "Recordings and lesson summaries from.*"
+- takeScreenshot: ${SHOT}-4-lessons
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow: steps/back.yaml
+# Android's own back button does the same as the one in the top bar.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "home-new-lesson"
+    timeout: 30000
+
+# A group just added has an empty Home.
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      text: "Find a group"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- tapOn: "Find a group"
+- extendedWaitUntil:
+    visible:
+      id: "add-or-request-group"
+    timeout: 30000
+- tapOn:
+    id: "add-or-request-group"
+- extendedWaitUntil:
+    visible:
+      id: "group-name"
+    timeout: 30000
+- tapOn:
+    id: "group-name"
+- inputText: "Sample group"
+- tapOn: "Add group"
+- extendedWaitUntil:
+    visible: "Group created\\."
+    timeout: 30000
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "Done"
+- runFlow: steps/wait-for-tab.yaml
+- runFlow: steps/open-switcher.yaml
+- extendedWaitUntil:
+    visible: "Switch group"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-row-c1000000-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-row-c1000000-.*"
+- runFlow: steps/wait-for-tab.yaml
+- extendedWaitUntil:
+    visible: "No upcoming events\\."
+    timeout: 60000
+- takeScreenshot: ${SHOT}-5-empty-home
+
+- scrollUntilVisible:
+    element:
+      text: "Add event"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: "Add event"
+- extendedWaitUntil:
+    visible: "Posting to Sample group"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-6-add-event
+- tapOn: "Cancel"
+# The form has the same words as Home's buttons and rows, so it is gone before they are looked for.
+- extendedWaitUntil:
+    notVisible: "Posting to Sample group"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "No upcoming events\\."
+    timeout: 30000
+- tapOn: "Add event"
+- extendedWaitUntil:
+    visible:
+      id: "event-title"
+    timeout: 30000
+- tapOn:
+    id: "event-title"
+- inputText: "Planning supper"
+# A tap on a label closes the keyboard.
+- tapOn:
+    text: "Description"
+    index: 0
+- runFlow: steps/keyboard-closed.yaml
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible: "Posting to Sample group"
+    timeout: 30000
+- runFlow: steps/wait-for-tab.yaml
+- scrollUntilVisible:
+    element:
+      text: ".*Planning supper.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertNotVisible: "No upcoming events\\."
+- takeScreenshot: ${SHOT}-7-event-on-home
+
+- scrollUntilVisible:
+    element:
+      text: "Add announcement"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: "Add announcement"
+- extendedWaitUntil:
+    visible: "Posting to Sample group"
+    timeout: 30000
+- tapOn:
+    id: "announcement-title"
+- inputText: "Snack list"
+# The keyboard covers the publish choices; a tap off the fields closes it.
+- tapOn: "When to publish"
+- runFlow: steps/keyboard-closed.yaml
+- tapOn: "Save as draft"
+- takeScreenshot: ${SHOT}-8-add-announcement
+- tapOn: "Save draft"
+- extendedWaitUntil:
+    notVisible: "Posting to Sample group"
+    timeout: 30000
+- runFlow: steps/wait-for-tab.yaml
+# Home was left scrolled down, and scrolls back up to the form's line.
+- extendedWaitUntil:
+    visible: "Draft saved\\."
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "todo-announcement"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "1 announcement to publish, Snack list"
+- takeScreenshot: ${SHOT}-9-draft-in-to-do
+- tapOn:
+    id: "todo-announcement"
+- extendedWaitUntil:
+    visible:
+      id: "announcement-title"
+      text: "Snack list"
+    timeout: 30000
+- tapOn: "Publish now"
+- takeScreenshot: ${SHOT}-10-publish-draft
+- tapOn: "Publish( announcement)?"
+- extendedWaitUntil:
+    notVisible: "Posting to Sample group"
+    timeout: 30000
+- runFlow: steps/wait-for-tab.yaml
+- extendedWaitUntil:
+    notVisible:
+      id: "todo-announcement"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "home-new-announcement"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: ".*Snack list.*"
+- assertNotVisible:
+    id: "todo-announcement"
+- takeScreenshot: ${SHOT}-11-published-on-home
