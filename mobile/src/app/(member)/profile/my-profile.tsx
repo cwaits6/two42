@@ -2,6 +2,8 @@ import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { useViewer } from "@/member/MemberContext";
+import { FamilyCard } from "@/screens/family/FamilyCard";
 import { RecordsNoticeCard } from "@/screens/RecordsNoticeCard";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { addressLines, monthDay } from "@/shared/format";
@@ -18,6 +20,7 @@ import {  } from "@/ui/Icon";
 
 export default function Profile() {
   const router = useRouter();
+  const viewer = useViewer();
   const { state, reload, refresh: refreshProfile, refreshing } = useOwnProfile("/profile");
   const [refreshes, setRefreshes] = useState(0);
   const refresh = () => {
@@ -102,6 +105,7 @@ export default function Profile() {
               ))}
               {profile.is_unlisted ? <Row label="Details hidden from the directory" /> : null}
             </RowGroup>
+            {viewer.role === "pending" ? null : <FamilyCard refreshes={refreshes} />}
             <RowGroup>
               <Row
                 icon="eye"

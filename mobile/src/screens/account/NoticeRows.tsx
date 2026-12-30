@@ -5,6 +5,7 @@ import {
   ANNOUNCEMENT_NOTICES,
   EVENT_NOTICES,
   EVENT_NOTICES_HELP,
+  FAMILY_NOTICES,
   SERVING_NOTICES,
   SERVING_NOTICES_HEADING,
   switchName,
@@ -96,6 +97,7 @@ export function NoticeRows({
       {rows(SERVING_NOTICES)}
       <View style={styles.rule} />
       {rows(ANNOUNCEMENT_NOTICES)}
+      {rows(FAMILY_NOTICES)}
     </View>
   );
 }

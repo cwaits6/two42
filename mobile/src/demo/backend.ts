@@ -84,7 +84,7 @@ import { createDemoAccount, demoDeletionSummary, type DemoWorld } from "./accoun
 import { createDemoDeletions } from "./deletion";
 import { createDemoMemberAccounts } from "./memberAccounts";
 import { createDemoPeople, demoGroupLabels } from "./people";
-import { createDemoChurchAdmin } from "./churchAdmin";
+import { createDemoChurchAdmin, DEMO_NO_ACCOUNT_PERSON } from "./churchAdmin";
 import { createDemoChurchHouseholds } from "./churchAdminHouseholds";
 import { createDemoChurchGroups } from "./churchAdminGroups";
 import { createDemoChurchSettings } from "./churchSettings";
@@ -101,6 +101,7 @@ import { createDemoEventHosts } from "./eventHosts";
 import { createDemoSpots } from "./eventSpots";
 import { createDemoEveryDate } from "./everyDate";
 import { createDemoEventLocations } from "./eventLocations";
+import { createDemoFamily, type DemoFamilySeed } from "./family";
 import { createDemoCoverPhoto, demoCover } from "./coverPhoto";
 import { createDemoEventTell } from "./eventTell";
 import { createDemoEventWrites } from "./eventWrites";
@@ -619,6 +620,19 @@ const OPEN_GROUP: DemoGroup = {
   description: "Meets Saturday mornings.",
 };
 const OPEN_GROUP_LEADER = "a0000000-0000-0000-0000-000000000124";
+
+// The seed has no family links. Henry, whom the simulator flow signs in as, has a parent, a grown child
+// and a request to answer; the last request waits for a church admin, since Rowan has no account.
+const FAMILY_SEED: DemoFamilySeed = {
+  links: [
+    { id: "fb000000-0000-0000-0000-000000000001", parent: "a0000000-0000-0000-0000-000000000118", child: "a0000000-0000-0000-0000-000000000111" },
+    { id: "fb000000-0000-0000-0000-000000000002", parent: "a0000000-0000-0000-0000-000000000111", child: "a0000000-0000-0000-0000-000000000116" },
+  ],
+  requests: [
+    { id: "fc000000-0000-0000-0000-000000000001", asker: "a0000000-0000-0000-0000-000000000121", asked: "a0000000-0000-0000-0000-000000000111", is: "parent", reach: "shown", created_at: daysFromToday(-1, "10:00") },
+    { id: "fc000000-0000-0000-0000-000000000002", asker: "a0000000-0000-0000-0000-000000000105", asked: DEMO_NO_ACCOUNT_PERSON, is: "parent", reach: "shown", created_at: daysFromToday(-1, "10:00") },
+  ],
+};
 
 type DemoAbout = { summary: string | null; leaders: LeaderEntry[] };
 
@@ -1468,6 +1482,7 @@ export function createDemoBackend(): Backend {
         addedGroups.push({ id: groupId, name: request.name, description: "" });
         joins.push({ personId: request.by, groupId, leader: true });
       },
+      familyRequests: () => family.waiting(),
       named,
       deletionOutcome(id) {
         const known = newMembers.find((p) => p.id === id) ?? ACCOUNTS.find((p) => p.id === id);
@@ -1530,6 +1545,39 @@ export function createDemoBackend(): Backend {
     safety.blocks(viewer.userId, row.authorId) &&
     !(row.audience === "group" && managesWith(row.group_id, "prayer")) &&
     viewer.role !== "admin";
+  const family = createDemoFamily(
+    {
+      me: () => me().id,
+      isAdmin: () => me().id === DEMO_ADMIN_ID,
+      people: () =>
+        [...new Set([...everyone().filter((p) => signsIn(p) || newMembers.includes(p)).map((p) => p.id), ...churchAdmin.ownMembers()])]
+          .filter((id) => !state.deletedAccounts.has(id))
+          .map((id) => {
+            const { family_id, is_unlisted, gender } = profileOf(id);
+            return {
+              id,
+              ...named(id),
+              avatar_url: photoOf(id),
+              gender,
+              family_id,
+              hidden: is_unlisted,
+              pending: churchAdmin.roleOf(id) === "pending",
+              has_login: memberSignsIn(id),
+            };
+          }),
+      sees(id) {
+        if (me().id === DEMO_ADMIN_ID || churchSettings.directoryOpen()) return true;
+        const home = profileOf(me().id).family_id;
+        if (home && profileOf(id).family_id === home) return true;
+        const mine = new Set(groupsOf(me()).map((g) => g.id));
+        const other = everyone().find((p) => p.id === id);
+        return !!other && groupsOf(other).some((g) => mine.has(g.id));
+      },
+      blocks: safety.blocks,
+      deletions,
+    },
+    FAMILY_SEED,
+  );
   const announcementResponses = createDemoAnnouncementResponses({
     me: () => me().id,
     readableGroup: (announcementId) => {
@@ -1782,6 +1830,7 @@ export function createDemoBackend(): Backend {
           .map(({ p, name }) => ({ id: p.id, name: displayName(name), initials: initials(name), photo: photoOf(p.id) })),
       deletions,
     }),
+    ...family.backend,
     ...createDemoLinks(
       {
         signedIn: () => !!state.session,
@@ -2794,16 +2843,25 @@ export function createDemoBackend(): Backend {
         ...DEMO_HOUSEHOLDS.map((h) => ({ id: h.id, family_name: householdEdits.get(h.id)?.family_name ?? h.family_name })),
         ...[...addedHouseholds].map(([id, family_name]) => ({ id, family_name })),
       ];
-      const matches = current.filter((h) => wanted && !deletedHouseholds.has(h.id) && h.family_name.toLowerCase() === wanted).map(
-        (h): HouseholdMatch => ({
-          id: h.id,
-          family_name: h.family_name,
-          members: DEMO_PEOPLE.filter((p) => p.family_id === h.id && p.email).map((p) => ({
-            name: `${p.first_name} ${p.last_name}`,
-            relationship: p.relationship,
-          })),
-        }),
-      );
+      const matches = current
+        .filter((h) => !deletedHouseholds.has(h.id))
+        .map(
+          (h): HouseholdMatch => ({
+            id: h.id,
+            family_name: h.family_name,
+            members: DEMO_PEOPLE.filter((p) => p.family_id === h.id && p.email && !state.deletedAccounts.has(p.id)).map((p) => ({
+              id: p.id,
+              name: `${p.first_name} ${p.last_name}`,
+              relationship: p.relationship,
+              can_link: true,
+              in_family: family.isLinked(me().id, p.id),
+            })),
+          }),
+        )
+        // By its own name, or the last name of someone it names.
+        .filter(
+          (h) => wanted && (h.family_name.toLowerCase() === wanted || h.members.some((m) => m.name.toLowerCase().endsWith(` ${wanted}`))),
+        );
       return { ok: true, matches };
     },
 
@@ -2849,7 +2907,7 @@ export function createDemoBackend(): Backend {
         });
       }
       setupFinished.add(viewer.userId);
-      return { ok: true, birthdayKept: false };
+      return { ok: true, birthdayKept: false, familyFailed: family.askInSetup(viewer.userId, save.family) };
     },
 
     async groupRoster(_viewer, groupId) {

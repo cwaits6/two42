@@ -80,7 +80,7 @@ const start = (familyId: string | null, householdName: string | null = null): Se
   records: null,
 });
 
-const MATCH = { id: "h1", family_name: "Sampleton Family", members: [{ name: "Ava Sampleton", relationship: "primary" }] };
+const MATCH = { id: "h1", family_name: "Sampleton Family", members: [{ id: "ava", name: "Ava Sampleton", relationship: "primary", can_link: true, in_family: false }] };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -107,9 +107,9 @@ describe("Gender step", () => {
       </SetupProvider>,
     );
     expect(
-      screen.getByText("Lets people filter the directory by Male or Female. If your household lists you as a child, your entry says Son or Daughter."),
+      screen.getByText("Lets people filter the directory by Male or Female. If a household or a Family section lists you as a child, your entry says Son or Daughter."),
     ).toBeTruthy();
-    expect(screen.getByText(/Gender shows there only as Son or Daughter, for someone listed as a child in a household\./)).toBeTruthy();
+    expect(screen.getByText(/Gender shows there only as Son or Daughter, for someone listed as a child in a household or under Family\./)).toBeTruthy();
   });
 });
 
@@ -264,6 +264,114 @@ describe("Household step", () => {
   });
 });
 
+describe("the family question", () => {
+  const found = {
+    ...MATCH,
+    members: [
+      ...MATCH.members,
+      { id: "noah", name: "Noah Sampleton", relationship: "spouse", can_link: true, in_family: false },
+      { id: "pip", name: "Pip Sampleton", relationship: "child", can_link: true, in_family: false },
+    ],
+  };
+  const QUESTION = "Are you related to anyone here?";
+  const chosen = (id: string, side: string) => screen.getByTestId(`family-choice-${id}-${side}`).props.accessibilityState.selected as boolean;
+
+  async function addOwn(matches = [found]) {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches });
+    mocked.addOwnHousehold.mockResolvedValue({ ok: true, id: "h2" });
+    const shown = await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+        <Work />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    await fireEvent.press(await screen.findByText(matches.length ? "I have my own household" : "Add household"));
+    await screen.findByText("Household added.");
+    return shown;
+  }
+
+  it("shows once the member adds their own household, about the Primary and Spouse only", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [found] });
+    const before = await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    await screen.findByText("Is one of these your household?");
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    await before.unmount();
+
+    await addOwn();
+    expect(screen.getByText(QUESTION)).toBeTruthy();
+    expect(screen.getByLabelText("Ava Sampleton, My parent")).toBeTruthy();
+    expect(screen.getByLabelText("Noah Sampleton, My child")).toBeTruthy();
+    expect(screen.queryByTestId("family-choice-pip-parent")).toBeNull();
+  });
+
+  it("isn't asked of someone who joined a household, or where none was found", async () => {
+    mocked.findHouseholds.mockResolvedValue({ ok: true, matches: [found] });
+    const joined = await render(
+      <SetupProvider start={start(null)}>
+        <Household />
+      </SetupProvider>,
+    );
+    await fireEvent.press(screen.getByText("Find my household"));
+    await fireEvent.press(await screen.findByText("Join this household"));
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    await joined.unmount();
+    await addOwn([]);
+    expect(screen.queryByText(QUESTION)).toBeNull();
+  });
+
+  it("chooses with one tap, clears with a second, and says how they will show for a parent only", async () => {
+    await addOwn();
+    const line = () => screen.getByTestId("family-shows-as-h1", { includeHiddenElements: true }).props.accessibilityElementsHidden as boolean;
+    expect(chosen("ava", "parent")).toBe(false);
+    expect(line()).toBe(true);
+    await fireEvent.press(screen.getByTestId("family-choice-ava-parent"));
+    expect(chosen("ava", "parent")).toBe(true);
+    expect(line()).toBe(false);
+    expect(screen.getByText("You'll show as their child.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("family-choice-ava-child"));
+    expect([chosen("ava", "parent"), chosen("ava", "child")]).toEqual([false, true]);
+    expect(line()).toBe(true);
+    await fireEvent.press(screen.getByTestId("family-choice-ava-child"));
+    expect(chosen("ava", "child")).toBe(false);
+  });
+
+  it("sends each choice with Finish setup, and the one line for what wasn't kept or sent", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: true, familyFailed: true });
+    await addOwn();
+    await fireEvent.press(screen.getByTestId("family-choice-ava-parent"));
+    await fireEvent.press(screen.getByTestId("family-choice-noah-parent"));
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup.mock.calls[0][1].family).toEqual({
+      lastName: "Sampleton",
+      asks: [
+        { personId: "ava", is: "parent" },
+        { personId: "noah", is: "parent" },
+      ],
+    });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0][1]).toMatch(/ Couldn't send your family request\. You can add family in My profile\.$/);
+  });
+
+  it("sends nothing when nobody is chosen", async () => {
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
+    await addOwn();
+    await fireEvent.press(screen.getByText("Finish setup"));
+    expect(mocked.finishSetup.mock.calls[0][1].family?.asks).toEqual([]);
+  });
+
+  it("puts the short notice on this step", async () => {
+    await addOwn();
+    expect(screen.getByText("Everything you add here shows in the directory, except a birth year.")).toBeTruthy();
+  });
+});
+
 describe("joining a household", () => {
   const Lister = () => {
     const { addPerson, people, setAnniversary, anniversary } = useSetup();
@@ -321,7 +429,7 @@ describe("joining a household", () => {
     ["Sibling", "sibling"],
     ["Other", "other"],
   ])("stores %s with the household, and shows the people section only to a spouse", async (label, relationship) => {
-    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
     await join();
     await chooseRelationship(label);
     expect(!!screen.queryByText("People in your household")).toBe(relationship === "spouse");
@@ -341,7 +449,7 @@ describe("joining a household", () => {
 
   it("lets them make a household of their own instead, and sends no relationship for it", async () => {
     mocked.addOwnHousehold.mockResolvedValue({ ok: true, id: "h2" });
-    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
     await join();
     await fireEvent.press(screen.getByText("Choose a different household"));
     expect(screen.getByText("For a home of your own. You can add the people you live with next.")).toBeTruthy();
@@ -518,7 +626,7 @@ describe("Work step", () => {
     );
 
   it("saves the draft and rereads the member, which opens Home", async () => {
-    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
     await open();
     await fireEvent.changeText(screen.getByLabelText("Occupation"), "Teacher");
     await fireEvent.press(screen.getByText("Finish setup"));
@@ -540,7 +648,7 @@ describe("Work step", () => {
     await fireEvent.press(screen.getByText("Finish setup"));
     expect(await screen.findByText("Couldn't finish setting up your profile. Try again.")).toBeTruthy();
     expect(mockReload).not.toHaveBeenCalled();
-    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
     await fireEvent.press(screen.getByText("Finish setup"));
     expect(mocked.finishSetup).toHaveBeenCalledTimes(2);
     expect(mockReload).toHaveBeenCalledTimes(1);
@@ -562,7 +670,7 @@ describe("Work step", () => {
   it("only rereads the member when Finish setup is pressed again after a save that landed", async () => {
     jest.useFakeTimers();
     try {
-      mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+      mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
       await open();
       await fireEvent.press(screen.getByText("Finish setup"));
       await act(async () => {
@@ -608,7 +716,7 @@ describe("Work step", () => {
     await fireEvent.press(screen.getByText("List Ben"));
     await fireEvent.press(screen.getByText("Finish setup"));
     expect(await screen.findByText("Couldn't finish setting up your profile. Try again.")).toBeTruthy();
-    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
     await fireEvent.press(screen.getByText("Finish setup"));
     expect(mocked.finishSetup).toHaveBeenCalledTimes(2);
     const keys = (attempt: number) => mocked.finishSetup.mock.calls[attempt][1].people.map((person) => person.key);
@@ -618,7 +726,7 @@ describe("Work step", () => {
   });
 
   it("doesn't send the listed people again when the step is opened again after a save that landed", async () => {
-    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+    mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
     const Steps = () => {
       const { addPerson } = useSetup();
       const [shown, setShown] = useState(true);

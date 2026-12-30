@@ -53,6 +53,14 @@ appId: app.two42.mobile
 - assertVisible:
     id: "notice-push_serving"
 - takeScreenshot: ${SHOT}-1-notifications
+- scrollUntilVisible:
+    element:
+      id: "notice-push_family_requests"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible: "Family requests"
+- takeScreenshot: ${SHOT}-1-notifications-family
 - runFlow: steps/back.yaml
 - extendedWaitUntil:
     visible: "My profile"

@@ -44,6 +44,10 @@ describe("the push payloads the sender writes", () => {
     expect(pushTarget(payloads.serving)).toBe(`/g/${groupId}/group/serving/${teamId}`);
   });
 
+  it("opens My profile for the family_request example", () => {
+    expect(pushTarget(payloads.family_request)).toBe("/profile/my-profile");
+  });
+
   it("opens the team's page for the team_request example", () => {
     const { groupId, teamId } = payloads.team_request;
     expect(pushTarget(payloads.team_request)).toBe(`/g/${groupId}/group/serving/${teamId}?fallback=serving`);

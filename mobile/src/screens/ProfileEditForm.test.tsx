@@ -58,14 +58,15 @@ describe("the profile form's lines about gender", () => {
     );
     expect(
       screen.getByText(
-        /Title isn’t shown there\. Gender shows only as Son or Daughter, for someone listed as a child in a\s+household\. Leave out anything you don’t want shown\./,
+        /Title isn’t shown there\. Gender shows only as Son or Daughter, for someone listed as a child in a\s+household or under Family\. Leave out anything you don’t want shown\./,
       ),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        /^Lets people filter the directory by Male or Female\. Someone listed as a child in a household shows as Son or\s+Daughter\.$/,
+        /^Lets people filter the directory by Male or Female\. Someone listed as a child in a household or under\s+Family shows as Son or Daughter\.$/,
       ),
     ).toBeTruthy();
+    expect(screen.getByText("Your family links don't show while you are hidden.")).toBeTruthy();
     expect(screen.queryByText(/gender aren’t shown|It isn’t shown/)).toBeNull();
   });
 });

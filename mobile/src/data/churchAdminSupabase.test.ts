@@ -38,10 +38,15 @@ function respond(status: number, body: string, contentType = "application/json")
 describe("readRequestsWaiting", () => {
   it("counts each kind waiting in the viewer's church, without reading rows", async () => {
     const counts: Record<string, number> = { access_requests: 2, group_requests: 1, group_join_requests: 3 };
-    const { client, statements } = pagingClient((s) => counted(counts[s.table]));
-    expect(await readRequestsWaiting(client, viewer)).toBe(6);
-    expect(statements.map((s) => s.table).sort()).toEqual(["access_requests", "group_join_requests", "group_requests"]);
-    for (const s of statements) {
+    const { client, statements } = pagingClient((s) => (s.op === "rpc" ? ok(4) : counted(counts[s.table])));
+    expect(await readRequestsWaiting(client, viewer)).toBe(10);
+    expect(statements.map((s) => s.table).sort()).toEqual([
+      "access_requests",
+      "admin_family_requests_count",
+      "group_join_requests",
+      "group_requests",
+    ]);
+    for (const s of statements.filter((s) => s.op !== "rpc")) {
       expect(s.columns).toBe("id");
       expect(has(s, "eq", "org_id", "o1")).toBe(true);
       expect(has(s, "eq", "status", "pending")).toBe(true);
@@ -49,10 +54,12 @@ describe("readRequestsWaiting", () => {
   });
 
   it("is null when any count fails or comes back without a number, never a short total", async () => {
-    const one = pagingClient((s) => (s.table === "group_requests" ? counted(null, { code: "XX000" }) : counted(1)));
+    const one = pagingClient((s) => (s.op === "rpc" ? ok(0) : s.table === "group_requests" ? counted(null, { code: "XX000" }) : counted(1)));
     expect(await readRequestsWaiting(one.client, viewer)).toBeNull();
-    const none = pagingClient((s) => (s.table === "access_requests" ? counted(null) : counted(1)));
+    const none = pagingClient((s) => (s.op === "rpc" ? ok(0) : s.table === "access_requests" ? counted(null) : counted(1)));
     expect(await readRequestsWaiting(none.client, viewer)).toBeNull();
+    const family = pagingClient((s) => (s.op === "rpc" ? failed() : counted(1)));
+    expect(await readRequestsWaiting(family.client, viewer)).toBeNull();
   });
 });
 
@@ -69,6 +76,23 @@ describe("readChurchRequests", () => {
       const groupId = (s.values as { _group_id: string })._group_id;
       return ok(groupId === "g1" ? [{ id: "j1", first_name: "Sam", last_name: "Rivers", created_at: "2026-12-01T00:00:00Z", email: null }] : []);
     }
+    if (s.table === "admin_family_requests_waiting") {
+      return ok([
+        {
+          id: "f1",
+          created_at: "2026-12-01T00:00:00Z",
+          asked_is: "parent",
+          asker_first_name: "Mia",
+          asker_last_name: "Lee",
+          asker_preferred_name: null,
+          asker_suffix: null,
+          asked_first_name: "Rowan",
+          asked_last_name: "Nologin",
+          asked_preferred_name: null,
+          asked_suffix: null,
+        },
+      ]);
+    }
     return ok([]);
   };
 
@@ -78,6 +102,15 @@ describe("readChurchRequests", () => {
     expect(read.access).toHaveLength(1);
     expect(read.group?.[0].requester).toEqual({ first_name: "Ann", last_name: "Lee" });
     expect(read.join).toEqual([expect.objectContaining({ id: "j1", group: { id: "g1", name: "Group A" } })]);
+    expect(read.family).toEqual([
+      {
+        id: "f1",
+        created_at: "2026-12-01T00:00:00Z",
+        asked_is: "parent",
+        asker: { first_name: "Mia", last_name: "Lee", preferred_name: null, suffix: null },
+        asked: { first_name: "Rowan", last_name: "Nologin", preferred_name: null, suffix: null },
+      },
+    ]);
     expect(read.failed).toEqual({});
     const access = statements.find((s) => s.table === "access_requests" && s.columns !== "id")!;
     expect(access.columns).toBe("id, name, email, message, created_at, group_id");
@@ -92,6 +125,14 @@ describe("readChurchRequests", () => {
     expect(read.group).toBeNull();
     expect(read.access).toHaveLength(1);
     expect(read.failed.group).toEqual(expect.any(String));
+  });
+
+  it("marks the family requests alone when only they fail", async () => {
+    const { client } = pagingClient(answer({ admin_family_requests_waiting: failed() }));
+    const read = await readChurchRequests(client, viewer);
+    expect(read.family).toBeNull();
+    expect(read.group).toHaveLength(1);
+    expect(read.failed).toEqual({ family: expect.any(String) });
   });
 
   it("fails the join requests whole when one group's read fails", async () => {

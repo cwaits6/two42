@@ -300,7 +300,8 @@ the nightly run too:
   Settings, Notifications, Send feedback and Delete my account add account;
   first-time setup adds setup; the Directory and the Household page add
   directory and roles; Calendar adds events and roles; Home, Give and
-  Lessons add roles; Church admin's pages add church-admin, which runs as the
+  Lessons add roles; the family links add family and church-admin; Church
+  admin's pages add church-admin, which runs as the
   church admin on a pull request too, since only a church admin sees them.
 - The event files outside `src/screens/calendar/`, such as the event page and
   the reply, meeting and reminder rules, add events. Those that Home or the

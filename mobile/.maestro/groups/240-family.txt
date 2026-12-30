@@ -1,0 +1,4 @@
+# Family links: the Family card in My profile, Add family, the section on an
+# entry, and the question in first-time setup.
+pr|family|family.yaml|member
+pr|family-setup|family-setup.yaml|

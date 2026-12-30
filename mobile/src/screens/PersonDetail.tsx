@@ -9,6 +9,7 @@ import {
   resolveAddress,
   showsHouseholdPhone,
 } from "@/shared/directoryDates";
+import type { FamilyMemberLine } from "@/shared/familyLinks";
 import { childGradeLabel } from "@/shared/grade";
 import { isChildWithoutAccount } from "@/shared/household";
 import { formatMonthYear, JOINED_LABEL, MEMBER_SINCE_LABEL, type MemberDates } from "@/shared/memberSince";
@@ -24,6 +25,7 @@ import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
+import { FamilySection } from "./family/FamilySection";
 import type { LiveControls } from "./useDirectory";
 
 /** What a detail from the church's records shows when the records can't be reached. */
@@ -78,6 +80,8 @@ export function PersonDetail({
   onMessage,
   blocked,
   dates,
+  relatives = [],
+  onOpenRelative,
 }: {
   person: DirectoryPerson;
   household: DirectoryHouseholdFull | null;
@@ -92,6 +96,9 @@ export function PersonDetail({
   onMessage?: () => void;
   /** Set when the viewer blocked this person: a notice with Unblock. */
   blocked?: { firstName: string; onUnblock: () => void };
+  /** Their parents and children in other households that the viewer may see. */
+  relatives?: readonly FamilyMemberLine[];
+  onOpenRelative?: (personId: string) => (() => void) | undefined;
 }) {
   const mobile = person.phone_mobile;
   const email = person.email;
@@ -141,6 +148,7 @@ export function PersonDetail({
           </Text>
         </View>
         {blockedNotice}
+        <FamilySection relatives={relatives} onOpen={onOpenRelative} />
         {editButton ? <View style={styles.actions}>{editButton}</View> : null}
       </View>
     );
@@ -258,6 +266,8 @@ export function PersonDetail({
         {joined ? <Row label={`${JOINED_LABEL} ${formatMonthYear(joined.year, joined.month)}`} testID="person-joined" /> : null}
         {nothing ? <Row label="No contact details shared." /> : null}
       </RowGroup>
+
+      <FamilySection relatives={relatives} onOpen={onOpenRelative} />
 
       <View style={styles.actions}>
         {editButton}

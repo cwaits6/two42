@@ -1,4 +1,5 @@
 import type { InvitePersonErrors, InvitePersonInput } from "@/shared/inviteForm";
+import type { WaitingFamilyRequest } from "@/shared/familyLinks";
 import type { NameParts } from "@/shared/names";
 
 import type { LeaderRoster } from "@/shared/groupLeaders";
@@ -38,10 +39,12 @@ export type ChurchRequests = {
   access: AccessRequest[] | null;
   group: ChurchGroupRequest[] | null;
   join: ChurchJoinRequest[] | null;
+  /** Family requests that wait for a member without an account. */
+  family: WaitingFamilyRequest[] | null;
   /** The church's count as the menu reads it; null when it couldn't be counted. */
   waiting: number | null;
   /** The reference each failed kind was logged under, for its failed state. */
-  failed: Partial<Record<"access" | "group" | "join", string>>;
+  failed: Partial<Record<"access" | "group" | "join" | "family", string>>;
 };
 
 export type ChurchMember = Pick<Profile, "id" | "first_name" | "last_name" | "preferred_name" | "suffix" | "email" | "role"> & {

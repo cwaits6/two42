@@ -1,0 +1,8 @@
+# Parents and children in other households. The church admin's card and requests
+# are in church-admin's own flows.
+family|mobile/src/app/(member)/profile/add-family*
+family|mobile/src/app/(member)/profile/my-profile.tsx
+family church-admin|mobile/src/screens/family/*
+family church-admin|mobile/src/data/family*
+family church-admin|mobile/src/demo/family*
+family church-admin|mobile/src/shared/familyLinks*

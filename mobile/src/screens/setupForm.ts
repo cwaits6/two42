@@ -150,7 +150,7 @@ export function setupSurname(lastName: string): string {
   return titleCaseName(lastName) ?? lastName.trim();
 }
 
-/** The household search matches names of this form. */
+/** The name of a household added in setup. */
 export const newHouseholdName = (surname: string): string => `${surname} Family`;
 
 /**

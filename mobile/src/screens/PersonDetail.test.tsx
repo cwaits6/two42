@@ -374,12 +374,24 @@ describe("Member since and Joined two42", () => {
   it("shows neither without dates, and neither for someone hidden even when dates are passed", async () => {
     const first = await render(<PersonDetail person={olivia} household={null} viewerId="henry" controls={null} />);
     expect(screen.queryByText(/Member since/)).toBeNull();
-    first.unmount();
+    await first.unmount();
     const hidden = { ...olivia, hidden: true } as DirectoryPerson;
     await render(
       <PersonDetail person={hidden} household={null} viewerId="henry" controls={null} dates={{ ...dates, joined: { year: 2026, month: 10 } }} />,
     );
     expect(screen.queryByText(/Member since/)).toBeNull();
     expect(screen.queryByText(/Joined two42/)).toBeNull();
+  });
+});
+
+describe("the Family section", () => {
+  const ruth = { id: "ruth", first_name: "Ruth", last_name: "Faker", preferred_name: null, suffix: null, label: "Parent" };
+
+  it("shows on an entry with nothing else, and not at all without a relative", async () => {
+    const shown = await render(<PersonDetail person={henry} controls={null} household={null} relatives={[ruth]} />);
+    expect(screen.getByText("FAMILY")).toBeTruthy();
+    expect(screen.getByText("Ruth Faker")).toBeTruthy();
+    await shown.rerender(<PersonDetail person={henry} controls={null} household={null} />);
+    expect(screen.queryByText("FAMILY")).toBeNull();
   });
 });

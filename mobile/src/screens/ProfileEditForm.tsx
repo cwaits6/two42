@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Alert, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
@@ -212,6 +212,8 @@ export type AdminEdit = {
   listings: (householdId: string) => Promise<HouseholdListing[]>;
   /** Scrolls the screen to a part of the form that has no text field to focus. */
   scrollTo: (y: number) => void;
+  /** Their family links, shown after the household and saved apart from this form. */
+  family?: ReactNode;
 };
 
 /**
@@ -477,7 +479,7 @@ export function ProfileEditForm({
       <Text variant="callout" color={colors.muted}>
         Everything you add here shows in the directory, except a birth year, which can only go into a phone contact
         someone saves. Title isn’t shown there. Gender shows only as Son or Daughter, for someone listed as a child in a
-        household. Leave out anything you don’t want shown.
+        household or under Family. Leave out anything you don’t want shown.
       </Text>
       <Card>
         <Text variant="heading">Name</Text>
@@ -593,6 +595,7 @@ export function ProfileEditForm({
           </Card>
         </View>
       ) : null}
+      {admin?.family}
       <Card>
         <Text variant="heading">Birthday</Text>
         <View style={styles.row}>
@@ -616,8 +619,8 @@ export function ProfileEditForm({
           </>
         )}
         <Text variant="caption" color={colors.muted}>
-          Lets people filter the directory by Male or Female. Someone listed as a child in a household shows as Son or
-          Daughter.
+          Lets people filter the directory by Male or Female. Someone listed as a child in a household or under
+          Family shows as Son or Daughter.
         </Text>
       </Card>
       <Card>
@@ -691,6 +694,11 @@ export function ProfileEditForm({
           {editingOther
             ? "People in their groups still see their name and photo, and that they're in the group. Nothing else from their profile shows in the directory. When everyone in the household who has an account and isn't pending is hidden, the household leaves the directory too."
             : "People in your groups still see your name and photo, and that you're in the group. Nothing else from your profile shows in the directory. When everyone in your household who has an account and isn't pending is hidden, the household leaves the directory too."}
+        </Text>
+        <Text variant="caption" color={colors.muted}>
+          {editingOther
+            ? "Their family links don't show while they are hidden."
+            : "Your family links don't show while you are hidden."}
         </Text>
       </Card>
       {locks.name ? null : (

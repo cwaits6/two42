@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
+import type { FamilySide, FoundHousehold } from "@/shared/familyLinks";
 import type { JoinRelationship } from "@/shared/household";
 
 import { callWeb, type WebAnswer } from "./householdWrites";
@@ -9,11 +10,7 @@ import type { FamilyMemberRelationship, Gender, Viewer } from "./types";
 const ROUTE = "/profile/setup";
 
 /** A household the web app's search offers the member to join. */
-export type HouseholdMatch = {
-  id: string;
-  family_name: string;
-  members: { name: string; relationship: string }[];
-};
+export type HouseholdMatch = FoundHousehold;
 
 export type HouseholdSearch = { ok: true; matches: HouseholdMatch[] } | { ok: false; message: string };
 
@@ -59,17 +56,23 @@ export type SetupSave = {
   anniversary: { anniversary_month: number | null; anniversary_day: number | null; anniversary_year: number | null } | null;
   /** The people not stored by an earlier attempt. */
   people: SetupPerson[];
+  /** The people chosen as a parent or a child, asked once setup is finished. */
+  family?: SetupFamily;
 };
+
+/** `lastName` is the one the households were found by, which the server checks each person against. */
+export type SetupFamily = { lastName: string; asks: { personId: string; is: FamilySide }[] };
 
 /**
  * `birthdayKept` says the household record still lists a birthday the member removed.
+ * `familyFailed` says a family request couldn't be sent; setup is finished all the same.
  * `profileSaved` on a failure says the profile was stored before it, the household and relationship with it.
  * It is null when the attempt stopped before sending the profile, so an earlier attempt's answer still holds.
  * `peopleSaved` on a failure says the people were stored before it, so a retry need not send them again.
  * Sending them again is safe all the same: a person whose key is already stored is skipped.
  */
 export type SetupFinished =
-  | { ok: true; birthdayKept: boolean }
+  | { ok: true; birthdayKept: boolean; familyFailed: boolean }
   | { ok: false; message: string; profileSaved: boolean | null; peopleSaved: boolean };
 
 const SEARCH_FAILED = "Couldn't search for your household. Try again.";
@@ -90,15 +93,24 @@ function householdMatch(row: unknown): HouseholdMatch | null {
     members: (Array.isArray(members) ? members : []).flatMap((member) => {
       const memberName = field(member, "name");
       const relationship = field(member, "relationship");
+      const memberId = field(member, "id");
       return typeof memberName === "string"
-        ? [{ name: memberName, relationship: typeof relationship === "string" ? relationship : "other" }]
+        ? [
+            {
+              id: typeof memberId === "string" ? memberId : "",
+              name: memberName,
+              relationship: typeof relationship === "string" ? relationship : "other",
+              can_link: typeof memberId === "string" && field(member, "can_link") === true,
+              in_family: field(member, "in_family") === true,
+            },
+          ]
         : [];
     }),
   };
 }
 
 /**
- * Households named for the member's last name, searched through the web app,
+ * Households found by the member's last name, searched through the web app,
  * which holds the rule for which households are offered and how their people are named.
  */
 export async function findHouseholds(client: SupabaseClient, lastName: string): Promise<HouseholdSearch> {
@@ -147,6 +159,7 @@ export async function joinMayBeStored(client: SupabaseClient, viewer: Viewer, ho
  * Saves setup in the web wizard's order: the claimed household record's
  * birthday, the profile, the anniversary, the listed people, and only then
  * the flag that ends setup, so a failure part-way leaves the member in setup.
+ * Family requests go after it, and none of them can hold setup back.
  */
 export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: SetupSave): Promise<SetupFinished> {
   let profileSaved: boolean | null = null;
@@ -226,5 +239,14 @@ export async function finishSetup(client: SupabaseClient, viewer: Viewer, save: 
     .eq("id", viewer.userId)
     .select("id");
   if (doneError || !done || done.length === 0) return failed("setup_completed", doneError);
-  return { ok: true, birthdayKept };
+
+  const { lastName, asks } = save.family ?? { lastName: "", asks: [] };
+  const asked = await Promise.all(
+    asks.map(async ({ personId, is }) => {
+      const { error } = await client.rpc("family_link_ask_in_setup", { _person_id: personId, _asked_is: is, _last_name: lastName });
+      if (error) logError("Family request from setup failed", error, { route: ROUTE, step: "family_link_ask_in_setup" });
+      return !error;
+    }),
+  );
+  return { ok: true, birthdayKept, familyFailed: asked.includes(false) };
 }

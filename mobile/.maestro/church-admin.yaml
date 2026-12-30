@@ -78,6 +78,21 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 60000
       - takeScreenshot: ${SHOT}-4-join-requests
+      # A request that waits for a member without an account, last on the page.
+      - scrollUntilVisible:
+          element:
+            id: "approve-fc000000-0000-0000-0000-000000000002"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - assertVisible: "Mia Fakeworth says Rowan Nologin is their parent\\."
+      - takeScreenshot: ${SHOT}-4b-family-request
+      - tapOn:
+          id: "approve-fc000000-0000-0000-0000-000000000002"
+      - extendedWaitUntil:
+          notVisible:
+            id: "approve-fc000000-0000-0000-0000-000000000002"
+          timeout: 30000
       # Requests opened from Home has the profile menu beneath it.
       - runFlow: steps/back.yaml
       - scrollUntilVisible:

@@ -178,6 +178,24 @@ appId: app.two42.mobile
     visible: "Relationship, Parent"
     timeout: 10000
 - takeScreenshot: ${SHOT}-8-relationship-chosen
+# Their family saves on its own, and leaves the household chosen above unsaved in the form.
+- scrollUntilVisible:
+    element:
+      id: "family-accept-fc000000-0000-0000-0000-000000000002"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Mia Fakeworth says Rowan is their parent\\."
+- takeScreenshot: ${SHOT}-9-member-family
+- tapOn:
+    id: "family-accept-fc000000-0000-0000-0000-000000000002"
+- scrollUntilVisible:
+    element: "Request accepted\\."
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-10-family-accepted
 - scrollUntilVisible:
     element: "Save profile"
     direction: DOWN

@@ -4,6 +4,8 @@ import { addOwnHousehold, findHouseholds, finishSetup, type SetupSave } from "./
 import type { Viewer } from "./types";
 
 const HOUSEHOLD = "f0000000-0000-0000-0000-000000000001";
+const AVA = "a0000000-0000-0000-0000-000000000101";
+const NOAH = "a0000000-0000-0000-0000-000000000102";
 
 const viewer: Viewer = {
   userId: "a0000000-0000-0000-0000-000000000199",
@@ -37,12 +39,31 @@ describe("findHouseholds", () => {
     const fetchMock = respond(
       200,
       JSON.stringify({
-        matches: [{ id: HOUSEHOLD, family_name: "Sampleton Family", members: [{ name: "Ava Sampleton", relationship: "primary" }] }],
+        matches: [
+          {
+            id: HOUSEHOLD,
+            family_name: "Sampleton Family",
+            members: [
+              { id: AVA, name: "Ava Sampleton", relationship: "primary", can_link: true, in_family: false },
+              { name: "Mia Sampleton", relationship: "child", can_link: true },
+            ],
+          },
+        ],
       }),
     );
     await expect(findHouseholds(sessionClient("token"), "Sampleton")).resolves.toEqual({
       ok: true,
-      matches: [{ id: HOUSEHOLD, family_name: "Sampleton Family", members: [{ name: "Ava Sampleton", relationship: "primary" }] }],
+      matches: [
+        {
+          id: HOUSEHOLD,
+          family_name: "Sampleton Family",
+          members: [
+            { id: AVA, name: "Ava Sampleton", relationship: "primary", can_link: true, in_family: false },
+            // Listed without an account: there is nobody to ask.
+            { id: "", name: "Mia Sampleton", relationship: "child", can_link: false, in_family: false },
+          ],
+        },
+      ],
     });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/api\/profile\/resolve-family$/);
@@ -143,7 +164,11 @@ function recordingClient(answers: Record<string, { data?: unknown; error?: unkno
       select: (columns: string) => start("select", columns),
     };
   };
-  return { client: { from } as unknown as SupabaseClient, calls };
+  const rpc = async (name: string, args: unknown) => {
+    calls.push({ table: name, op: "rpc", payload: args, filters: [] });
+    return { data: null, error: null, ...answers[`${name}.${(args as { _person_id?: string })._person_id}`] };
+  };
+  return { client: { from, rpc } as unknown as SupabaseClient, calls };
 }
 
 const save: SetupSave = {
@@ -176,7 +201,7 @@ const steps = (calls: Call[]) => calls.map((call) => `${call.table}.${call.op}`)
 describe("finishSetup", () => {
   it("saves the profile, then marks setup finished, on the member's own row", async () => {
     const { client, calls } = recordingClient();
-    await expect(finishSetup(client, viewer, save)).resolves.toEqual({ ok: true, birthdayKept: false });
+    await expect(finishSetup(client, viewer, save)).resolves.toEqual({ ok: true, birthdayKept: false, familyFailed: false });
     expect(steps(calls)).toEqual(["profiles.update", "profiles.update"]);
     expect(calls[0].payload).toEqual(save.profile);
     expect(calls[1].payload).toEqual({ setup_completed: true });
@@ -209,6 +234,7 @@ describe("finishSetup", () => {
     await expect(finishSetup(client, viewer, { ...save, removesBirthday: true })).resolves.toEqual({
       ok: true,
       birthdayKept: true,
+      familyFailed: false,
     });
     expect(steps(calls).slice(0, 3)).toEqual(["family_members.update", "family_members.select", "profiles.update"]);
     expect(calls[0].payload).toEqual({ birth_month: null, birth_day: null, birth_year: null });
@@ -227,6 +253,7 @@ describe("finishSetup", () => {
     await expect(finishSetup(client, viewer, { ...save, removesBirthday: true })).resolves.toEqual({
       ok: true,
       birthdayKept: false,
+      familyFailed: false,
     });
   });
 
@@ -298,5 +325,30 @@ describe("finishSetup", () => {
   ])("says the people were stored when the last write %s, so a retry leaves them out", async (_name, answer) => {
     const { client } = recordingClient({ "profiles.finish": answer });
     await expect(finishSetup(client, viewer, { ...save, people: [spouse] })).resolves.toEqual(failed(true, true));
+  });
+
+  it("sends one family request for each person chosen, after setup is finished", async () => {
+    const { client, calls } = recordingClient();
+    const family = { lastName: "Sampleton", asks: [{ personId: AVA, is: "parent" as const }, { personId: NOAH, is: "child" as const }] };
+    await expect(finishSetup(client, viewer, { ...save, family })).resolves.toMatchObject({ ok: true, familyFailed: false });
+    expect(steps(calls)).toEqual(["profiles.update", "profiles.update", "family_link_ask_in_setup.rpc", "family_link_ask_in_setup.rpc"]);
+    expect(calls.slice(2).map((call) => call.payload)).toEqual([
+      { _person_id: AVA, _asked_is: "parent", _last_name: "Sampleton" },
+      { _person_id: NOAH, _asked_is: "child", _last_name: "Sampleton" },
+    ]);
+  });
+
+  it("finishes setup when a family request can't be sent, and says so", async () => {
+    const { client, calls } = recordingClient({ [`family_link_ask_in_setup.${AVA}`]: { error: { code: "FL001" } } });
+    const family = { lastName: "Sampleton", asks: [{ personId: AVA, is: "parent" as const }, { personId: NOAH, is: "parent" as const }] };
+    await expect(finishSetup(client, viewer, { ...save, family })).resolves.toEqual({ ok: true, birthdayKept: false, familyFailed: true });
+    expect(steps(calls).filter((step) => step === "family_link_ask_in_setup.rpc")).toHaveLength(2);
+  });
+
+  it("sends no family request when setup itself doesn't finish", async () => {
+    const { client, calls } = recordingClient({ "profiles.finish": { error: { code: "XX000" } } });
+    const family = { lastName: "Sampleton", asks: [{ personId: AVA, is: "parent" as const }] };
+    await expect(finishSetup(client, viewer, { ...save, family })).resolves.toMatchObject({ ok: false });
+    expect(steps(calls)).not.toContain("family_link_ask_in_setup.rpc");
   });
 });

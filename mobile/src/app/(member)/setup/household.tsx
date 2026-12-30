@@ -5,6 +5,7 @@ import { Alert, StyleSheet, View } from "react-native";
 
 import type { HouseholdMatch } from "@/data/setupWrites";
 import { RelationshipChoice } from "@/screens/churchAdmin/RelationshipChoice";
+import { FamilyQuestion } from "@/screens/family/FamilyQuestion";
 import { useSetup, type SetupHousehold } from "@/screens/setup/SetupContext";
 import { DateFields, Failure, StepIntro } from "@/screens/setup/parts";
 import {
@@ -39,6 +40,9 @@ export default function Household() {
     setJoinStored,
     matches,
     setMatches,
+    familyHouseholds,
+    familyChoices,
+    setFamilyChoices,
     people,
     removePerson,
     clearPeople,
@@ -240,6 +244,12 @@ export default function Household() {
       )}
       <Failure message={failure} />
 
+      <FamilyQuestion
+        households={familyHouseholds}
+        choices={familyChoices}
+        onChange={setFamilyChoices}
+        gender={fields.gender}
+      />
       {canAddPeople ? (
         <Card>
           <Text variant="heading">People in your household</Text>
