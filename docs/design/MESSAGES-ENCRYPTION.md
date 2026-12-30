@@ -1066,9 +1066,15 @@ received it did.
 
 **The key.** The Messages key is 24 characters of Crockford's base32, 120
 random bits from the module's random number generator. It is shown to the
-person once, to save in their password app through the shared web credentials
-API under the web app's host and the account name "Messages key", to send
-where they choose through the share sheet, or to write down. The phone keeps a
+person once, to save in their password app under the web app's host and the
+account name "Messages key (First Last)" (titled "two42 Messages Backup Key"
+on iOS 26.2 and later), to send where they choose through the
+share sheet, or to write down. On iOS 26.2 and later the save is
+`ASCredentialDataManager.save(password:for:title:anchor:)`, which goes to the
+password app the person has chosen and never reports whether it was saved, so
+the app asks them. Older iOS has only `SecAddSharedWebCredential`, which saves
+to Apple's own password store and does report it. A failed save logs the
+error's domain and code, never its text. The phone keeps a
 copy in the keychain (`msg-backup-<profile id>`,
 `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`), so it can keep the backup current; it
 is deleted at sign-out. The key is never sent to the server and never logged.

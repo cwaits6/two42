@@ -1,7 +1,8 @@
 # Signs in to the demo build as a seeded member, opens every tab, one event,
-# the profile menu and the Serving Team's chat in Messages, and takes a
-# screenshot of each. SHOT (passed with -e) names the device and text size; a
-# flow-level env default would override it.
+# the profile menu, the Serving Team's chat in Messages and the pages for
+# keeping the Messages key, and takes a screenshot of each. SHOT (passed with
+# -e) names the device and text size; a flow-level env default would override
+# it.
 # A tappable card reads its whole content to accessibility, so text inside
 # one is matched as a substring. At the largest text size a card can be taller
 # than the screen, so scrolls stop once part of the target shows.
@@ -374,6 +375,7 @@ appId: app.two42.mobile
     visibilityPercentage: 100
 - tapOn:
     id: "backup-not-now"
+    retryTapIfNoChange: true
 - scrollUntilVisible:
     element:
       id: "messages-row-ce700000-b000-0000-0000-000000000001"
@@ -382,3 +384,9 @@ appId: app.two42.mobile
 - assertVisible:
     text: ".*Serving Team · .*"
 - takeScreenshot: ${SHOT}-12-messages-team-chat
+# This flow is the one that also runs at the largest text size, so the pages
+# for keeping the Messages key are gone through here too.
+- runFlow:
+    file: messages-backup.yaml
+    env:
+      SHOT: ${SHOT}

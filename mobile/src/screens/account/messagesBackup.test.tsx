@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Alert, type AlertButton } from "react-native";
 
 import MessagesBackup from "@/app/(member)/profile/messages-backup";
@@ -29,6 +29,10 @@ const backupOn = jest.mocked(backend.backupOn);
 
 beforeEach(() => jest.clearAllMocks());
 
+/** A backup page takes no taps as it appears. */
+const pageReady = () =>
+  waitFor(() => expect(screen.getByTestId("backup-choices").props.pointerEvents).toBe("auto"));
+
 describe("Settings › Messages", () => {
   it("says where the backup is kept, and opens Messages backup", async () => {
     await render(<Settings />);
@@ -49,9 +53,13 @@ describe("Messages backup", () => {
     expect(screen.getByText("Save to password app")).toBeTruthy();
     expect(screen.getByText("Cancel")).toBeTruthy();
     expect(screen.queryByText("Not now")).toBeNull();
-    await fireEvent.press(screen.getByText("Write it down instead"));
+    await pageReady();
+    await fireEvent.press(screen.getByText("Other ways to keep it"));
+    await pageReady();
+    await fireEvent.press(screen.getByText("Write it down"));
     expect(await screen.findByText("Your Messages key")).toBeTruthy();
     backupOn.mockResolvedValue(true);
+    await pageReady();
     await fireEvent.press(screen.getByText("Done"));
     expect(await screen.findByText("Backup is on.")).toBeTruthy();
   });

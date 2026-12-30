@@ -214,6 +214,8 @@ describe("the Messages list", () => {
     await render(inGroup(<MessagesList />));
     expect(await screen.findByText("Keep your messages if you get a new phone")).toBeTruthy();
     expect(conversations).not.toHaveBeenCalled();
+    // The page takes no taps as it appears.
+    await waitFor(() => expect(screen.getByTestId("backup-choices").props.pointerEvents).toBe("auto"));
     await fireEvent.press(screen.getByText("Not now"));
     expect(await screen.findByText("Ann Lee")).toBeTruthy();
     expect(backend.dismissBackupOffer).toHaveBeenCalledWith(viewer);

@@ -4,11 +4,12 @@ import { Share } from "react-native";
 import { API_URL } from "@/config";
 import { savedKey } from "@/data/messages/backup";
 import type { Viewer } from "@/data/types";
+import { logWarn } from "@/log";
 import { formalName, hasName } from "@/shared/names";
 
-import { credentials } from "../../../../modules/two42-credentials";
+import { credentials, type SavePasswordResult } from "../../../../modules/two42-credentials";
 
-import { KEY_ACCOUNT } from "./copy";
+import { KEY_ACCOUNT, KEY_TITLE } from "./copy";
 
 /** The web app's host: the password app files the key under it, and AutoFill offers it back there. */
 export function keyHost(url: string = API_URL): string | null {
@@ -30,15 +31,28 @@ export function keyAccount(viewer: Viewer): string {
   return `${KEY_ACCOUNT} (${hasName(name) ? formalName(name) : viewer.userId})`;
 }
 
-/** True only when the phone's password app says it saved the key. */
-export async function saveToPasswordApp(viewer: Viewer, key: string): Promise<boolean> {
+/**
+ * `asked` when the phone took the request but doesn't say what the person chose, `declined` when
+ * they refused, `failed` when no save could happen.
+ */
+export type SaveOutcome = SavePasswordResult["result"];
+
+export async function saveToPasswordApp(viewer: Viewer, key: string): Promise<SaveOutcome> {
   const host = keyHost();
-  if (!credentials || !host) return false;
+  if (!credentials) return notOffered("no_module");
+  if (!host) return notOffered("no_host");
   try {
-    return (await credentials.savePassword(host, keyAccount(viewer), savedKey(key))) === "saved";
+    const { result, code } = await credentials.savePassword(host, keyAccount(viewer), savedKey(key), KEY_TITLE);
+    return result === "failed" ? notOffered(code) : result;
   } catch {
-    return false;
+    // The error isn't read: it could carry the arguments, and the key is one.
+    return notOffered("threw");
   }
+}
+
+function notOffered(code?: string): "failed" {
+  logWarn("Messages key not offered to a password app", { code }, { step: "save_password" });
+  return "failed";
 }
 
 /** The share sheet with the key alone; true when the person sent it somewhere. */
@@ -51,6 +65,11 @@ export async function shareKey(key: string): Promise<boolean> {
   }
 }
 
-export async function copyKey(key: string): Promise<void> {
-  await Clipboard.setStringAsync(savedKey(key));
+/** Whether the key is on the clipboard. */
+export async function copyKey(key: string): Promise<boolean> {
+  try {
+    return await Clipboard.setStringAsync(savedKey(key));
+  } catch {
+    return false;
+  }
 }

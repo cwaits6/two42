@@ -1,0 +1,156 @@
+# From a tab's first screen, with backup off, turns it on in Settings › Messages
+# backup: Save to password app, every page it can lead to, and the key written
+# down. tabs.yaml and messages.yaml run it with their own SHOT, which starts the
+# screenshots' names.
+# The demo build isn't linked to a web address to save a key under, so no key
+# can be saved from it: iOS may refuse the save or return without saying, and
+# each has its own page.
+# At the largest text size the buttons are below the fold, so each is scrolled
+# to first. A page takes no taps for its first moment, so a tap is tried again
+# when nothing changed.
+# No screenshot may show a key, not even the demo's, so a page that has one is
+# never taken whole: each shot of it is cropped to a part without it.
+appId: app.two42.mobile
+---
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-settings"
+- scrollUntilVisible:
+    element:
+      id: "open-messages-backup"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "open-messages-backup"
+- extendedWaitUntil:
+    visible: "Backup is off\\."
+    timeout: 30000
+- assertVisible: "Saved on two42, encrypted\\. Only your Messages key can open it\\."
+- takeScreenshot: ${SHOT}-backup-1-settings-off
+- scrollUntilVisible:
+    element:
+      id: "messages-backup-on"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "messages-backup-on"
+- extendedWaitUntil:
+    visible:
+      id: "backup-offer"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-backup-2-offer
+- scrollUntilVisible:
+    element:
+      id: "backup-password-app"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-password-app"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-ask|backup-not-saved"
+    timeout: 30000
+- assertNotVisible: "Your key is saved"
+- takeScreenshot:
+    path: ${SHOT}-backup-3-after-save
+    cropOn:
+      id: "backup-ask|backup-not-saved"
+- runFlow:
+    when:
+      visible:
+        id: "backup-ask"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "backup-ask-no"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot:
+          path: ${SHOT}-backup-3a-ask-buttons
+          cropOn:
+            id: "backup-ask-buttons"
+      - tapOn:
+          id: "backup-ask-no"
+          retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-not-saved"
+    timeout: 30000
+- assertVisible: "Your key wasn't saved"
+- assertNotVisible: "Save to password app"
+- takeScreenshot:
+    path: ${SHOT}-backup-4-not-saved
+    cropOn:
+      id: "backup-not-saved"
+- scrollUntilVisible:
+    element:
+      id: "backup-other-ways"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertNotVisible: "Save to password app"
+- takeScreenshot:
+    path: ${SHOT}-backup-4a-not-saved-by-hand
+    cropOn:
+      id: "backup-by-hand"
+- tapOn:
+    id: "backup-other-ways"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-other-ways-page"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-backup-5-other-ways
+- scrollUntilVisible:
+    element:
+      id: "backup-write-it-down"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "backup-write-it-down"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: "backup-write-down"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "messages-key"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertNotVisible: "Save somewhere else"
+- scrollUntilVisible:
+    element:
+      id: "backup-done"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot:
+    path: ${SHOT}-backup-6-write-down-buttons
+    cropOn:
+      id: "backup-write-down-buttons"
+- tapOn:
+    id: "backup-done"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: "Backup is on\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-backup-7-settings-on
