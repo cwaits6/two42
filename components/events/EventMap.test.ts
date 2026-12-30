@@ -178,6 +178,15 @@ describe("EventMap", () => {
     expect(container.innerHTML).toBe("");
   });
 
+  it("takes the last location's map and address away while a new location's map loads", async () => {
+    const container = await mount("1 First St");
+    expect(picture(container)).not.toBeNull();
+    locationMap.mockReturnValue(new Promise(() => {}));
+    await show("2 Second St");
+    expect(locationMap).toHaveBeenLastCalledWith("2 Second St", area);
+    expect(container.innerHTML).toBe("");
+  });
+
   it("ignores an answer for an earlier location", async () => {
     let late!: (value: MapPicture | null) => void;
     locationMap.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
