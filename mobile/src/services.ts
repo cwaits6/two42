@@ -17,8 +17,8 @@ import { forgetLockAnswer } from "@/screens/messages/lock/lockState";
 import { forgetMessagesAnswer } from "@/screens/messages/messagesAnswer";
 import { forgetReportTarget } from "@/screens/reportTarget";
 import { setWebSignIn } from "@/shared/openWeb";
-import { createStore } from "@/shared/store";
 import { startPageMemoryRules } from "@/shared/pageMemoryRules";
+import { createStore } from "@/shared/store";
 import { forgetSharedFiles } from "@/ui/sharedFiles";
 
 function create(): { backend: Backend; push: PushDevices | null } {

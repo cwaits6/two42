@@ -18,6 +18,7 @@ const FRESH: Record<string, string> = {
   "app/(member)/setup/_layout.tsx": "The forms that set up a profile",
   "member/MemberContext.tsx": "Who is signed in, read once as the app opens",
   "screens/about/AddLeader.tsx": "Add a leader to About",
+  "screens/account/SignOut.tsx": "Says what signing out does to messages before it is done, so never from an earlier answer",
   "screens/announcements/EditAnnouncementScreen.tsx": "Edit announcement",
   "screens/calendar/AssignSomeone.tsx": "Choose who brings an item",
   "screens/calendar/CoHosts.tsx": "Add and change co-hosts",

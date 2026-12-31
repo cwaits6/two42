@@ -18,6 +18,7 @@ import { pageMemory } from "@/shared/pageMemory";
 
 import { Members } from "./churchAdmin/Members";
 import { EventDetail } from "./EventDetail";
+import { messagesLock } from "./messages/lock/lockState";
 import { TeamSchedule } from "./serving/TeamSchedule";
 import { show, signIn, world } from "./testPages";
 
@@ -41,6 +42,8 @@ let eventId: string;
 
 beforeEach(async () => {
   await signIn(backend);
+  // The app asks this at sign-in, before any page opens.
+  messagesLock.set({ viewerId: world.viewer.userId, state: "open" });
   const [group] = world.groups;
   // Its own offer comes before the list until it is answered.
   await backend.dismissBackupOffer(world.viewer);
