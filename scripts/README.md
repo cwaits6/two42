@@ -59,7 +59,7 @@ and when the release bot commits them.
 
 ## `release/` — release the website when the iPhone version is live
 
-Four scripts the release workflows run. None takes a secret on the command
+Five scripts the deploy workflows run. None takes a secret on the command
 line, and each prints versions, tags and HTTP statuses only, because the logs
 are public. The flow is described on the docs site's Deploy page ("Hold the
 website for the App Store").
@@ -89,6 +89,14 @@ website for the App Store").
   run that deployed migrations and edge functions succeeded and was for that
   tag or a newer one. A `part: web` run starts with it, so a release whose
   function deploy failed does not get its website.
+- `release/site-starts.mjs <deployment address>` opens the deployment's sign-in
+  page in a real browser and fails unless the page starts. **Deploy staging**
+  and **Deploy release** run it on the new deployment before people get it.
+
+  ```bash
+  node scripts/release/site-starts.mjs https://<deployment>.vercel.app
+  ```
+
 - `release/play-promote.mjs <version>` moves the Android build named for a
   version from Google Play's internal testing track to production. The
   workflow runs it only when `GOOGLE_PLAY_RELEASE` is `on`, which it is not
