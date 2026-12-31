@@ -921,7 +921,7 @@ in the fixture.
 
 ### Family links
 
-`20270101190000_family_links.sql` adds four tables, each with `org_id` and its
+`20270101210000_family_links.sql` adds four tables, each with `org_id` and its
 fail-closed default, the restrictive isolation floor and composite foreign keys
 that cascade from `profiles`.
 

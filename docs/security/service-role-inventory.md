@@ -2687,7 +2687,7 @@ each fixture; the rendered consequence by `e2e/team-join-requests.spec.ts`.
 
 ## Family links — definer-function bypass surfaces
 
-`supabase/migrations/20270101190000_family_links.sql`. Two people in different
+`supabase/migrations/20270101210000_family_links.sql`. Two people in different
 households show as parent and child once one asks and the other accepts. No
 client role reads or writes the four tables, so every read and write goes
 through a function below. All are `set search_path = ''` and schema-qualified,
