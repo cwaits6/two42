@@ -159,6 +159,22 @@ appId: app.two42.mobile
           id: "label-name"
       - inputText: "Prayer partners"
       - takeScreenshot: ${SHOT}-8-add-label
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element: "Purple"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
+            - tapOn: "Purple"
+            - extendedWaitUntil:
+                visible:
+                  text: "Purple"
+                  selected: true
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-8a-label-color
       - tapOn: "Add"
       - extendedWaitUntil:
           visible: "Label added."
@@ -216,6 +232,24 @@ appId: app.two42.mobile
           visible: "Edit member"
           timeout: 30000
       - takeScreenshot: ${SHOT}-14-member-menu
+      # Android's sheet closes on Back, with nothing done and the person's page still open.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+            - extendedWaitUntil:
+                notVisible: "Edit member"
+                timeout: 10000
+            - extendedWaitUntil:
+                visible:
+                  id: "member-menu"
+                timeout: 10000
+            - tapOn:
+                id: "member-menu"
+            - extendedWaitUntil:
+                visible: "Edit member"
+                timeout: 10000
       # Edit member: a leader sets when the person started coming, and sees who set it last.
       - tapOn: "Edit member"
       - scrollUntilVisible:

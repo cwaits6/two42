@@ -90,6 +90,60 @@ appId: app.two42.mobile
           visible: "Team added."
           timeout: 30000
       - takeScreenshot: ${SHOT}-3-team-added
+      # A second new team, under the first, moves up and back from its menu.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn: "Add team"
+            - extendedWaitUntil:
+                visible:
+                  id: "team-name"
+                timeout: 30000
+            - tapOn:
+                id: "team-name"
+            - inputText: "Setup"
+            - pressKey: Enter
+            - runFlow: steps/keyboard-closed.yaml
+            - tapOn: "Add"
+            - scrollUntilVisible:
+                element:
+                  id: "teams-menu-b0000000-0000-0000-0000-000000000004"
+                direction: DOWN
+                timeout: 30000
+                visibilityPercentage: 100
+                centerElement: true
+            - tapOn:
+                id: "teams-menu-b0000000-0000-0000-0000-000000000004"
+            - extendedWaitUntil:
+                visible: "Move up"
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-3a-team-menu
+            - tapOn: "Move up"
+            - extendedWaitUntil:
+                visible:
+                  id: "teams-menu-b0000000-0000-0000-0000-000000000004"
+                  above:
+                    id: "teams-menu-b0000000-0000-0000-0000-000000000003"
+                timeout: 30000
+            - tapOn:
+                id: "teams-menu-b0000000-0000-0000-0000-000000000004"
+            - extendedWaitUntil:
+                visible: "Move down"
+                timeout: 10000
+            - tapOn: "Move down"
+            - extendedWaitUntil:
+                visible:
+                  id: "teams-menu-b0000000-0000-0000-0000-000000000003"
+                  above:
+                    id: "teams-menu-b0000000-0000-0000-0000-000000000004"
+                timeout: 30000
+            - scrollUntilVisible:
+                element:
+                  id: "teams-team-b0000000-0000-0000-0000-000000000003"
+                direction: UP
+                timeout: 30000
+                visibilityPercentage: 100
       # The demo numbers the teams it adds, so the new team's id is known.
       - scrollUntilVisible:
           element:

@@ -80,6 +80,45 @@ appId: app.two42.mobile
           timeout: 60000
           visibilityPercentage: 10
       - takeScreenshot: ${SHOT}-5-edit-about-changed
+      # The person who leads is listed first, so Move up is offered to them only after Move down.
+      - runFlow:
+          when:
+            platform: Android
+          env:
+            FIRST: "${ROLE == 'admin' ? 'a0000000-0000-0000-0000-000000000001' : 'a0000000-0000-0000-0000-000000000116'}"
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "about-leader-menu-${FIRST}"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 100
+                centerElement: true
+            - tapOn:
+                id: "about-leader-menu-${FIRST}"
+            - extendedWaitUntil:
+                visible: "Move down"
+                timeout: 10000
+            - assertNotVisible: "Move up"
+            - takeScreenshot: ${SHOT}-5a-leader-menu
+            - tapOn: "Move down"
+            - extendedWaitUntil:
+                notVisible: "Move down"
+                timeout: 10000
+            - tapOn:
+                id: "about-leader-menu-${FIRST}"
+            - extendedWaitUntil:
+                visible: "Move up"
+                timeout: 10000
+            - tapOn: "Move up"
+            - extendedWaitUntil:
+                notVisible: "Move up"
+                timeout: 10000
+            - scrollUntilVisible:
+                element: "You have unsaved changes."
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 10
       - tapOn: "Save"
       # Save closes Edit About; the page beneath reads what was stored.
       - extendedWaitUntil:

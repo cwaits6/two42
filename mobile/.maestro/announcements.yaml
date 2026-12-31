@@ -259,6 +259,38 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 20000
       - takeScreenshot: ${SHOT}-5-edit-schedule
+      # Android asks for the day and then the time, and closing the time keeps the old day too.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "announcement-publish-on"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 100
+            - copyTextFrom:
+                id: "announcement-publish-on"
+            - tapOn:
+                id: "announcement-publish-on"
+            - extendedWaitUntil:
+                visible: "OK"
+                timeout: 10000
+            - tapOn: ".*day, .* 15, 20.*"
+            - takeScreenshot: ${SHOT}-5a-choose-day
+            - tapOn: "OK"
+            - extendedWaitUntil:
+                visible: "AM"
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-5b-choose-time
+            - back
+            - extendedWaitUntil:
+                notVisible: "AM"
+                timeout: 10000
+            - assertVisible:
+                id: "announcement-publish-on"
+                text: "${maestro.copiedText}"
       - scrollUntilVisible:
           element:
             id: "announcement-delete"

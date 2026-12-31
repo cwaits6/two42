@@ -55,6 +55,56 @@ appId: app.two42.mobile
           visible: "Group saved."
           timeout: 30000
       - takeScreenshot: ${SHOT}-3-details-saved
+      # Android's colors are choices on the page. A color not saved yet makes Back ask, as Cancel does on a form.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element: "Blue"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
+                centerElement: true
+            - tapOn: "Blue"
+            - extendedWaitUntil:
+                visible:
+                  text: "Blue"
+                  selected: true
+                timeout: 10000
+            - tapOn: "Save"
+            - scrollUntilVisible:
+                element: "Group saved."
+                direction: UP
+                timeout: 60000
+            - scrollUntilVisible:
+                element: "Teal"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
+                centerElement: true
+            - assertVisible:
+                text: "Blue"
+                selected: true
+            - takeScreenshot: ${SHOT}-3d-color-saved
+            - tapOn: "Teal"
+            - extendedWaitUntil:
+                visible:
+                  text: "Teal"
+                  selected: true
+                timeout: 10000
+            - back
+            - extendedWaitUntil:
+                visible: "Leave without saving\\?"
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-3e-back-asks
+            - tapOn: "Keep editing"
+            - extendedWaitUntil:
+                visible:
+                  text: "Teal"
+                  selected: true
+                timeout: 10000
+            - tapOn: "Blue"
       # The demo starts with the Supper club switch off; the field follows it before any save.
       - assertNotVisible:
           id: "details-about-hosting"
