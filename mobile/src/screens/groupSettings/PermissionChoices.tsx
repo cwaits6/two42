@@ -1,7 +1,7 @@
 import { GROUP_PERMISSIONS, type GroupPermission } from "@/data/groupPermissions";
 import { PERMISSION_COPY } from "@/shared/permissions";
 import { matchingRoles, ROLE_SHORTCUTS, toggleRole } from "@/shared/roleShortcuts";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { CheckRow } from "@/ui/CheckRow";
 import { Icon } from "@/ui/Icon";
 import { Row, RowGroup } from "@/ui/Row";
@@ -26,6 +26,7 @@ export function PermissionChoices({
   onChange: (change: (held: Set<GroupPermission>) => Set<GroupPermission>) => void;
   disabled: boolean;
 }) {
+  const colors = useColors();
   const matched = matchingRoles(ticks);
   return (
     <>

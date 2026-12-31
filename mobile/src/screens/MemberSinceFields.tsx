@@ -10,7 +10,8 @@ import {
   type MemberSinceErrors,
   type MemberSinceParts,
 } from "@/shared/memberSince";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Field } from "@/ui/Field";
 import { Row, RowGroup } from "@/ui/Row";
@@ -40,6 +41,7 @@ export function MemberSinceFields({
   /** Names the date to VoiceOver on a form with other dates, such as "Member since, Group A". */
   spokenFor?: string;
 }) {
+  const colors = useColors();
   const spoken = (label: string) => (spokenFor ? `${label}, ${spokenFor}` : label);
   const [choosing, setChoosing] = useState(false);
   const chosen = MONTHS.find((m) => m.value === parts.month.trim())?.label ?? NO_DATE;

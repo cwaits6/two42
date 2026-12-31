@@ -10,7 +10,8 @@ import { publishServingChange, useServingChanges } from "@/member/servingChanges
 import { backend } from "@/services";
 import { personInitials, personName } from "@/shared/servingDisplay";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
@@ -52,6 +53,7 @@ export function TeamRosterSection({
   reread?: number;
   onCountChange?: () => void;
 }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(

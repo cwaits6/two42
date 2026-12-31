@@ -12,7 +12,8 @@ import { usePermissionDraft } from "@/screens/groupSettings/usePermissionDraft";
 import { backend } from "@/services";
 import { teamLabel } from "@/shared/permissionSources";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -94,6 +95,7 @@ function TeamFields({
   onFailed: (message: string) => void;
   onReload: () => void;
 }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const { ticks, setTicks, saving, stale, notice, save } = usePermissionDraft({
     opened: held,

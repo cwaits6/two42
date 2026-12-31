@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View } from "react-native";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Text } from "@/ui/Text";
@@ -65,6 +67,8 @@ function Sheet({
   onTone: (tone: SkinTone) => void;
   load: () => Promise<EmojiCategory[]>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const window = useWindowDimensions();
   // The sheet is narrower than the window on a wide screen, so the grid measures itself.
   const [measured, setMeasured] = useState<number | null>(null);
@@ -233,47 +237,49 @@ function Sheet({
   );
 }
 
-const styles = StyleSheet.create({
-  sheet: {
-    flex: 1,
-    backgroundColor: colors.paper,
-    // Android shows the sheet full screen, under the status bar.
-    paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.md,
-    paddingHorizontal: GUTTER,
-    paddingTop: space.md,
-  },
-  title: { flexShrink: 1 },
-  search: { paddingHorizontal: GUTTER, paddingBottom: space.sm },
-  categories: { gap: space.xs, paddingHorizontal: GUTTER, paddingBottom: space.sm },
-  tones: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: space.xs,
-    paddingHorizontal: GUTTER,
-    paddingBottom: space.sm,
-  },
-  category: {
-    minHeight: MIN_TARGET,
-    minWidth: MIN_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: "transparent",
-  },
-  categoryOn: { borderColor: colors.clay, backgroundColor: colors.clayTint },
-  dim: { opacity: 0.6 },
-  note: { gap: space.md, paddingHorizontal: GUTTER, paddingVertical: space.lg, alignItems: "flex-start" },
-  grid: { flex: 1 },
-  cells: { paddingHorizontal: GUTTER, paddingBottom: space.xxl },
-  heading: { paddingVertical: space.sm },
-  cell: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
-  pressed: { backgroundColor: colors.clayTint },
-  glyph: { fontSize: GLYPH_SIZE, lineHeight: GLYPH_SIZE + 6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    sheet: {
+      flex: 1,
+      backgroundColor: colors.paper,
+      // Android shows the sheet full screen, under the status bar.
+      paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
+    },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: space.md,
+      paddingHorizontal: GUTTER,
+      paddingTop: space.md,
+    },
+    title: { flexShrink: 1 },
+    search: { paddingHorizontal: GUTTER, paddingBottom: space.sm },
+    categories: { gap: space.xs, paddingHorizontal: GUTTER, paddingBottom: space.sm },
+    tones: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: space.xs,
+      paddingHorizontal: GUTTER,
+      paddingBottom: space.sm,
+    },
+    category: {
+      minHeight: MIN_TARGET,
+      minWidth: MIN_TARGET,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: "transparent",
+    },
+    categoryOn: { borderColor: colors.clay, backgroundColor: colors.clayTint },
+    dim: { opacity: 0.6 },
+    note: { gap: space.md, paddingHorizontal: GUTTER, paddingVertical: space.lg, alignItems: "flex-start" },
+    grid: { flex: 1 },
+    cells: { paddingHorizontal: GUTTER, paddingBottom: space.xxl },
+    heading: { paddingVertical: space.sm },
+    cell: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
+    pressed: { backgroundColor: colors.clayTint },
+    glyph: { fontSize: GLYPH_SIZE, lineHeight: GLYPH_SIZE + 6 },
+  }),
+);

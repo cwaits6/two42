@@ -8,7 +8,8 @@ import { backend } from "@/services";
 import { bulkLabelState } from "@/shared/rosterFilter";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { CheckRow } from "@/ui/CheckRow";
 import { RowGroup } from "@/ui/Row";
@@ -24,6 +25,7 @@ import { rosterChanged, rosterChanges } from "./peopleChanges";
 
 /** The group's labels for the people chosen on Label members. A tap saves at once: it applies the label to all of them, or removes it when all have it. */
 export function LabelChoices() {
+  const styles = useStyles();
   const params = useLocalSearchParams<{ group?: string }>();
   const { viewer } = useGroup();
   const { groups } = useMember();
@@ -120,7 +122,9 @@ export function LabelChoices() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flexGrow: 0, backgroundColor: colors.paper },
-  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flexGrow: 0, backgroundColor: colors.paper },
+    content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
+  }),
+);

@@ -14,7 +14,9 @@ import {
 } from "@/shared/announcementResponses";
 import { timeAgo } from "@/shared/prayer";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { ReactionRow } from "@/ui/reactions/ReactionRow";
 import { Text } from "@/ui/Text";
@@ -23,6 +25,8 @@ import { managesAnnouncements } from "./managesAnnouncements";
 
 /** One announcement's reactions and comments, under its text. `title` names it on a report. */
 export function AnnouncementResponses({ announcementId, title }: { announcementId: string; title?: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const canDeleteAny = managesAnnouncements(group);
   const openReport = useOpenReport();
@@ -195,8 +199,10 @@ export function AnnouncementResponses({ announcementId, title }: { announcementI
   );
 }
 
-const styles = StyleSheet.create({
-  section: { gap: space.md, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: space.sm },
-  start: { alignSelf: "flex-start" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    section: { gap: space.md, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: space.sm },
+    start: { alignSelf: "flex-start" },
+  }),
+);

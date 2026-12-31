@@ -25,6 +25,7 @@ import { InviteLinks } from "./groupSettings/InviteLinks";
 import { LabelChoices } from "./groupSettings/LabelChoices";
 import { LabelForm } from "./groupSettings/LabelForm";
 import { LabelMembers } from "./groupSettings/LabelMembers";
+import { COLOR_CHOICES } from "./groupSettings/labelColor";
 import { LabelsList } from "./groupSettings/LabelsList";
 import { PersonMemberActions } from "./groupSettings/MemberMenu";
 import { Permissions } from "./groupSettings/Permissions";
@@ -59,7 +60,7 @@ export async function signInLeader() {
   const group = (await backend.memberships(viewer))[0];
   shell.member = { ...shell.member, viewer, groups: [group] };
   for (const [index, name] of ["Greeters", "Setup", "Meals"].entries()) {
-    const form = { name, description: index === 0 ? "Welcomes people at the door." : "", color: "#2a7f86", icon: "users", is_serving_role: index < 2 };
+    const form = { name, description: index === 0 ? "Welcomes people at the door." : "", color: COLOR_CHOICES[3].value, icon: "users", is_serving_role: index < 2 };
     await backend.servingSaveTeam(group.groupId, null, form, index);
   }
   await backend.addMemberWithoutAccount(group.groupId, { firstName: "Pat", lastName: "Sampleford", email: "", phone: "" });

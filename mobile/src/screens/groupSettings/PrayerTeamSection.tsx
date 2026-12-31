@@ -7,7 +7,8 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Failed, Loading } from "@/ui/States";
@@ -22,6 +23,7 @@ const rosterKey = (team: PrayerTeamOption) => JSON.stringify([team.memberNames, 
 
 /** Saves on its own: the prayer team is not part of Details' Save. */
 export function PrayerTeamSection() {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh, updateData } = useLoad(() => backend.prayerTeamSetting(viewer, group.groupId), [group.groupId], "/g/[groupId]/settings/details");

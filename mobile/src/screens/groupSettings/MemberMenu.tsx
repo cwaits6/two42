@@ -12,7 +12,8 @@ import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { displayName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Text } from "@/ui/Text";
 
@@ -119,6 +120,7 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
 
 /** The entry's line for its member actions: "No account" where it applies, and the … button. */
 export function MemberActionsBar({ menu }: { menu: ReturnType<typeof useMemberMenu> }) {
+  const colors = useColors();
   if (!menu.available && !menu.noAccount && !menu.notice) return null;
   return (
     <View style={styles.stack}>
@@ -136,6 +138,7 @@ export function MemberActionsBar({ menu }: { menu: ReturnType<typeof useMemberMe
 }
 
 function MemberMenuButton({ menu }: { menu: ReturnType<typeof useMemberMenu> }) {
+  const colors = useColors();
   const { groups } = useMember();
   return (
     <Pressable

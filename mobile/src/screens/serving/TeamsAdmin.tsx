@@ -13,7 +13,9 @@ import { PERMISSION_COPY } from "@/shared/permissions";
 import { teamGivenPermissions } from "@/shared/permissionSources";
 import { memberCountText } from "@/shared/teamsCopy";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card, PressableCard } from "@/ui/Card";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
@@ -33,6 +35,8 @@ import { TeamRosterSection } from "./TeamRosterSection";
 const ROUTE = "/g/[groupId]/group/settings/teams";
 
 function Badge({ label }: { label: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.badge}>
       <Text variant="caption" color={colors.subtle}>
@@ -50,6 +54,8 @@ function membersGet(read: ServingTeamsAdminRead, team: ServingTeamRow): string |
 
 /** Group settings › Teams: the group's teams, their rosters and settings, Serving emails and Who has served. */
 export function TeamsAdmin() {
+  const colors = useColors();
+  const styles = useStyles();
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
@@ -268,6 +274,8 @@ export function TeamsAdmin() {
 
 /** The group's serving email setting, which only leaders change. */
 function ServingEmails({ read, onSaved }: { read: ServingTeamsAdminRead; onSaved: (result: ServingWriteResult) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const [saved, setSaved] = useState(read.linkMode);
   const [chosen, setChosen] = useState(read.linkMode);
@@ -318,14 +326,16 @@ function ServingEmails({ read, onSaved }: { read: ServingTeamsAdminRead; onSaved
   );
 }
 
-const styles = StyleSheet.create({
-  list: { gap: space.md },
-  card: { gap: space.sm },
-  cardHead: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
-  cardText: { flex: 1, gap: space.xs },
-  badges: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  badge: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 2, backgroundColor: colors.sunken },
-  more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
-  pressed: { opacity: 0.6 },
-  section: { gap: space.md },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    list: { gap: space.md },
+    card: { gap: space.sm },
+    cardHead: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
+    cardText: { flex: 1, gap: space.xs },
+    badges: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    badge: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 2, backgroundColor: colors.sunken },
+    more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
+    pressed: { opacity: 0.6 },
+    section: { gap: space.md },
+  }),
+);

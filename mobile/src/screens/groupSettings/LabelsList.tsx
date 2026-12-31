@@ -10,7 +10,8 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { memberCountText } from "@/shared/labelsCopy";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -25,6 +26,7 @@ const ROUTE = "/g/[groupId]/settings/labels";
 
 /** The group's labels, each with Edit and Delete in its menu, and Add label. */
 export function LabelsList() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();

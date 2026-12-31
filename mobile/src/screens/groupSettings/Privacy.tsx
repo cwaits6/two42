@@ -7,7 +7,8 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { helperSentenceText, JOIN_POLICY_OPTIONS, PRIVATE_POLICY_HELPER, privacyHelper, type HelperSentence, type JoinPolicy } from "@/shared/joining";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -23,6 +24,7 @@ const ROUTE = "/g/[groupId]/settings/privacy";
 
 /** The sentence as plain text, and Invite links as a button when it names them. */
 function Helper({ sentence, onInvites }: { sentence: HelperSentence; onInvites: () => void }) {
+  const colors = useColors();
   return (
     <View style={styles.helper}>
       <Text variant="callout" color={colors.muted}>{helperSentenceText(sentence)}</Text>
@@ -55,6 +57,7 @@ export function Privacy() {
 }
 
 function PrivacyControls({ initial }: { initial: GroupPrivacy }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const [isPrivate, setIsPrivate] = useState(initial.isPrivate);

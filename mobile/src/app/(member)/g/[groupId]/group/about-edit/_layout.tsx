@@ -5,13 +5,15 @@ import { useGroup } from "@/member/GroupContext";
 import { AboutDraftProvider } from "@/screens/about/AboutDraft";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { useStackOptions } from "@/ui/stackOptions";
 
 /** Edit About: one stack sharing one draft, read once when it opens. */
 export default function AboutEditStack() {
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const options = useStackOptions();
@@ -44,6 +46,8 @@ export default function AboutEditStack() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg, backgroundColor: colors.paper },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg, backgroundColor: colors.paper },
+  }),
+);

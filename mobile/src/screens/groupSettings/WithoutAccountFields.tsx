@@ -3,7 +3,8 @@ import { StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { WithoutAccountDraft, WithoutAccountErrors } from "@/shared/memberWithoutAccount";
 import { formatPhoneAsYouType } from "@/shared/sanitize";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Field } from "@/ui/Field";
 import { Text } from "@/ui/Text";
@@ -28,6 +29,7 @@ export function WithoutAccountFields({
   onChange: (draft: WithoutAccountDraft, field: Fields) => void;
   ref?: Ref<WithoutAccountFieldsHandle>;
 }) {
+  const colors = useColors();
   const first = useRef<TextInputInstance>(null);
   const last = useRef<TextInputInstance>(null);
   const email = useRef<TextInputInstance>(null);

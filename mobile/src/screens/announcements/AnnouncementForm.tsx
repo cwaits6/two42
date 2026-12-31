@@ -8,7 +8,8 @@ import { backend } from "@/services";
 import { announcementParagraphs } from "@/shared/announcementText";
 import { PUBLISH_CHOICES, announcementStatus, publishChoiceOf, publishFields, type PublishChoice, type PublishFields } from "@/shared/announcements";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
@@ -41,6 +42,7 @@ function nextHour(now: Date): Date {
 
 /** Add announcement, or Edit announcement when `announcement` is given: the web form's fields, rules and words. */
 export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnouncement }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();

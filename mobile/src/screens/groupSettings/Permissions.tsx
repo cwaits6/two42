@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -24,6 +24,7 @@ const NEW = "new";
 
 /** Permissions: who holds which, each opening the editor, and Give permissions for anyone without. */
 export function Permissions() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const allowed = opensSection(group, "leader");

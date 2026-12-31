@@ -31,7 +31,8 @@ import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { todayIn } from "@/shared/servingDates";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -151,6 +152,7 @@ function EditFields({
   noAccount: boolean;
   isSelf: boolean;
 }) {
+  const colors = useColors();
   const { viewer } = useGroup();
   const router = useRouter();
   // A hidden person's row carries no email or phone, so this form shows and saves the name alone.

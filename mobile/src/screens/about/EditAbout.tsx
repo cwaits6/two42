@@ -7,7 +7,8 @@ import { Alert, Pressable, StyleSheet, View } from "react-native";
 import { useGroup } from "@/member/GroupContext";
 import type { LeaderEntry } from "@/shared/aboutChanges";
 import { displayName, initials } from "@/shared/names";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -23,6 +24,7 @@ import { SUMMARY_FORMATTED, summaryParagraphs } from "./aboutSummary";
 
 /** A leader's edit of the About page: the summary and the Leadership list, saved together. */
 export function EditAbout() {
+  const colors = useColors();
   const { group } = useGroup();
   const draft = useAboutDraft();
   const router = useRouter();

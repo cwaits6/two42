@@ -5,7 +5,8 @@ import { Alert, StyleSheet, View, type TextInputInstance } from "react-native";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { ColorPickerField } from "@/ui/ColorPickerField";
@@ -56,6 +57,7 @@ function CancelOnly() {
 }
 
 function LabelFields({ title, labelId, initial }: { title: string; labelId?: string; initial: Draft }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(initial);

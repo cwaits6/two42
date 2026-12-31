@@ -14,7 +14,9 @@ import { displayName, initials } from "@/shared/names";
 import { EMPTY_FILTER, filterButtonLabel, isEmptyFilter, toggleInSet } from "@/shared/rosterFilter";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
-import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { READABLE_WIDTH, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -37,6 +39,8 @@ export const CANT_LABEL = "You can't label members in this group.";
 
 /** Label members: choose people in one group, then apply or remove its labels for all of them. */
 export function LabelMembers() {
+  const colors = useColors();
+  const styles = useStyles();
   const params = useLocalSearchParams<{ group?: string; gender?: string }>();
   const { viewer, group: active } = useGroup();
   const { groups } = useMember();
@@ -220,18 +224,20 @@ export function LabelMembers() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.paper },
-  controls: { gap: space.md },
-  rosterFailed: { alignItems: "flex-start", gap: space.sm },
-  filters: { gap: space.sm, flexWrap: "wrap" },
-  bar: {
-    paddingTop: space.md,
-    paddingHorizontal: space.lg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-    backgroundColor: colors.card,
-  },
-  notice: { width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center", marginBottom: space.md },
-  barRow: { gap: space.md, width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flex: 1, backgroundColor: colors.paper },
+    controls: { gap: space.md },
+    rosterFailed: { alignItems: "flex-start", gap: space.sm },
+    filters: { gap: space.sm, flexWrap: "wrap" },
+    bar: {
+      paddingTop: space.md,
+      paddingHorizontal: space.lg,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+      backgroundColor: colors.card,
+    },
+    notice: { width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center", marginBottom: space.md },
+    barRow: { gap: space.md, width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center" },
+  }),
+);

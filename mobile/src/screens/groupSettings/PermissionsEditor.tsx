@@ -6,7 +6,8 @@ import type { PermissionPerson } from "@/data/groupSettingsBackend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -43,6 +44,7 @@ export function PermissionsEditor({
   /** Shown beside the list on a wide window, where there is no back button. */
   onCancel?: () => void;
 }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const [personId, setPersonId] = useState<string | null>(null);
   // A partly saved new grant moves its member to the holders; they stay chosen for the retry.

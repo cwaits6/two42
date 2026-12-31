@@ -11,7 +11,7 @@ import {
   type WithoutAccountDraft,
   type WithoutAccountErrors,
 } from "@/shared/memberWithoutAccount";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Screen } from "@/ui/Screen";
 import { Empty } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -34,6 +34,7 @@ export function unconfirmedMessage(draft: WithoutAccountDraft): string {
 
 /** Add member without an account: a name, and an email and phone when the leader has them. */
 export function AddWithoutAccount() {
+  const colors = useColors();
   const { group: groupId } = useLocalSearchParams<{ group?: string }>();
   const { groups } = useMember();
   const group = managedGroup(groups, groupId);

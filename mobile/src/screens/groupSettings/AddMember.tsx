@@ -9,7 +9,8 @@ import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { displayName, initials } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -25,6 +26,7 @@ import { memberAdded, rosterChanged } from "./peopleChanges";
 
 /** Add member: the people the directory shows the viewer who aren't in the group, and a member without an account. */
 export function AddMember() {
+  const colors = useColors();
   const { group: groupId } = useLocalSearchParams<{ group?: string }>();
   const { viewer, group: active } = useGroup();
   const { groups } = useMember();

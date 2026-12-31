@@ -11,7 +11,8 @@ import { FROM_INVITE_LINK, NEW_PERSON_APPROVAL_NOTE, NEW_TO_TWO42_TAG } from "@/
 import { displayName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
 import { formatInZone } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -35,6 +36,7 @@ type Waiting = { kind: "member"; request: JoinRequest } | { kind: "new"; request
 
 /** Requests to join the group, each approved or declined in place through the web's own RPC. */
 export function RequestsList() {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const allowed = managesMembers(group);
   const { state, reload, refresh, refreshing, updateData } = useLoad(

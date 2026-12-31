@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import { reactionRow, reactionTotalLabel, rowChoices, type ReactionInUse } from "@/shared/reactionUsage";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
@@ -33,6 +35,8 @@ export function ReactionRow({
   onToggle: (emoji: string) => Promise<WriteResult>;
   usage?: ReactionUsageStore;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [picking, setPicking] = useState(false);
   const [listing, setListing] = useState(false);
   // Read once per mount, so a chip never moves while the row is on screen.
@@ -134,24 +138,26 @@ export function ReactionRow({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { gap: space.sm },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  chip: {
-    minHeight: MIN_TARGET,
-    minWidth: MIN_TARGET,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.card,
-  },
-  mine: { borderColor: colors.clay, backgroundColor: colors.clayTint },
-  dim: { opacity: 0.6 },
-  total: { alignSelf: "flex-start" },
-  names: { gap: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    wrap: { gap: space.sm },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    chip: {
+      minHeight: MIN_TARGET,
+      minWidth: MIN_TARGET,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: space.xs,
+      paddingHorizontal: space.md,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.card,
+    },
+    mine: { borderColor: colors.clay, backgroundColor: colors.clayTint },
+    dim: { opacity: 0.6 },
+    total: { alignSelf: "flex-start" },
+    names: { gap: space.xs },
+  }),
+);

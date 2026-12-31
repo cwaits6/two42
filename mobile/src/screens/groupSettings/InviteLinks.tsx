@@ -10,7 +10,8 @@ import { backend } from "@/services";
 import { ASK_FIRST_HELP, ASK_FIRST_LABEL, ASK_FIRST_TAG, INVITE_STATUS_LABELS } from "@/shared/invites";
 import { EMPTY_TEXT } from "@/shared/inviteLinksCopy";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -30,6 +31,7 @@ const ROUTE = "/g/[groupId]/settings/invites";
 
 /** The group's invite links: share an active one through the share sheet, revoke it, or add one. */
 export function InviteLinks() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();

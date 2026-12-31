@@ -14,7 +14,7 @@ import {
   type ExpiryPreset,
   type UsePreset,
 } from "@/shared/invites";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Screen } from "@/ui/Screen";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
@@ -24,6 +24,7 @@ import { inviteAdded } from "./peopleChanges";
 
 /** Add invite link: how long it lasts and how many people may use it. */
 export function AddInviteLink() {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const [expiry, setExpiry] = useState<ExpiryPreset>(DEFAULT_EXPIRY_PRESET);

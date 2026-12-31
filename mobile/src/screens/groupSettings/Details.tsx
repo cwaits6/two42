@@ -11,7 +11,8 @@ import { ROWS as CALENDAR_SUBSCRIPTION_ROWS } from "@/shared/calendarSubscriptio
 import type { DetailsFields } from "@/shared/detailsChanges";
 import { GROUP_REMINDER_ITEMS } from "@/shared/eventReminders";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { ColorPickerField } from "@/ui/ColorPickerField";
 import { Field } from "@/ui/Field";
@@ -35,6 +36,7 @@ const GROUP_CHAT_HELP =
 
 /** Details: the group's name, color, calendar subscriptions, reminders, Supper club and Group chat under one Save, and the prayer team. */
 export function Details() {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const allowed = opensSection(group, "leader");
   const { state, reload } = useLoad(
@@ -66,6 +68,7 @@ export function Details() {
 }
 
 function DetailsForm({ details, messagesOn }: { details: GroupDetails; messagesOn: boolean }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const [saved, setSaved] = useState<DetailsDraft>(() => draftOf(details));
   const [draft, setDraft] = useState<DetailsDraft>(saved);
@@ -261,6 +264,7 @@ function DetailsForm({ details, messagesOn }: { details: GroupDetails; messagesO
 }
 
 export function Section({ title, help, children }: { title: string; help?: string; children: React.ReactNode }) {
+  const colors = useColors();
   return (
     <View style={styles.section}>
       <Text variant="heading" accessibilityRole="header">
