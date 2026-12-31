@@ -6,6 +6,8 @@ import type { DirectoryPerson, DirectoryRead, GroupMembership, Viewer } from "@/
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 
+import { familyChanged } from "./familyChanges";
+
 const mockViewer = { userId: "u1", orgId: "o1", timeZone: "America/Chicago" } as Viewer;
 
 jest.mock("expo-router", () => {
@@ -75,17 +77,32 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it("says on a person's entry that their family couldn't be read", async () => {
+const ruthIsParent = [
+  { parent_id: "ruth", child_id: "ava", child_gender: null, ...names("parent", "Ruth"), ...names("child", "Ava") },
+] as never;
+
+function personScreen() {
   b.directory.mockResolvedValue({ people: [ava], households: [], rosters: {}, orgName: "Sample Organization" } as unknown as DirectoryRead);
   b.liveDirectory.mockResolvedValue({ mode: "off" });
-  b.visibleFamilyLinks
-    .mockRejectedValueOnce(new Error("down"))
-    .mockResolvedValue([{ parent_id: "ruth", child_id: "ava", child_gender: null, ...names("parent", "Ruth"), ...names("child", "Ava") }] as never);
-  await failsThenShows(
+  return (
     <GroupContext.Provider value={{ viewer: mockViewer, group }}>
       <PersonScreen />
-    </GroupContext.Provider>,
+    </GroupContext.Provider>
   );
+}
+
+it("says on a person's entry that their family couldn't be read", async () => {
+  b.visibleFamilyLinks.mockRejectedValueOnce(new Error("down")).mockResolvedValue(ruthIsParent);
+  await failsThenShows(personScreen());
+});
+
+it("drops a removed family link from an entry that is already open", async () => {
+  b.visibleFamilyLinks.mockResolvedValueOnce(ruthIsParent).mockResolvedValue([]);
+  await render(personScreen());
+  expect(await screen.findByText("Ruth Faker")).toBeTruthy();
+  await act(async () => familyChanged());
+  expect(screen.queryByText("Ruth Faker")).toBeNull();
+  expect(screen.getByText("Ava Mockingham")).toBeTruthy();
 });
 
 it("says so in How others see you", async () => {

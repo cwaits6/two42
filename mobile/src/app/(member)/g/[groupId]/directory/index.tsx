@@ -381,7 +381,7 @@ export default function Directory() {
                     dates={paneDates(groupDates.dates, openPerson.id, openFrom, scopedGroupId)}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveFromDirectory(directory, {
-                      group: groups.find((g) => g.groupId === (openFrom ?? contactGroupId)) ?? null,
+                      group: groups.find((g) => g.groupId === (openFrom || contactGroupId)) ?? null,
                       timeZone: viewer.timeZone,
                     })}
                     onMessage={messagePerson(openPerson.id)}
