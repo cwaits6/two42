@@ -13,19 +13,20 @@ appId: app.two42.mobile
     file: open-tab.yaml
     env:
       TAB: tab-directory
+# The filter's count shows once the list has loaded. Which people fit under it depends on the group.
 - runFlow:
     when:
       true: ${SHOT.includes('largest-text')}
     commands:
       - scrollUntilVisible:
           element:
-            text: "Caleb Dummyfield.*|Ava Sampleton.*"
+            text: "All \\([0-9]+\\)"
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 50
           centerElement: true
 - extendedWaitUntil:
-    visible: "Caleb Dummyfield.*|Ava Sampleton.*"
+    visible: "All \\([0-9]+\\)"
     timeout: 60000
 - tapOn: "Add member"
 - runFlow:
