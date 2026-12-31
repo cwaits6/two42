@@ -47,6 +47,10 @@ The staging address answered a signed-out request. Turn Vercel Authentication on
 
 Free Supabase projects pause after about a week without activity. Restore the staging project in the Supabase dashboard, then run **Deploy staging** again from `main`.
 
+## A deploy fails at "Open the sign-in page"
+
+The new build's pages load, but the page doesn't start or the browser blocks its scripts, so nobody could sign in. The website stays on the version before it. Run `node scripts/release/site-starts.mjs` with the new deployment's address to repeat the check, or open that address and read the browser's console. A message about the Content Security Policy means the build's scripts don't carry the code the policy asks for. Fix it and deploy again. If the page opens normally, run the failed jobs again.
+
 ## A release is out but the website still shows the one before
 
 With `APP_STORE_GATE` on, the website of a release that changed the iPhone app waits until that version is live on the App Store ([Hold the website for the App Store](/docs/run/deploy#hold-the-website-for-the-app-store)). The release's **Deploy release** summary says the website is waiting for the App Store version. Open the latest **Release web when the app is live** run under Actions; its notice says what it found:
