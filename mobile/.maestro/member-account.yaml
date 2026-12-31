@@ -64,31 +64,18 @@ appId: app.two42.mobile
     visible: "Added Ann Lee."
     timeout: 30000
 - tapOn: "Done"
-- runFlow:
-    when:
-      true: ${SHOT.includes('largest-text')}
-    commands:
-      - scrollUntilVisible:
-          element:
-            text: "Caleb Dummyfield.*|Ava Sampleton.*"
-          direction: DOWN
-          timeout: 60000
-          visibilityPercentage: 50
-          centerElement: true
-- extendedWaitUntil:
-    visible: "Caleb Dummyfield.*|Ava Sampleton.*"
-    timeout: 30000
+# Each person added moves the ones after them down, so look for the new member themselves.
+- scrollUntilVisible:
+    element:
+      text: "Ann Lee.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
 - runFlow:
     when:
       true: ${ROLE == 'leader'}
     commands:
-      - scrollUntilVisible:
-          element:
-            text: "Ann Lee.*"
-          direction: DOWN
-          timeout: 60000
-          visibilityPercentage: 100
-          centerElement: true
       - tapOn: "Ann Lee.*"
       - extendedWaitUntil:
           visible:
