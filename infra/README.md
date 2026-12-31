@@ -6,7 +6,8 @@ two42 uses Google Cloud for one optional thing: address suggestions and event ma
 |---|---|
 | [`google-bootstrap`](google-bootstrap) | A project linked to your billing account, the APIs the setup needs, and a private, versioned bucket for the state |
 | [`google-maps`](google-maps) | The three Google Maps APIs, one key limited to them, and daily limits that stay inside Google's free usage |
-| [`setup-google.sh`](setup-google.sh) | Runs both from your computer and moves the state into the bucket |
+| [`google-budget`](google-budget) | Emails to the billing admins at 50%, 90% and 100% of a monthly amount |
+| [`setup-google.sh`](setup-google.sh) | Runs all of these from your computer and moves the state into the bucket |
 
 Vercel, Supabase and Resend are not set up here. See [Deploy](https://docs.two42.io/docs/run/deploy).
 
@@ -31,7 +32,8 @@ infra/setup-google.sh \
   --dir ../my-infrastructure \
   --project-id my-church-two42 \
   --state-bucket my-church-two42-state \
-  --billing-account 012345-6789AB-CDEF01
+  --billing-account 012345-6789AB-CDEF01 \
+  --alert-email you@example.com
 ```
 
 Add `--org-id NUMBER` if you have an organization. Add `--plan-only` to see the first plan without changing anything.
@@ -45,11 +47,20 @@ The script:
 
 It shows each plan and waits for you to type `yes`. If it stops partway, run the same command again.
 
+### Emails
+
+| Email | When | Option |
+|---|---|---|
+| A daily limit is close | 80% of a Google Maps limit was used in the last 24 hours | `--alert-email`, off unless you set it |
+| You are spending money | Spending in this project reaches 50%, 90% or 100% of the monthly amount | `--monthly-budget`, 1 unless you change it, 0 for none |
+
+The first tells you when to think about raising a limit. The second is a safety net: with the default limits, spending should stay at zero. Neither one stops anything. The daily limits do that.
+
 ### If you already have a project or a bucket
 
 | You have | Add | What changes |
 |---|---|---|
-| A project with billing attached | `--existing-project` | The project is used as it is, and `--billing-account` is not needed |
+| A project with billing attached | `--existing-project` | The project is used as it is, and `--billing-account` is needed only for the spending email |
 | A bucket for state | `--existing-bucket` | No bucket is made, and the state goes under `two42/` in yours from the start |
 
 Keep an existing bucket private and turn on versioning. The script doesn't change its settings.

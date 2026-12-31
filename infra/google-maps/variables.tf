@@ -30,3 +30,20 @@ variable "daily_limits" {
   default  = {}
   nullable = false
 }
+
+variable "alert_email" {
+  description = "Address that gets an email when a daily limit is close. Leave null for no alert."
+  type        = string
+  default     = null
+}
+
+variable "alert_at_percent" {
+  description = "How much of a daily limit is used when the email goes out."
+  type        = number
+  default     = 80
+
+  validation {
+    condition     = var.alert_at_percent > 0 && var.alert_at_percent <= 100
+    error_message = "Use a percentage from 1 to 100."
+  }
+}

@@ -14,6 +14,9 @@ Usage: infra/setup-google.sh --dir DIR --project-id ID --state-bucket NAME [opti
   --billing-account ID   Required for a new project (gcloud billing accounts list)
   --org-id NUMBER        Organization for a new project, if you have one (gcloud organizations list)
   --region REGION        Where a new bucket goes. Default: us-east1
+  --alert-email EMAIL    Address to email when a daily Google Maps limit is close
+  --monthly-budget N     Email the billing admins as spending nears N a month. Default: 1.
+                         0 turns it off. Needs --billing-account
   --existing-project     Use a project that already exists and has billing attached
   --existing-bucket      Use a bucket that already exists
   --plan-only            Show the first plan and stop, without changing Google Cloud
@@ -23,12 +26,12 @@ USAGE
 die() { echo "Error: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
 
-dir="" project_id="" bucket="" billing="" org="" region="us-east1"
+dir="" project_id="" bucket="" billing="" org="" region="us-east1" alert_email="" budget=1
 create_project=true create_bucket=true plan_only=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dir | --project-id | --state-bucket | --billing-account | --org-id | --region)
+    --dir | --project-id | --state-bucket | --billing-account | --org-id | --region | --alert-email | --monthly-budget)
       [ $# -ge 2 ] || die "$1 needs a value."
       case "$1" in
         --dir) dir=$2 ;;
@@ -37,6 +40,8 @@ while [ $# -gt 0 ]; do
         --billing-account) billing=$2 ;;
         --org-id) org=$2 ;;
         --region) region=$2 ;;
+        --alert-email) alert_email=$2 ;;
+        --monthly-budget) budget=$2 ;;
       esac
       shift 2
       ;;
@@ -59,6 +64,8 @@ fi
 [[ $region =~ ^[A-Za-z0-9-]+$ ]] || die "That is not a valid region."
 [[ -z $org || $org =~ ^[0-9]+$ ]] || die "--org-id is a number."
 [[ -z $billing || $billing =~ ^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$ ]] || die "--billing-account looks like 012345-6789AB-CDEF01."
+[[ -z $alert_email || $alert_email =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "--alert-email is not an email address."
+[[ $budget =~ ^(0|[1-9][0-9]{0,8})$ ]] || die "--monthly-budget is a whole number."
 if $create_project && [ -z "$billing" ]; then die "A new project needs --billing-account."; fi
 
 if command -v tofu >/dev/null; then tf=tofu
@@ -136,6 +143,26 @@ module "bootstrap" {
 }
 HCL
 
+if [ -n "$billing" ] && [ "$budget" -ne 0 ]; then
+  write bootstrap/budget.tf <<HCL
+# Google takes budget requests only through a project with the Budget API on.
+provider "google" {
+  alias                 = "project"
+  billing_project       = "$project_id"
+  user_project_override = true
+}
+
+module "budget" {
+  source    = "git::https://github.com/cwaits6/two42.git//infra/google-budget?ref=$commit"
+  providers = { google = google.project }
+
+  billing_account = "$billing"
+  project_number  = module.bootstrap.project_number
+  monthly_amount  = $budget
+}
+HCL
+fi
+
 write maps/main.tf <<HCL
 provider "google" {
   project               = "$project_id"
@@ -146,6 +173,15 @@ provider "google" {
 module "maps" {
   source     = "git::https://github.com/cwaits6/two42.git//infra/google-maps?ref=$commit"
   project_id = "$project_id"
+
+  alert_email = $([ -n "$alert_email" ] && echo "\"$alert_email\"" || echo null)
+
+  # Most requests a day. These stay inside Google's free usage.
+  daily_limits = {
+    suggestions = 300
+    addresses   = 30
+    maps        = 300
+  }
 }
 
 output "maps_server_api_key" {

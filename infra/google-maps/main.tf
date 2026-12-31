@@ -41,7 +41,7 @@ locals {
 }
 
 resource "google_project_service" "maps" {
-  for_each = setunion(local.apis, ["cloudquotas.googleapis.com"])
+  for_each = setunion(local.apis, ["cloudquotas.googleapis.com", "monitoring.googleapis.com"])
 
   project = var.project_id
   service = each.value

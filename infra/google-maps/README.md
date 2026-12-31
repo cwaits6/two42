@@ -42,6 +42,20 @@ To raise a limit, and accept that it can cost money:
 daily_limits = { maps = 1000 }
 ```
 
+### What going over costs
+
+Google's prices in December 2026, for each 1,000 requests above the free amount, up to 100,000 a month:
+
+| What | Price |
+|---|---|
+| Suggestions, when the person doesn't pick one | $2.83 |
+| Picking a suggestion | $25.00 |
+| Showing a map | $7.00 ($5.00 geocoding and $2.00 map) |
+
+### Get an email before a limit is reached
+
+Set `alert_email`, and Google Cloud sends an email when 80% of a limit was used in the last 24 hours. `alert_at_percent` changes the 80. The alert is free today. Google's [price list](https://cloud.google.com/products/observability/pricing) has a charge from September 2027, about $0.70 a month with the default limits. Leave `alert_email` unset to go without.
+
 Requests two42 never makes, such as photos and nearby search, are set to 0.
 
 ## Set it up

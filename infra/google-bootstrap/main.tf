@@ -12,9 +12,16 @@ resource "google_project" "this" {
   deletion_policy = "PREVENT"
 }
 
+data "google_project" "existing" {
+  count = var.create_project ? 0 : 1
+
+  project_id = var.project_id
+}
+
 resource "google_project_service" "needed" {
   for_each = toset([
     "apikeys.googleapis.com",
+    "billingbudgets.googleapis.com",
     "cloudbilling.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "iam.googleapis.com",
