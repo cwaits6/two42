@@ -18,6 +18,9 @@ export default defineConfig({
   use: {
     baseURL,
     trace: "on-first-retry",
+    // Without passkeys a password sign-in goes straight on, not to the offer
+    // of one; passkey-sign-in.spec.ts turns them back on for itself.
+    launchOptions: { args: ["--disable-blink-features=WebAuth"] },
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   // Set E2E_BASE_URL to run against a server that is already up; the church

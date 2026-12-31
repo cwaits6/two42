@@ -3,15 +3,20 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { normalizeEmail } from "@/lib/sanitize";
+import { DeletePasskeysOffer } from "@/components/passkeys/DeletePasskeysOffer";
+import { usePasskeysOn } from "@/components/passkeys/usePasskeysOn";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
 import { FieldError, invalidFieldProps } from "@/components/ui/field-error";
 import { failureMessage } from "@/lib/errorCopy";
-import { Check, KeyRound, Mail } from "lucide-react";
+import { Check, Fingerprint, KeyRound, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { logError } from "@/lib/log";
+import { PASSKEY_COPY } from "@/lib/auth/passkeys";
 import { signOutOtherSessions } from "@/lib/auth/signOutOtherSessions";
 import { passwordResetRedirect } from "@/lib/auth/passwordReset";
 
@@ -82,6 +87,8 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
   const [resetBusy, setResetBusy] = useState(false);
   const [resetNotice, setResetNotice] = useState<ResetNotice>(null);
   const [resetSentAt, setResetSentAt] = useState<number | null>(null);
+  const [passwordChanged, setPasswordChanged] = useState(false);
+  const passkeys = usePasskeysOn();
   const supabase = createClient();
 
   // Focus waits for the render that ties the message to the field, so a
@@ -187,6 +194,7 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
     setConfirmPassword("");
     setPanel("none");
     toast.success("Password changed.");
+    setPasswordChanged(true);
   };
 
   const handleEmailChange = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -243,7 +251,15 @@ export function SignInSecurityCard({ currentEmail }: SignInSecurityCardProps) {
             <Mail className="mr-2 h-5 w-5" aria-hidden="true" />
             Change email
           </Button>
+          {passkeys?.on && (
+            // A plain link: that page needs a full page load to be let make a passkey.
+            <a href="/settings/passkeys" className={cn(buttonVariants({ variant: "outline" }))}>
+              <Fingerprint className="mr-2 h-5 w-5" aria-hidden="true" />
+              {PASSKEY_COPY.title}
+            </a>
+          )}
         </div>
+        {passwordChanged && <DeletePasskeysOffer onDone={() => setPasswordChanged(false)} />}
 
         {panel === "password" && (
           <form

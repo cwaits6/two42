@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.two42'
+version = '0.1.0'
+
+android {
+  namespace "app.two42.credentials"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  implementation "androidx.credentials:credentials:1.6.0"
+  // Android 9 to 13 reach a password app only through Google Play services.
+  implementation "androidx.credentials:credentials-play-services-auth:1.6.0"
+  implementation "com.google.android.gms:play-services-base:18.5.0"
+}

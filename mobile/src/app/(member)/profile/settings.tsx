@@ -11,10 +11,13 @@ import {
   type ResetNotice,
 } from "@/auth/account";
 import { useViewer } from "@/member/MemberContext";
+import { DeletePasskeysOffer } from "@/screens/passkeys/DeletePasskeysOffer";
+import { PASSKEY_COPY } from "@/screens/passkeys/passkeyCopy";
 import { settingsNotice } from "@/screens/account/settingsNotice";
 import { BACKUP_COPY } from "@/screens/messages/backup/copy";
 import { useMessagesEnabled } from "@/screens/messages/messagesState";
 import { shareDataFile } from "@/screens/account/shareDataFile";
+import { usePasskeysReady } from "@/screens/passkeys/usePasskeysReady";
 import { account, backend, session } from "@/services";
 import { DOWNLOAD_COVERS, DOWNLOAD_LEAVES_OUT } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
@@ -48,6 +51,9 @@ export default function Settings() {
   const [downloading, setDownloading] = useState(false);
   const [dataFailure, setDataFailure] = useState<string | null>(null);
   const downloadRunning = useRef(false);
+  const passkeys = usePasskeysReady();
+  // Counts password changes, so each one asks about the passkeys again.
+  const [changed, setChanged] = useState({ count: 0, asking: false });
   const messagesOn = useMessagesEnabled(viewer);
 
   useFocusEffect(
@@ -105,6 +111,9 @@ export default function Settings() {
             {done}
           </Text>
         ) : null}
+        {changed.asking ? (
+          <DeletePasskeysOffer key={changed.count} onDone={() => setChanged((now) => ({ ...now, asking: false }))} />
+        ) : null}
         {state.status === "ready" ? (
           <>
             <Card style={styles.card}>
@@ -112,35 +121,42 @@ export default function Settings() {
               <Text variant="body" color={colors.subtle}>
                 You’re signed in as <Text variant="bodyStrong">{state.data}</Text>
               </Text>
-              <AdaptiveRow style={styles.actions}>
-                <Button
-                  kind="secondary"
-                  label="Change password"
-                  accessibilityState={{ expanded: panel === "password" }}
-                  onPress={() => toggle("password")}
-                />
-                <Button
-                  kind="secondary"
-                  label="Change email"
-                  accessibilityState={{ expanded: panel === "email" }}
-                  onPress={() => toggle("email")}
-                />
-              </AdaptiveRow>
-              {panel === "password" ? (
-                <PasswordForm
-                  signInEmail={state.data}
-                  onCancel={close}
-                  onDone={() => finish("password", opened, accountMessages.passwordChanged)}
-                />
-              ) : null}
-              {panel === "email" ? (
-                <EmailForm
-                  signInEmail={state.data}
-                  onCancel={close}
-                  onDone={() => finish("email", opened, accountMessages.emailLinksSent)}
-                />
-              ) : null}
             </Card>
+            <RowGroup>
+              <Row label="Change password" expanded={panel === "password"} onPress={() => toggle("password")} testID="change-password" />
+              <Row label="Change email" expanded={panel === "email"} onPress={() => toggle("email")} testID="change-email" />
+              {passkeys?.on ? (
+                <Row
+                  label={PASSKEY_COPY.title}
+                  testID="open-passkeys"
+                  onPress={() => {
+                    setDone(null);
+                    router.push("/profile/passkeys" as Href);
+                  }}
+                />
+              ) : null}
+            </RowGroup>
+            {panel !== "none" ? (
+              <Card style={styles.card}>
+                {panel === "password" ? (
+                  <PasswordForm
+                    signInEmail={state.data}
+                    onCancel={close}
+                    onDone={() => {
+                      finish("password", opened, accountMessages.passwordChanged);
+                      setChanged(({ count }) => ({ count: count + 1, asking: true }));
+                    }}
+                  />
+                ) : null}
+                {panel === "email" ? (
+                  <EmailForm
+                    signInEmail={state.data}
+                    onCancel={close}
+                    onDone={() => finish("email", opened, accountMessages.emailLinksSent)}
+                  />
+                ) : null}
+              </Card>
+            ) : null}
           </>
         ) : null}
         <Card style={styles.card} testID="appearance">

@@ -37,6 +37,7 @@ export const pushDevices = created.push;
 
 export const session = createSessionStore(backend.auth, {
   redirectTo: RESET_REDIRECT,
+  passkeySignIn: () => backend.passkeys.signIn(),
   beforeSignOut: async ({ deleteMessages }) => {
     try {
       return await unregisterThisDevice(pushDevices);
@@ -70,6 +71,7 @@ forgetOnSignOut(session, activeGroup);
 forgetOnSignOut(session, { clear: async () => forgetReportTarget() });
 forgetOnSignOut(session, { clear: async () => forgetSharedFiles() });
 forgetOnSignOut(session, { clear: forgetMessagesAnswer });
+forgetOnSignOut(session, { clear: async () => backend.passkeys.forgetSignIn() });
 forgetOnSignOut(session, { clear: async () => forgetLockAnswer() });
 
 sweepMessages(

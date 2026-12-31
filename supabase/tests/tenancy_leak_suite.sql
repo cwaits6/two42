@@ -403,8 +403,8 @@ begin
     values (_org, 'message-photos', _org || '/messages/' || _conversation || '/gone.bin');
   insert into public.removed_device_sends (org_id, profile_id, sent)
     values (_org, _owner, 1);
-  insert into public.messages_backups (org_id, profile_id, key_id, ciphertext)
-    values (_org, _owner, gen_random_uuid(), convert_to(_tag || ' backup', 'utf8'));
+  insert into public.messages_backups (org_id, profile_id, key_id, ciphertext, passkey_id, passkey_sealed_key)
+    values (_org, _owner, gen_random_uuid(), convert_to(_tag || ' backup', 'utf8'), _tag, '\x01');
   insert into public.messages_backup_tries (org_id, profile_id)
     values (_org, _owner);
 end;

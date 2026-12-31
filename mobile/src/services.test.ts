@@ -27,6 +27,7 @@ jest.mock("@/data/supabaseBackend", () => ({
     forgetMessages: jest.fn(async () => undefined),
     sweepMessages: jest.fn(async () => undefined),
     webSignInUrl: jest.fn(),
+    passkeys: { signIn: jest.fn(async () => ({ ok: true })), forgetSignIn: jest.fn() },
   }),
 }));
 jest.mock("@/push/devices", () => ({ createPushDevices: () => null }));
@@ -86,6 +87,11 @@ describe("a person's messages, as the app wires them", () => {
     await session.forgetHere();
     expect(forget.mock.calls).toEqual([["ann"]]);
     expect(leave).not.toHaveBeenCalled();
+  });
+
+  it("drops what a passkey sign-in left in memory once the person is signed out", () => {
+    mockAuth.listener!("SIGNED_OUT", null);
+    expect(backend.passkeys.forgetSignIn).toHaveBeenCalled();
   });
 
   it("looks for a sign-in that ended on each change of session and each return to the front", () => {

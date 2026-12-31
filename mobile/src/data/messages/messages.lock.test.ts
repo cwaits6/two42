@@ -1,3 +1,4 @@
+import { createPasskeyBackend, type PasskeyDb } from "@/auth/passkeys";
 import { shareKeyName, type MessageShare } from "@/push/messageShare";
 import type { Viewer } from "@/data/types";
 
@@ -5,6 +6,8 @@ import { backupKeyName } from "./backup";
 import { storeKeyName } from "./device";
 import { createMessages, type MessagesDeps } from "./index";
 import { LOCK_DAYS_MS, OPEN_REASON } from "./lock";
+import type { Passkeys } from "./passkey";
+import { fakePasskeys } from "./testPasskeys";
 import { fakeChurch, phone, settled } from "./testWorld";
 
 const ANN = "a0000000-0000-4000-8000-000000000001";
@@ -872,7 +875,7 @@ describe("the answers to the offers to restore, on a phone with no messages yet"
 
 describe("someone else on the same phone", () => {
   /** Ben's Messages on `folder`'s phone: the app process Ann used, or a phone nobody used. */
-  function bensApp(c: Awaited<ReturnType<typeof talking>>["c"], on: Phone) {
+  function bensApp(c: Awaited<ReturnType<typeof talking>>["c"], on: Phone, passkeys: Passkeys | null = null) {
     on.signsIn(BEN);
     const own = c.serverFor(BEN).server;
     const viewer = { ...on.viewer, userId: BEN, firstName: "Ben", lastName: "Ortiz" } as Viewer;
@@ -881,7 +884,7 @@ describe("someone else on the same phone", () => {
       server: own,
       mls: on.mls,
       folder: on.folder,
-      passkeys: null,
+      passkeys,
       lock: on.lock.native,
       saved: async () => on.saved.value,
       signInState: async () => "ended",
@@ -921,6 +924,45 @@ describe("someone else on the same phone", () => {
     expect(used.ann.folder.files.get(`locks/${ANN}/sealed`)).toBe(sealed);
   });
 
+  it("gets the same after signing in with a passkey, even with one of hers in the password app", async () => {
+    const answers = [];
+    for (const who of ["used", "clean"]) {
+      const used = await talking();
+      const f = fakePasskeys();
+      used.ann.passkeys.value = f.passkeys();
+      const a = used.ann.restart();
+      await a.turnOnBackup(used.ann.viewer, "passkey");
+      await signOut(used.ann, a);
+      const on = who === "used" ? used.ann : phone(used.c, ANN, 5);
+      const locks = () => [...used.ann.folder.files].filter(([name]) => name.startsWith(`locks/${ANN}`));
+      const [sealed, backup] = [locks(), used.c.backups.get(ANN)];
+
+      await f.passkeys().add();
+      const bens = f.passkeys();
+      await expect(bens.signIn()).resolves.toEqual({ ok: true });
+      const { viewer, messages } = bensApp(used.c, on, bens);
+      await messages.sweepMessages();
+      await messages.restoreAfterSignIn(viewer);
+      const db = { auth: { passkey: { delete: jest.fn() } }, rpc: jest.fn(async () => ({ data: true, error: null })) };
+      const account = createPasskeyBackend(db as unknown as PasskeyDb, bens, messages, { url: "", key: "" });
+      answers.push({
+        lock: await messages.unlockMessages(viewer, false),
+        backup: await messages.backupOnHere(viewer),
+        offer: await account.claimOffer(viewer),
+        asked: db.rpc.mock.calls,
+        home: await messages.offerRestoreOnHome(viewer),
+        notices: await messages.messagesNotices(viewer),
+        choice: await messages.signOutChoice(BEN),
+      });
+      expect(used.ann.lock.prompts).toEqual([]);
+      expect(f.native.usePasskey).not.toHaveBeenCalled();
+      expect(locks()).toEqual(sealed);
+      expect(used.c.backups.get(ANN)).toBe(backup);
+    }
+    expect(answers[0]).toEqual(answers[1]);
+    expect(answers[0]).toMatchObject({ lock: "open", backup: false, offer: true, home: false, choice: "none" });
+  });
+
   it("locks what the first person's ended sign-in left when the second signs in", async () => {
     const { c, ann } = await talking();
     ann.restart();
@@ -928,6 +970,160 @@ describe("someone else on the same phone", () => {
     await messages.sweepMessages();
     expect(isLocked(ann)).toBe(true);
     expect(readable(ann)).toEqual([]);
+  });
+});
+
+describe("signing in with a passkey while messages are locked here", () => {
+  /** Ann, signed out with her messages locked and a backup her passkey opens. */
+  async function lockedOut() {
+    const world = await talking();
+    const f = fakePasskeys();
+    const passkeys = (world.ann.passkeys.value = f.passkeys());
+    const a = world.ann.restart();
+    const made = await a.turnOnBackup(world.ann.viewer, "passkey");
+    if (!made.ok) throw new Error("not on");
+    await signOut(world.ann, a);
+    f.native.usePasskey.mockClear();
+    const db = { auth: { passkey: { delete: jest.fn(async () => ({ error: null })) } }, rpc: jest.fn(async () => ({ data: true, error: null })) };
+    const account = createPasskeyBackend(db as unknown as PasskeyDb, passkeys, a, { url: "", key: "" });
+    const kept = () => ({
+      lock: [...world.ann.folder.files].filter(([name]) => name.startsWith(`locks/${ANN}/`)),
+      backup: world.c.backups.get(ANN),
+      keyId: world.c.backupKeys.get(ANN),
+      passkeys: world.c.backupPasskeys.get(ANN),
+    });
+    return { ...world, a, f, db, account, kept, key: made.key };
+  }
+
+  /** The passkey sheet, then what the member area does as it opens: the prompt, and the try to restore. */
+  async function signIn({ ann, a, account }: Pick<Awaited<ReturnType<typeof lockedOut>>, "ann" | "a" | "account">) {
+    await expect(account.signIn()).resolves.toEqual({ ok: true });
+    ann.signsIn();
+    const [lock] = await Promise.all([a.unlockMessages(ann.viewer, false), a.restoreAfterSignIn(ann.viewer)]);
+    return lock;
+  }
+
+  it("asks for the passkey and then once for the lock, and restores nothing", async () => {
+    const world = await lockedOut();
+    const { ann, a, f, id, key } = world;
+    const fetched = jest.spyOn(ann.server, "fetchBackup");
+    await expect(signIn(world)).resolves.toBe("open");
+    expect(f.native.signIn).toHaveBeenCalledTimes(1);
+    expect(f.native.usePasskey).not.toHaveBeenCalled();
+    expect(ann.lock.prompts).toHaveLength(1);
+    expect(fetched).not.toHaveBeenCalled();
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
+    await expect(a.backupKey(ann.viewer)).resolves.toMatchObject({ ok: true, key });
+    await expect(a.offerRestoreOnHome(ann.viewer)).resolves.toBe(false);
+  });
+
+  it("loses nothing when the passkey sheet is canceled", async () => {
+    const world = await lockedOut();
+    const { ann, a, f, account, kept, id } = world;
+    const before = kept();
+    f.behaves.next.push({ result: "declined" });
+    await expect(account.signIn()).resolves.toEqual({ ok: false, why: "cancelled" });
+    await a.sweepMessages();
+    expect(kept().lock.map(([name]) => name)).toEqual(before.lock.map(([name]) => name));
+    expect({ ...kept(), lock: null }).toEqual({ ...before, lock: null });
+    expect(ann.lock.prompts).toEqual([]);
+    await expect(signIn(world)).resolves.toBe("open");
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+  });
+
+  it("loses nothing when the lock's prompt is canceled, and offers no restore and no passkey meanwhile", async () => {
+    const world = await lockedOut();
+    const { ann, a, f, db, account, kept, id } = world;
+    const before = kept();
+    ann.lock.answers.push("declined");
+    await expect(signIn(world)).resolves.toBe("locked");
+    expect(kept()).toEqual(before);
+    expect(ann.passkeys.value!.takeSignIn()).toBeNull();
+    await expect(a.offerRestoreOnHome(ann.viewer)).resolves.toBe(false);
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe("locked");
+    await expect(account.claimOffer(ann.viewer)).resolves.toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect(ann.lock.prompts).toHaveLength(1);
+    expect(f.native.usePasskey).not.toHaveBeenCalled();
+
+    await expect(a.unlockMessages(ann.viewer, true)).resolves.toBe("open");
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe(true);
+    await expect(account.claimOffer(ann.viewer)).resolves.toBe(true);
+  });
+
+  it("deletes a passkey without touching the locked messages or the backup, signed in or out", async () => {
+    const world = await lockedOut();
+    const { ann, a, f, db, account, kept, id, key } = world;
+    ann.lock.answers.push("declined");
+    await signIn(world);
+    const before = kept();
+    await expect(account.delete(f.registered)).resolves.toBe(true);
+    f.registered.splice(0);
+    expect(db.auth.passkey.delete).toHaveBeenCalledTimes(1);
+    expect(kept()).toEqual(before);
+
+    await expect(a.unlockMessages(ann.viewer, true)).resolves.toBe("open");
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+    await expect(a.backupKey(ann.viewer)).resolves.toMatchObject({ ok: true, key });
+    await signOut(ann, a);
+    // The password app still has it, so it can still be offered; it just signs nobody in.
+    await expect(account.signIn()).resolves.toEqual({ ok: false, why: "deleted" });
+    expect(isLocked(ann)).toBe(true);
+    ann.signsIn();
+    await expect(a.unlockMessages(ann.viewer, false)).resolves.toBe("open");
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+  });
+
+  it("adds a passkey that opens no backup while they are locked, and says so; once open, the next one does", async () => {
+    const world = await lockedOut();
+    const { ann, a, f, account, kept } = world;
+    ann.lock.answers.push("declined");
+    await signIn(world);
+    const before = kept();
+    // As if the first passkey were gone from the password app, which then makes another.
+    f.kept.clear();
+    await expect(account.add(ann.viewer)).resolves.toEqual({ ok: true, opensBackup: false });
+    expect(kept()).toEqual(before);
+    await a.unlockMessages(ann.viewer, true);
+    f.kept.clear();
+    await expect(account.add(ann.viewer)).resolves.toEqual({ ok: true, opensBackup: true });
+    expect(kept().passkeys).toHaveLength(2);
+  });
+
+  it("restores the backup with the same passkey when the lock can no longer be opened", async () => {
+    const world = await lockedOut();
+    const { ann, a, f, id } = world;
+    ann.lock.removePasscode();
+    ann.lock.passcode.value = "set";
+    await expect(signIn(world)).resolves.toBe("open");
+    expect(ann.lock.prompts).toEqual([]);
+    expect(f.native.usePasskey).not.toHaveBeenCalled();
+    expect(textsIn(ann, id)).toEqual(["Hello Ann"]);
+    await expect(a.backupStatus(ann.viewer)).resolves.toEqual({ state: "on", passkeys: 1 });
+    await expect(a.offerRestoreOnHome(ann.viewer)).resolves.toBe(false);
+  });
+
+  it("doesn't take a backup that can't be checked for none: the offer isn't used up, and an added passkey says it opens none", async () => {
+    const world = await lockedOut();
+    const { ann, a, f, db, account } = world;
+    ann.lock.answers.push("declined");
+    await signIn(world);
+    const checked = jest.spyOn(ann.server, "storedBackup").mockResolvedValue(null);
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe("locked");
+    expect(checked).toHaveBeenCalled();
+    await expect(account.claimOffer(ann.viewer)).resolves.toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
+    f.kept.clear();
+    await expect(account.add(ann.viewer)).resolves.toEqual({ ok: true, opensBackup: false });
+  });
+
+  it("knows there is no backup to open when none is stored", async () => {
+    const { ann, a } = await talking();
+    await signOut(ann, a);
+    ann.signsIn();
+    await expect(a.backupOnHere(ann.viewer)).resolves.toBe(false);
   });
 });
 

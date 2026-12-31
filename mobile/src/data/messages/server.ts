@@ -131,7 +131,7 @@ export type MessagesServer = {
    * `onJoined` runs each time the channel joins or joins again. Returns the stop.
    */
   subscribe(profileId: string, onRows: (conversationId: string) => void, onJoined?: () => void): () => void;
-  /** Which key the person's stored backup is sealed with, and that key sealed for their passkey if one opens it; null when it couldn't be read. */
+  /** Which key the person's stored backup is sealed with, and that key sealed for each passkey that opens it; null when it couldn't be read. */
   storedBackup(orgId: string, profileId: string): Promise<StoredBackup | "none" | null>;
   /**
    * Stores the sealed backup in place of the last one, only while that one is
@@ -142,18 +142,20 @@ export type MessagesServer = {
   /**
    * Stores a backup sealed with a new key when none is stored, or in place of one whose key id is in
    * `over`: `changed`, with nothing written, when any other is there, `refused` when the server said
-   * no, `unknown` when no answer came, so the write may have been stored. `passkey` goes in the same
-   * write; null leaves the backup with no passkey that opens it.
+   * no, `unknown` when no answer came, so the write may have been stored. `passkeys` go in the same
+   * write, and no other passkey opens the new backup. With `asked`, it is `changed` too when a passkey
+   * not in that list opens the one stored.
    */
   replaceBackup(
     orgId: string,
     profileId: string,
     keyId: string,
     sealed: Uint8Array,
-    passkey: SealedKey | null,
+    passkeys: SealedKey[],
     over: string[],
+    asked?: string[],
   ): Promise<"saved" | "changed" | "refused" | "unknown">;
-  /** Writes the sealed key and its passkey's id beside a stored backup that `keyId` still names. False when nothing was written. */
+  /** Lets this passkey open the stored backup while `keyId` still names it, and leaves every other passkey's copy alone. False when nothing was written. */
   savePasskey(orgId: string, profileId: string, keyId: string, passkey: SealedKey): Promise<boolean>;
   /**
    * The sealed backup and its key's id, counted by the server as a try;
@@ -168,7 +170,7 @@ export type MessagesServer = {
   deleteBackup(orgId: string, profileId: string, keyIds: string[]): Promise<"gone" | "another" | null>;
 };
 
-export type StoredBackup = { keyId: string; passkey: SealedKey | null };
+export type StoredBackup = { keyId: string; passkeys: SealedKey[] };
 
 type Failure = { code?: string } | null;
 
@@ -187,8 +189,6 @@ async function bounded<T>(request: (signal: AbortSignal) => PromiseLike<T>): Pro
 
 /** A Postgres or PostgREST code: the server answered and refused. Anything else may have been stored. */
 const ANSWERED = /^([0-9A-Z]{5}|PGRST\d+)$/;
-/** An insert that found a row already there. */
-const TAKEN = "23505";
 
 /** Below the API's row cap, so a page that comes back full is known to be one. */
 const PENDING_ROWS = 500;
@@ -248,16 +248,25 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
 
   async function storedBackup(orgId: string, profileId: string): Promise<StoredBackup | "none" | null> {
     const { data, error } = await bounded((signal) =>
-      client.from("messages_backups").select("key_id, passkey_id, passkey_sealed_key").eq("org_id", orgId).eq("profile_id", profileId).abortSignal(signal).maybeSingle(),
+      client
+        .from("messages_backups")
+        .select("key_id, messages_backup_passkeys(key_id, passkey_id, sealed_key)")
+        .eq("org_id", orgId)
+        .eq("profile_id", profileId)
+        .abortSignal(signal)
+        .maybeSingle(),
     );
     if (error) {
       warn("Backup read failed", error, "messages_backups");
       return null;
     }
     if (data === null) return "none";
-    const row = data as { key_id: string; passkey_id: string | null; passkey_sealed_key: string | null };
-    const sealed = fromBytea(row.passkey_sealed_key);
-    return { keyId: row.key_id, passkey: row.passkey_id && sealed ? { id: row.passkey_id, sealed } : null };
+    const row = data as { key_id: string; messages_backup_passkeys: { key_id: string; passkey_id: string; sealed_key: string }[] };
+    const passkeys = row.messages_backup_passkeys.flatMap((one) => {
+      const sealed = fromBytea(one.sealed_key);
+      return sealed && one.key_id === row.key_id ? [{ id: one.passkey_id, sealed }] : [];
+    });
+    return { keyId: row.key_id, passkeys };
   }
 
   return {
@@ -281,65 +290,36 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       return (updated.data ?? []).length > 0 ? "saved" : "replaced";
     },
 
-    async replaceBackup(orgId, profileId, keyId, sealed, passkey, over) {
+    async replaceBackup(orgId, profileId, keyId, sealed, passkeys, over, asked) {
       // Outside the try: failing here is the phone's, with nothing sent.
       const values = {
-        key_id: keyId,
-        ciphertext: toBytea(sealed),
-        passkey_id: passkey?.id ?? null,
-        passkey_sealed_key: passkey ? toBytea(passkey.sealed) : null,
+        _key_id: keyId,
+        _ciphertext: toBytea(sealed),
+        _passkeys: passkeys.map((one) => ({ id: one.id, sealed: toBytea(one.sealed) })),
+        _over: over,
+        ...(asked && { _asked: asked }),
       };
-      const outcome = (error: { code?: string }) => (ANSWERED.test(error.code ?? "") ? "refused" : "unknown");
       try {
-        // Updated in place, and added only when there is none: the ciphertext is never read back, so no upsert.
-        // Both statements leave a backup that isn't in `over`, however late they reach the server.
-        const updated = await bounded((signal) =>
-          client
-            .from("messages_backups")
-            .update(values)
-            .eq("org_id", orgId)
-            .eq("profile_id", profileId)
-            .in("key_id", [...over, keyId])
-            .select("updated_at")
-            .abortSignal(signal),
-        );
-        if (updated.error) {
-          warn("Backup not saved", updated.error, "messages_backups");
-          return outcome(updated.error);
+        const { data, error } = await bounded((signal) => client.rpc("messages_backup_replace", values).abortSignal(signal));
+        if (error) {
+          warn("Backup not saved", error, "messages_backup_replace");
+          return ANSWERED.test(error.code ?? "") ? "refused" : "unknown";
         }
-        if ((updated.data ?? []).length > 0) return "saved";
-        const added = await bounded((signal) =>
-          client.from("messages_backups").insert({ profile_id: profileId, ...values }).select("updated_at").abortSignal(signal),
-        );
-        if (added.error) {
-          if (added.error.code === TAKEN) return "changed";
-          warn("Backup not saved", added.error, "messages_backups");
-          return outcome(added.error);
-        }
-        if ((added.data ?? []).length === 0) {
-          warn("Backup not saved", { code: "no_rows" }, "messages_backups");
-          return "refused";
-        }
-        return "saved";
+        return data === "saved" || data === "changed" ? data : "refused";
       } catch {
-        warn("Backup not saved", { code: "no_answer" }, "messages_backups");
+        warn("Backup not saved", { code: "no_answer" }, "messages_backup_replace");
         return "unknown";
       }
     },
 
     async savePasskey(orgId, profileId, keyId, passkey) {
-      const updated = await bounded((signal) =>
+      const { data, error } = await bounded((signal) =>
         client
-          .from("messages_backups")
-          .update({ passkey_id: passkey.id, passkey_sealed_key: toBytea(passkey.sealed) })
-          .eq("org_id", orgId)
-          .eq("profile_id", profileId)
-          .eq("key_id", keyId)
-          .select("updated_at")
+          .rpc("messages_backup_passkey_add", { _key_id: keyId, _passkey_id: passkey.id, _sealed_key: toBytea(passkey.sealed) })
           .abortSignal(signal),
       );
-      if (updated.error) warn("Backup passkey not saved", updated.error, "messages_backups");
-      return !updated.error && (updated.data ?? []).length > 0;
+      if (error) warn("Backup passkey not saved", error, "messages_backup_passkey_add");
+      return !error && data === true;
     },
 
     async fetchBackup() {

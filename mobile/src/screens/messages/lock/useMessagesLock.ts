@@ -32,6 +32,21 @@ function askToUnlock(viewer: Viewer, tryAgain: boolean): Promise<void> {
   return ask;
 }
 
+/**
+ * Asks as `useUnlockAtSignIn` does, for a page that stands in front of the member area. The answer is kept,
+ * so the member area doesn't ask again. Nothing shows when nothing is locked.
+ */
+export async function unlockFirst(viewer: Viewer): Promise<void> {
+  if (inFront()) await askToUnlock(viewer, false);
+}
+
+/** Opens the person's messages to show them their key, asking again if they are locked. False while they stay locked. */
+export async function unlockForKey(viewer: Viewer): Promise<boolean> {
+  await askToUnlock(viewer, true);
+  const known = messagesLock.get();
+  return known?.viewerId === viewer.userId && known.state === "open";
+}
+
 /** Whether a system prompt can show; the app is asked again as it comes to the front. */
 const inFront = () => AppState.currentState !== "background" && AppState.currentState !== "inactive";
 

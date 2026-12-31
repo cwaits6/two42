@@ -99,18 +99,18 @@ Keep two copies of each prayer key outside the host. Text sealed with a lost bod
 
 | Variable | Kind | Required | What it does, and what breaks without it |
 |---|---|---|---|
-| `APPLE_TEAM_ID` | server | no | The ten-character Apple Developer team id that signs the iPhone app. With it, the canonical host serves `/.well-known/apple-app-site-association`, so invite, account setup, event, announcement and serving links open the iPhone app when it is installed, and the app can turn on Messages backup with a passkey. Unset, that file is a 404, every link opens the web, and **Turn on backup** shows a key to keep instead of asking for a passkey. Set it on production only; it is not a secret. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app). |
+| `APPLE_TEAM_ID` | server | no | The ten-character Apple Developer team id that signs the iPhone app. With it, the canonical host serves `/.well-known/apple-app-site-association`, so invite, account setup, event, announcement and serving links open the iPhone app when it is installed, and the app can sign people in with a passkey and turn on Messages backup with one. Unset, that file is a 404, every link opens the web, a passkey can't be added or used in the app, and **Turn on backup** shows a key to keep instead of asking for a passkey. Set it on production only; it is not a secret. See [iPhone app](/docs/run/iphone-app#open-links-in-the-app). |
 
 ### Android app links
 
 | Variable | Kind | Required | What it does, and what breaks without it |
 |---|---|---|---|
-| `ANDROID_CERT_FINGERPRINTS` | server | no | The SHA-256 fingerprints of the keys that sign the Android app, separated by commas or spaces. Each is 32 pairs of hex digits joined by colons, as Play Console and `eas credentials` show it. With it, the canonical host serves `/.well-known/assetlinks.json`, so invite, account setup, event, announcement and serving links open the Android app when it is installed. Unset, or with any fingerprint mistyped, that file is a 404 and every link opens the browser. It is not a secret. |
+| `ANDROID_CERT_FINGERPRINTS` | server | no | The SHA-256 fingerprints of the keys that sign the Android app, separated by commas or spaces. Each is 32 pairs of hex digits joined by colons, as Play Console and `eas credentials` show it. With it, the canonical host serves `/.well-known/assetlinks.json`, so invite, account setup, event, announcement and serving links open the Android app when it is installed, and the app can sign people in with a passkey. Unset, or with any fingerprint mistyped, that file is a 404, every link opens the browser and a passkey can't be used in the Android app. Each key also needs its own line in Supabase; see [Turn on passkeys](/docs/run/iphone-app#turn-on-passkeys). It is not a secret. |
 
 - **Production** lists the Play App Signing key (Play Console, under App integrity) and the upload key (`npx eas-cli@latest credentials -p android`). The upload key signs the preview APK. One fingerprint is enough to start; add the other when you have it. Until the Play App Signing key is listed, links open the browser for an app installed from Google Play.
 - **Staging** lists the upload key. Google can't read the file on a staging site behind Vercel's sign-in, so links there don't open the app by themselves. A tester can turn them on in Android's settings for the app, under **Open by default**.
 
-To check production, open `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=<the web app's address>&relation=delegate_permission/common.handle_all_urls`. It lists `app.two42.mobile` once for each fingerprint.
+To check production, open `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=<the web app's address>&relation=delegate_permission/common.handle_all_urls`. It lists `app.two42.mobile` once for each fingerprint. For passkeys, check the same address with `delegate_permission/common.get_login_creds` at the end.
 
 ### Website release
 

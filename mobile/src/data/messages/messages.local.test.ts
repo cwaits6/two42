@@ -283,15 +283,26 @@ describe("Messages against a local stack", () => {
     const server = createMessagesServer(mia.client);
     const { orgId, userId } = mia.viewer;
     const good = await server.storedBackup(orgId, userId);
-    if (!good || good === "none" || !good.passkey) throw new Error("no passkey stored");
+    if (!good || good === "none" || good.passkeys.length !== 1) throw new Error("no passkey stored");
+    const [passkey] = good.passkeys;
     // A write that doesn't name the stored backup leaves it, by the table's own key.
-    await expect(server.replaceBackup(orgId, userId, randomUUID(), new Uint8Array([1]), null, [])).resolves.toBe("changed");
-    await expect(server.replaceBackup(orgId, userId, randomUUID(), new Uint8Array([1]), null, [randomUUID()])).resolves.toBe("changed");
+    await expect(server.replaceBackup(orgId, userId, randomUUID(), new Uint8Array([1]), [], [])).resolves.toBe("changed");
+    await expect(server.replaceBackup(orgId, userId, randomUUID(), new Uint8Array([1]), [], [randomUUID()])).resolves.toBe("changed");
     await expect(server.storedBackup(orgId, userId)).resolves.toEqual(good);
-    await expect(server.savePasskey(orgId, userId, good.keyId, { ...good.passkey, id: "b3RoZXI" })).resolves.toBe(true);
+    await expect(server.savePasskey(orgId, userId, good.keyId, { ...passkey, id: "b3RoZXI" })).resolves.toBe(true);
+    await expect(server.storedBackup(orgId, userId)).resolves.toEqual({ ...good, passkeys: [passkey, { ...passkey, id: "b3RoZXI" }] });
+    // Versions that know of one passkey still find the first.
+    expect((await row()).data).toMatchObject({ passkey_id: passkey.id });
+    // A damaged copy is put back by the phone that opened it, and the other is left alone.
+    await expect(server.savePasskey(orgId, userId, good.keyId, { ...passkey, sealed: passkey.sealed.map((b) => b ^ 1) })).resolves.toBe(true);
     await second.backupPrompt(mia.viewer);
-    for (let tries = 0; tries < 50 && (await row()).data?.passkey_id !== good.passkey.id; tries += 1) await wait(100);
-    await expect(server.storedBackup(orgId, userId)).resolves.toEqual(good);
+    const storedNow = async () => {
+      const stored = await server.storedBackup(orgId, userId);
+      return stored && stored !== "none" ? stored.passkeys : [];
+    };
+    const both = expect.arrayContaining([passkey, { ...passkey, id: "b3RoZXI" }]);
+    for (let tries = 0; tries < 50 && !both.asymmetricMatch(await storedNow()); tries += 1) await wait(100);
+    await expect(storedNow()).resolves.toEqual(both);
 
     const old = await mia.client
       .from("messages_backups")

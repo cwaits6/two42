@@ -21,7 +21,8 @@ function fingerprints(value: string): string[] {
 
 /**
  * GET /.well-known/assetlinks.json — tells Android that the phone app may
- * open this host's links; the app's own manifest names which paths. Served on
+ * open this host's links, whose paths the app's own manifest names, and use
+ * this host's passkeys. Served on
  * the canonical host only: the public host redirects every other path to it,
  * and Google refuses a file behind a redirect. Without
  * ANDROID_CERT_FINGERPRINTS it is a 404, so an install with no phone app of
@@ -33,7 +34,8 @@ export function GET() {
   return NextResponse.json(
     [
       {
-        relation: ["delegate_permission/common.handle_all_urls"],
+        // The second lets the app make and use passkeys for this host.
+        relation: ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
         target: { namespace: "android_app", package_name: PACKAGE_NAME, sha256_cert_fingerprints: certificates },
       },
     ],

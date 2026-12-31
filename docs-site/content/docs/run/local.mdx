@@ -64,7 +64,7 @@ Every variable is described in [Environment variables](/docs/run/environment).
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and sign in as `admin@local.dev` with the password `password123`. That is the seed's church admin, who leads one of the three sample groups.
+Open [http://localhost:3000](http://localhost:3000) and sign in as `admin@local.dev` with the password `password123`. That is the seed's church admin, who leads one of the three sample groups. The local stack has passkeys on, so in a browser that can use one, signing in first offers to add a passkey. One added there works only at `http://localhost:3000` and on this stack.
 
 - `platform@local.dev`, with the same password, is the seed's operator account. It opens the platform pages described in [Add a church](/docs/run/add-a-church).
 - The other sample members are listed at the top of `supabase/seed.sql`. Most have a gender, Caleb Dummyfield has the title Dr. and the suffix Jr., Ruth Fixtureton has no gender, and the children have a grade.

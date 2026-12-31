@@ -368,8 +368,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
   const backups = new Map<string, Uint8Array>();
   /** The id of the key each stored backup is sealed with. */
   const backupKeys = new Map<string, string>();
-  /** Each stored backup's key, sealed for the person's passkey, when one opens it. */
-  const backupPasskeys = new Map<string, SealedKey>();
+  /** Each stored backup's key, sealed for each passkey that opens it. */
+  const backupPasskeys = new Map<string, SealedKey[]>();
   /** When each person's phone fetched their backup, for the five-an-hour limit. */
   const backupTries = new Map<string, number[]>();
   /** The server's clock, for that limit. */
@@ -400,7 +400,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       async storedBackup(_orgId, owner) {
         if (!online.value || owner !== profileId) return null;
         const keyId = backupKeys.get(owner);
-        return keyId ? { keyId, passkey: backupPasskeys.get(owner) ?? null } : "none";
+        return keyId ? { keyId, passkeys: [...(backupPasskeys.get(owner) ?? [])] } : "none";
       },
       async saveBackup(_orgId, owner, keyId, sealed) {
         if (!online.value || owner !== profileId) return "failed";
@@ -408,15 +408,15 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         backups.set(owner, sealed.slice());
         return "saved";
       },
-      async replaceBackup(_orgId, owner, keyId, sealed, passkey, over) {
+      async replaceBackup(_orgId, owner, keyId, sealed, passkeys, over, asked) {
         if (!online.value || loseBackups.value) return "unknown";
         if (refuseBackups.value || owner !== profileId) return "refused";
         const there = backupKeys.get(owner);
         if (there && there !== keyId && !over.includes(there)) return "changed";
+        if (asked && there && there !== keyId && (backupPasskeys.get(owner) ?? []).some((one) => !asked.includes(one.id))) return "changed";
         backups.set(owner, sealed.slice());
         backupKeys.set(owner, keyId);
-        if (passkey) backupPasskeys.set(owner, passkey);
-        else backupPasskeys.delete(owner);
+        backupPasskeys.set(owner, passkeys);
         if (loseNextAnswer.value) {
           loseNextAnswer.value = false;
           return "unknown";
@@ -425,7 +425,7 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       },
       async savePasskey(_orgId, owner, keyId, passkey) {
         if (!online.value || owner !== profileId || backupKeys.get(owner) !== keyId) return false;
-        backupPasskeys.set(owner, passkey);
+        backupPasskeys.set(owner, [...(backupPasskeys.get(owner) ?? []).filter((one) => one.id !== passkey.id), passkey]);
         return true;
       },
       async fetchBackup() {

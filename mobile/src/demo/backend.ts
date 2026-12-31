@@ -110,6 +110,7 @@ import { createDemoAnnouncementResponses } from "./announcementResponses";
 import { createDemoLinks } from "./links";
 import { createDemoMessages } from "./messages";
 import { createDemoSafety } from "./messagesSafety";
+import { createDemoPasskeys } from "./passkeys";
 import { createDemoContentReports } from "./contentReports";
 import { createDemoWebSignIn } from "@/auth/webSignIn";
 import { DEMO_SETUP_MEMBER } from "./setupMember";
@@ -729,10 +730,16 @@ function seedPrayer(): (PrayerWallRow & { authorId: string })[] {
 type Session = { user: { id: string } };
 type AuthState = { session: Session | null; deletedAccounts: Set<string> };
 
-function demoAuth(state: AuthState): AuthPort {
+function demoAuth(state: AuthState): AuthPort & { signInAs(id: string): boolean } {
   const listeners = new Set<(event: AuthEvent, session: Session | null) => void>();
   const emit = (event: AuthEvent) => listeners.forEach((listener) => listener(event, state.session));
   const ok = { error: null };
+  function signInAs(id: string): boolean {
+    if (state.deletedAccounts.has(id)) return false;
+    state.session = { user: { id } };
+    emit("SIGNED_IN");
+    return true;
+  }
   return {
     getUser: async () => ({
       data: { user: state.session ? { id: state.session.user.id, email: person(state.session.user.id).email ?? undefined } : null },
@@ -745,11 +752,10 @@ function demoAuth(state: AuthState): AuthPort {
     },
     async signInWithPassword({ email, password }) {
       const match = ACCOUNTS.find((p) => p.email === email.toLowerCase());
-      if (!match || state.deletedAccounts.has(match.id) || password !== SEED_PASSWORD) return { error: { code: "invalid_credentials", status: 400 } };
-      state.session = { user: { id: match.id } };
-      emit("SIGNED_IN");
+      if (!match || password !== SEED_PASSWORD || !signInAs(match.id)) return { error: { code: "invalid_credentials", status: 400 } };
       return ok;
     },
+    signInAs,
     async signOut(options) {
       if (options?.scope === "others") return ok;
       state.session = null;
@@ -1678,6 +1684,15 @@ export function createDemoBackend(): Backend {
     })),
   });
 
+  const auth = demoAuth(state);
+  const passkeys = createDemoPasskeys({
+    me: () => state.session?.user.id ?? null,
+    signInAs: auth.signInAs,
+    async backupOnHere() {
+      const viewer = await backend.viewer();
+      return viewer ? backend.backupOnHere(viewer) : false;
+    },
+  });
   const backend: Backend = {
     ...serving.backend,
     ...teamPages.backend,
@@ -1941,7 +1956,8 @@ export function createDemoBackend(): Backend {
     ),
     ...churchSettings,
     ...account,
-    auth: demoAuth(state),
+    auth,
+    passkeys,
 
     async viewer() {
       if (!state.session) return null;

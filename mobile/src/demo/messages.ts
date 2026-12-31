@@ -887,8 +887,8 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
     },
     async backupStatus(viewer) {
       const b = backupOf(viewer.userId);
-      if (!b.record.on) return { state: "off", passkey: false, ...(b.stored ? { stored: b.stored } : {}) };
-      return { state: now() < b.waitingUntil ? "waiting" : "on", passkey: b.stored === "passkey" };
+      if (!b.record.on) return { state: "off", passkeys: 0, ...(b.stored ? { stored: b.stored } : {}) };
+      return { state: now() < b.waitingUntil ? "waiting" : "on", passkeys: b.stored === "passkey" ? 1 : 0 };
     },
     async turnOnBackup(viewer, how, replacing) {
       const mine = backupOf(viewer.userId);
@@ -944,6 +944,13 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
       if (stored && demoBackup.passkey !== "works" && demoBackup.passkey !== "offline") return { ok: false, why: demoBackup.passkey };
       return restored(viewer.userId, DEMO_MESSAGES_KEY);
     },
+    // Signing in with the demo's passkey gives no secret, so a stored backup is always restored from its page.
+    async restoreAfterSignIn() {},
+    async backupOnHere(viewer) {
+      const { record, stored } = backupOf(viewer.userId);
+      return locked.has(viewer.userId) && stored ? "locked" : record.on;
+    },
+    openBackupWith: async (viewer) => backupOf(viewer.userId).record.on,
     async exportMessages(viewer) {
       const me = viewer.userId;
       const sources = worldOf(me).conversations.filter((c) => readable(c, me)).map((c) => ({

@@ -41,7 +41,7 @@ function memoryStorage() {
 /** A phone signed in as u1 with a group and All groups chosen. */
 async function signedInWithChoices(saved: { user: { id: string } } | null = { user: { id: "u1" } }) {
   const { auth, emit } = fakeAuth(saved);
-  const session = createSessionStore(auth, { redirectTo: "two42://auth/callback" });
+  const session = createSessionStore(auth, { redirectTo: "two42://auth/callback", passkeySignIn: async () => ({ ok: true }) });
   const storage = memoryStorage();
   const activeGroup = createActiveGroupStore(storage);
   forgetOnSignOut(session, activeGroup);

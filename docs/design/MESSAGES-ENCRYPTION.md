@@ -216,16 +216,18 @@ updates this section if the build differs.
 - **What is stored.** One ciphertext blob per person, encrypted on the phone
   with a key derived by Argon2id from the person's Messages key, and updated
   as messages arrive. Photos are in it only as their encrypted keys. When the
-  person turned backup on with a passkey, a copy of the Messages key is stored
-  beside it, sealed with the passkey's secret. The server cannot open either.
-- **Where the Messages key lives.** On the phone, sealed for the passkey, and
+  person uses passkeys, a copy of the Messages key is stored beside it for each
+  one, sealed with that passkey's secret. The server cannot open any of them.
+- **Where the Messages key lives.** On the phone, sealed for each passkey, and
   where the person puts it: a note in a password app, a place they pick in the
   share sheet, or on paper. It is never sent to two42 in a form two42 can open,
   and never logged. Anyone who has the key and can sign in to the account can
   read the person's history, which is the warning beside **Share**.
 - **The passkey's secret.** It comes from the password app that holds the
   passkey, after Face ID, Touch ID or the passcode, and stays in the phone's
-  memory for one sealing or opening. It is never stored, sent or logged. The
+  memory for one sealing or opening. Signing in asks for it too, so one Face ID
+  signs the person in and restores their messages; it is then used once, or
+  forgotten within five minutes. It is never stored, sent or logged. The
   password app, and its company if it can open its customers' vaults, holds
   what opens the backup, as it does for any passkey; it still needs the
   person's two42 session to fetch the sealed key and the backup. Someone who
@@ -246,11 +248,10 @@ updates this section if the build differs.
   neither. It can replace or delete both. It can also add a passkey of its own
   to the account, since Supabase Auth documents no second check when one is
   added. That passkey gives a different secret, so it opens nothing already
-  stored, but once passkeys sign people in it would be a way back into the
-  account after the session ends. The person has no page today that lists
-  their passkeys or removes one. **Passkeys stay off in the hosted project until people can see
-  and remove their passkeys.** That work is not part of turning on backup with
-  a passkey.
+  stored, but it signs them back in after the session ends. The person is
+  emailed each time a passkey is added, sees every one in Settings and can
+  delete it there, and is offered to delete them all after a password change or
+  reset.
 - **A server that lies** can hand back another person's sealed key, or one from
   another backup. The phone checks the person and the `key_id` inside it and
   refuses it. It can also claim that a registered passkey exists to stop one
@@ -1054,6 +1055,16 @@ encrypted to it. Canceling deletes nothing: Messages shows a locked line with
 **Try again**, and the lock's first day stays. While the messages are locked
 nothing opens a session, so no second device is made.
 
+**With a passkey.** Signing in with one and opening the lock are two prompts, the
+passkey's first. The passkey's secret doesn't open the lock, and deleting the
+passkey doesn't touch it. The restore that follows a passkey sign-in ("The
+passkey's secret" below) waits for the lock's prompt and does nothing while the
+messages are locked or once backup is on. After a password sign-in the lock's
+prompt comes before the offer of a passkey. While the messages stay locked the
+phone can't tell whether the stored backup is its own, so the offer isn't made
+or used up, and a passkey added in Settings only signs the person in, which the
+page says.
+
 **When a lock ends for good.** After 90 days by the phone's clock; when the
 passcode was removed; or when the server says the account is gone. Each run of
 the app adds the time since the last one to a total it keeps, so setting the
@@ -1244,10 +1255,16 @@ What is sealed is JSON: `{v: 1, profileId, keyId, key}`. After opening it the
 phone checks that `profileId` is its own person and `keyId` the one stored
 beside it, and after fetching the backup that it has that `key_id` too.
 
-**The passkey.** One for each person, made by Supabase Auth's registration
-under the web app's host, with user verification required, and the same one a
-person will later sign in with. When Supabase names passkeys the person already
-has, the phone uses one of those. The registration sent to the server is built
+**The passkeys.** Made by Supabase Auth's registration under the web app's host,
+with user verification required, and the same ones a person signs in with. They
+can have several, one in each password app. When turning on backup, and Supabase
+names passkeys the person already has, the phone uses one of those. A passkey
+added in the app while backup is on gets its own sealed copy of the Messages
+key; one that gives no secret is still added for signing in, and the person is
+offered the key. One added on the website gets none, since the web app never
+asks for the secret. Deleting a passkey from the account deletes no sealed copy:
+it still opens the backup while the password app has it. Neither app tells the
+password app to drop it. The registration sent to the server is built
 field by field with `clientExtensionResults` empty, so the secret can't go with
 it. A request for the secret alone uses a challenge the phone makes, its answer
 is sent nowhere and proves nothing to the server, so restoring works even while
@@ -1265,9 +1282,11 @@ Opening refuses costs above 256 MiB, ten passes or four lanes.
 
 **What the server sees.** `messages_backups` holds one sealed blob per person,
 when it was written, and a `key_id`: how large a person's history is, roughly,
-and when their phone last stored it. When a passkey opens it, the row also holds
-the passkey's credential id, which is public, and the sealed key, which it
-cannot open. Nothing in it checks a key. The `key_id` is
+and when their phone last stored it. For each passkey that opens it,
+`messages_backup_passkeys` holds the passkey's credential id, which is public,
+the `key_id`, and the sealed key, which the server cannot open. The two older
+columns on `messages_backups` hold the one passkey that an app version from
+before the list knows of, and triggers keep the two in step. Nothing in it checks a key. The `key_id` is
 a random UUID the phone makes with each key, not derived from it; it only tells
 which key the blob is sealed with. The phone stores a new
 blob 30 seconds after its conversations change, and when the app leaves the
@@ -1296,8 +1315,8 @@ A key made to be read is marked in the keychain beside its id until the person
 copies it, shares it or taps Done; until then Messages offers to show it.
 
 **The sealed key is checked.** Each time Messages comes into view, a phone with
-backup on compares the stored `passkey_id` and `passkey_sealed_key` with what it
-holds under the same `key_id`, and writes its own back when they differ.
+backup on compares the stored sealed keys with those it holds under the same
+`key_id`, and writes back its own where one is missing or differs.
 Otherwise the passkey would open nothing while Settings says backup is on. A
 phone that restored with a typed key never opened the sealed key it was handed,
 so it writes none back: its copy could be the damaged one, and another phone's
@@ -1317,9 +1336,12 @@ stored or waiting makes no key, by passkey or by key, because the one its person
 saved would stop working without a word. Only **Make a new key** replaces it.
 
 **Making a new key** seals a new backup with it in place of the last one, with a
-new `key_id`, so the old key opens nothing. When a passkey opened the old
-backup, the phone asks for it first and seals the new key for it, in the same
-write as the backup; with no secret, nothing changes. A phone whose `key_id` is
+new `key_id`, so the old key opens nothing. The phone first asks for each
+passkey that opened the old backup, in turn, and seals the new key for those the
+person confirms, in the same write as the backup
+(`messages_backup_replace()`). The others stop opening it, and the page says so;
+with no secret at all, nothing changes. A passkey that started opening the old
+backup after the phone asked stops the write, and the person tries again. A phone whose `key_id` is
 no longer the stored one makes no key: another phone has replaced the backup or
 turned it off, so this one turns its own off. An app that knows nothing
 of passkeys writes only the backup and its `key_id`, and a trigger then drops

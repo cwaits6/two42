@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { webUrl } from "@/config";
+import { createPasskeyBackend, type PasskeyDb } from "@/auth/passkeys";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, webUrl } from "@/config";
 import { logError, logWarn } from "@/log";
 import { attendeeLists, type AttendeePerson } from "@/shared/attendees";
 import { dateState, isCancelledDate, isRemoved } from "@/shared/cancelled";
@@ -104,7 +105,7 @@ import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
-import { createSupabaseMessages } from "./messages/supabase";
+import { createPhonePasskeys, createSupabaseMessages } from "./messages/supabase";
 import { createNativeSafety } from "./messages/safetyNative";
 import { createSupabaseContentReports } from "./contentReports";
 import { createSupabaseWebSignIn } from "@/auth/webSignIn";
@@ -494,8 +495,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     }
   }
 
+  const passkeys = createPhonePasskeys(client);
+  const messages = createSupabaseMessages(client, passkeys);
+
   return {
     auth: client.auth,
+    passkeys: createPasskeyBackend(client as unknown as PasskeyDb, passkeys, messages, { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY }),
 
     async viewer() {
       const { data: auth, error: sessionError } = await client.auth.getSession();
@@ -1093,7 +1098,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseChurchAdmin(client),
     ...createSupabaseChurchHouseholds(client),
     ...createSupabaseChurchSettings(client),
-    ...createSupabaseMessages(client),
+    ...messages,
     ...createNativeSafety(client),
     ...createSupabaseContentReports(client),
   };

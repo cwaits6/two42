@@ -16,6 +16,7 @@ Start the local stack and the app first, as in [Run it locally](/docs/run/local)
 - Apply new migrations with `npx supabase migration up`. Do not use `supabase db reset` or `supabase test db` on a stack whose data you want to keep: both reset the database.
 - Run the CLI as `npx supabase`, the version pinned in `package.json`. Its database commands target the local stack unless told otherwise.
 - `supabase/config.toml` also points the stack's password reset and email change emails at `supabase/templates/`. A running stack keeps the templates it started with.
+- The same file turns passkeys on, for pages opened at `http://localhost:3000` and `http://localhost:3142` only. A stack started before that shows no **Sign in with a passkey**, and the passkey spec skips.
 - Never pass `--remote` (or `--linked`, `--project-ref`, or a non-local `--db-url`) while developing. Migrations reach the hosted project only through CI; see [Deploy from GitHub Actions](/docs/run/deploy#deploy-from-github-actions).
 
 ## Run the app checks
@@ -89,7 +90,7 @@ Then run them:
 npm run test:e2e
 ```
 
-The Playwright specs build the app (`next build`, then `next start`) on port 3142 and run against the Supabase stack the build's environment points at. Locally that is your stack on `:54321`, with its seed already applied; nothing is reset. Set `E2E_PORT` if 3142 is taken, or `E2E_BASE_URL` to use a server that is already up. The server the run starts sends no email, whatever `RESEND_API_KEY` is set; see [Test without sending email](/docs/run/email#test-without-sending-email).
+The Playwright specs build the app (`next build`, then `next start`) on port 3142 and run against the Supabase stack the build's environment points at. Locally that is your stack on `:54321`, with its seed already applied; nothing is reset. Set `E2E_PORT` if 3142 is taken, or `E2E_BASE_URL` to use a server that is already up. The passkey spec needs port 3142 or 3000, the two that `supabase/config.toml` lets use a passkey. The server the run starts sends no email, whatever `RESEND_API_KEY` is set; see [Test without sending email](/docs/run/email#test-without-sending-email).
 
 The church records specs read a fake church records server that replays what a seeded Rock RMS answered, so the run also starts that server on `:54390` and the `refresh-church-records` function on `:54392`, unless `E2E_BASE_URL` is set: then start all three yourself, with the environment `playwright.config.ts` gives them ([`e2e/README.md`](https://github.com/cwaits6/two42/blob/main/e2e/README.md)). The function runs under [Deno](https://deno.com), which must be installed. `npx playwright show-report` opens the last report.
 

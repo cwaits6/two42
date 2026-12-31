@@ -1460,6 +1460,10 @@ function that resolves the org from the caller's own profile and counts each
 read in `messages_backup_tries`, which no client role can read or write. The
 owner reads and writes `passkey_id` and `passkey_sealed_key` directly, under the
 same policies: a sealed copy of their Messages key that only their passkey opens.
+Those two hold one passkey, for app versions that know of only one;
+`messages_backup_passkeys` holds one row for each passkey that opens the backup,
+owner-only under the same isolation policy, with composite foreign keys, and its
+rows go with the backup.
 `supabase/tests/messages_backup_suite.sql` pins each of these.
 
 ### Devices and key packages

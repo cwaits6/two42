@@ -1,10 +1,13 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ErrorState } from "@/components/states/ErrorState";
 import { createClient } from "@/lib/supabase/server";
 import { getOptionalUser } from "@/lib/supabase/current-user";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { getDiscoveryOn } from "@/lib/groups/discovery";
+import { cn } from "@/lib/utils";
 import { greetingName } from "@/lib/groups/greeting";
 import { getGroupMemberships } from "@/lib/groups/server";
 import { GroupDashboard } from "@/components/groups/GroupDashboard";
@@ -58,7 +61,15 @@ export default async function DashboardPage() {
           title="Waiting for approval"
           subtitle="A church admin reviews your account. Once you are approved, your groups appear here."
         />
-        <SignOutButton />
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Someone with no profile at all has no Settings to open. */}
+          {profile && (
+            <Link href="/settings" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "w-full sm:w-auto")}>
+              Settings
+            </Link>
+          )}
+          <SignOutButton />
+        </div>
       </PageContainer>
     );
   }

@@ -1,13 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import { KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label, RequiredLegend } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import { failureMessage } from "@/lib/errorCopy";
+import { PASSKEY_COPY as COPY, passkeysReady, readPasskeyStateSoon, signInWithPasskey } from "@/lib/auth/passkeys";
+import { safeNext } from "@/lib/auth/safeNext";
+import { usePasskeysOn } from "@/components/passkeys/usePasskeysOn";
 import Link from "next/link";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { AuthShell } from "../_components/AuthShell";
 
 export function LoginForm() {
@@ -15,23 +19,22 @@ export function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const supabase = createClient();
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const rawRedirect = searchParams.get("redirect") || "/dashboard";
-  // Prevent open-redirect: canonicalize against a sentinel origin and accept
-  // only same-origin, single-leading-slash paths.
-  let redirect = "/dashboard";
-  try {
-    const url = new URL(rawRedirect, "http://_");
-    if (
-      url.origin === "http://_" &&
-      url.pathname.startsWith("/") &&
-      !url.pathname.startsWith("//")
-    ) {
-      redirect = url.pathname + url.search + url.hash;
-    }
-  } catch {
-    // malformed redirect — fall back to default
-  }
+  const next = safeNext(searchParams.get("redirect"));
+  const passkeys = usePasskeysOn();
+  const usable = passkeys !== null && passkeys.on && passkeys.can;
+
+  /** Leaves with a full page load, so the next page doesn't keep this one's leave to use a passkey. */
+  const leave = (to: string) => window.location.replace(to);
+
+  const passkeySignIn = async () => {
+    setLoading(true);
+    setError(null);
+    const result = await signInWithPasskey(supabase);
+    if (result.ok) return leave(next);
+    setLoading(false);
+    // Cancelling leaves the page as it was.
+    if (result.why !== "cancelled") setError(result.why === "deleted" ? COPY.deleted : COPY.failed);
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -47,9 +50,8 @@ export function LoginForm() {
       password,
     });
 
-    setLoading(false);
-
     if (signInError) {
+      setLoading(false);
       setError(
         signInError.code === "invalid_credentials"
           ? "That email and password don't match. Try again, or reset your password."
@@ -58,8 +60,11 @@ export function LoginForm() {
       return;
     }
 
-    router.replace(redirect);
-    router.refresh();
+    // A saved password can be sent before the first check answers.
+    const ready = passkeys ? usable : await passkeysReady();
+    const state = ready ? await readPasskeyStateSoon(supabase) : null;
+    const offer = state !== null && state.offerDue && !state.deletedOpensBackup;
+    leave(offer ? `/add-passkey?next=${encodeURIComponent(next)}` : next);
   };
 
   return (
@@ -131,6 +136,22 @@ export function LoginForm() {
         >
           {loading ? "Signing in…" : "Sign in"}
         </Button>
+        {usable && (
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full font-semibold"
+              disabled={loading}
+              onClick={passkeySignIn}
+            >
+              <KeyRound aria-hidden />
+              {COPY.signIn}
+            </Button>
+            <p className="text-center text-base text-muted-foreground">{COPY.none}</p>
+          </div>
+        )}
         <p className="text-center">
           <Link
             href="/forgot-password"

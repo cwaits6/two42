@@ -76,7 +76,7 @@ function BackupSettings({ viewer }: { viewer: Viewer }) {
           <BackupFlow
             viewer={viewer}
             prompt={choosing}
-            passkey={status?.passkey}
+            passkeys={status?.passkeys}
             // Read again: a new key that couldn't be made can have turned backup off here.
             onCancel={finish}
             onDone={finish}

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { DeletePersonButton } from "@/components/account/DeletePersonButton";
@@ -12,7 +11,6 @@ import { failureMessage, NETWORK_ERROR } from "@/lib/errorCopy";
 import { createClient } from "@/lib/supabase/client";
 
 export function YourDataCard() {
-  const router = useRouter();
   const [downloading, setDownloading] = useState(false);
 
   // Fetched rather than linked, so a failure is a message here and not an
@@ -62,8 +60,8 @@ export function YourDataCard() {
               // A 401 or 404 never reached the route that signs out, and the middleware
               // sends anyone still holding a token from /login to the dashboard.
               await createClient().auth.signOut({ scope: "local" }).catch(() => undefined);
-              router.push("/login");
-              router.refresh();
+              // In full, since only a page loaded there may use a passkey.
+              window.location.replace("/login");
             }}
           />
         </div>

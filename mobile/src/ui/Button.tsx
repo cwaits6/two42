@@ -2,12 +2,14 @@ import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps, ty
 
 import { colors, MIN_TARGET, radius, space, type Color } from "@/theme/tokens";
 
+import { Icon, type IconName } from "./Icon";
 import { Text } from "./Text";
 
 type Kind = "primary" | "secondary" | "plain" | "danger";
 
 export function Button({
   label,
+  icon,
   kind = "primary",
   busy = false,
   disabled,
@@ -16,6 +18,8 @@ export function Button({
   ...props
 }: Omit<PressableProps, "children" | "style"> & {
   label: string;
+  /** Drawn before the label, which still says everything the icon does. */
+  icon?: IconName;
   kind?: Kind;
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -39,7 +43,11 @@ export function Button({
       {...props}
     >
       <View style={styles.row}>
-        {busy ? <ActivityIndicator color={kind === "primary" ? colors.white : colors.clayText} /> : null}
+        {busy ? (
+          <ActivityIndicator color={kind === "primary" ? colors.white : colors.clayText} />
+        ) : icon ? (
+          <Icon name={icon} size={22} tintColor={labelColor[kind]} />
+        ) : null}
         <Text variant="bodyStrong" color={labelColor[kind]} style={styles.label} maxFontSizeMultiplier={maxFontSizeMultiplier}>
           {label}
         </Text>
@@ -69,5 +77,5 @@ const styles = StyleSheet.create({
   plain: { backgroundColor: "transparent", minHeight: MIN_TARGET, paddingHorizontal: space.sm },
   danger: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.dangerTint },
   row: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  label: { textAlign: "center" },
+  label: { textAlign: "center", flexShrink: 1 },
 });

@@ -3,7 +3,7 @@ messages|mobile/src/app/(member)/g/*/messages/*
 messages|mobile/src/data/messages/*
 messages|mobile/src/demo/messages*
 messages|mobile/src/app/(member)/profile/messages-backup.tsx
-messages|mobile/modules/two42-credentials/*
+messages passkeys|mobile/modules/two42-credentials/*
 messages|mobile/modules/two42-lock/*
 messages|mobile/src/screens/account/SignOut.tsx
 messages|mobile/src/app/sign-out.tsx

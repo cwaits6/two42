@@ -222,6 +222,16 @@ Every persona comes from `supabase/seed.sql` and signs in with
 `e2e/.auth/` (gitignored, reused for 30 minutes). Delete that directory if a
 persona looks signed out.
 
+The browser the suite starts has passkeys turned off (`launchOptions` in
+`playwright.config.ts`), so a password sign-in never meets the offer to add one.
+`passkey-sign-in.spec.ts` turns them on for itself, with Chromium's virtual
+authenticator as the password app. It creates Perry and Noor through the stack's
+Postgres container in `beforeAll` and deletes them in `afterAll`;
+`E2E_DB_CONTAINER` runs it against another stack's container. It skips on a local
+stack started before `supabase/config.toml` turned passkeys on, and fails in CI
+instead. The stack accepts passkeys from `:3142` and `:3000` only, so it fails on
+another `E2E_PORT`.
+
 | Key         | Account                           | Groups            |
 | ----------- | --------------------------------- | ----------------- |
 | `admin`     | admin@local.dev                   | leads A, member B |
@@ -248,6 +258,7 @@ not covered here.
 | `directory-visibility-toggle.spec.ts`| The org-wide switch adds and removes "Everyone in …"; outsiders marked; left off in afterAll   |
 | `household-boundary.spec.ts`         | Only households sharing a group are listed; a deep link to another's opens nothing         |
 | `group-frame.spec.ts`                | Switcher lists own groups only; a foreign `/g/<id>/…` is a 404, while Admin › Groups opens that group's page for the church admin with its leader and members; content stays in its group |
+| `passkey-sign-in.spec.ts`            | A passkey added from the offer after a password sign-in signs the person in, is listed in Settings with when it was last used, and once deleted there says it no longer signs them in and leaves them on the sign-in page |
 | `anonymous.spec.ts`                  | `/directory` and `/g/<id>/directory` redirect to `/login`                                  |
 | `group-creation-policy.spec.ts`      | The org's create policy decides whether a member sees "Request a group", "Add a group" or neither; restored to approval in afterAll |
 | `group-discovery.spec.ts`            | A private group is listed for its members and tagged for the org admin but absent for everyone else, and its deep link stays a 404; the org switch removes Find a group and every other group; both restored in afterAll |

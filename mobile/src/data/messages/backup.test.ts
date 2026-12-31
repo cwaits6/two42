@@ -63,13 +63,21 @@ describe("the Messages key", () => {
 describe("what the phone keeps beside the key", () => {
   const keyId = "d0000000-0000-4000-8000-000000000001";
 
-  it("carries the key sealed for a passkey", () => {
-    const held = { keyId, confirmed: false, passkey: { id: "cred_A-1", sealed: new Uint8Array([0, 94, 255]) }, replaces: [keyId], unseen: true };
+  it("carries the key sealed for each passkey", () => {
+    const passkeys = [
+      { id: "cred_A-1", sealed: new Uint8Array([0, 94, 255]) },
+      { id: "cred_B-2", sealed: new Uint8Array([7]), unproven: true },
+    ];
+    const held = { keyId, confirmed: false, passkeys, replaces: [keyId], unseen: true };
     expect(parseHeldKeyId(heldKeyIdBytes(held))).toEqual(held);
   });
 
   it("reads what an earlier version kept", () => {
     expect(parseHeldKeyId(new TextEncoder().encode(JSON.stringify({ keyId, confirmed: true })))).toEqual({ keyId, confirmed: true });
+    const one = (more: object) => parseHeldKeyId(new TextEncoder().encode(JSON.stringify({ keyId, confirmed: true, passkey: { id: "cred_A-1", sealed: "\\x005eff" }, ...more })));
+    const passkey = { id: "cred_A-1", sealed: new Uint8Array([0, 94, 255]) };
+    expect(one({})).toEqual({ keyId, confirmed: true, passkeys: [passkey] });
+    expect(one({ unproven: true })).toEqual({ keyId, confirmed: true, passkeys: [{ ...passkey, unproven: true }] });
   });
 });
 

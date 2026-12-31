@@ -2,6 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakePasskeyClient, onePasskey, stubAuthSettings } from "@/lib/auth/passkeys.testing";
+import { settle, text } from "@/components/passkeys/rendered.testing";
 import { expectRequiredConvention } from "@/components/ui/requiredFields.testing";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,16 +14,21 @@ const auth = {
   signOut: vi.fn(),
   resetPasswordForEmail: vi.fn(),
 };
-const rpc = vi.fn();
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth, rpc }) }));
+const passkeys = fakePasskeyClient();
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { ...auth, passkey: passkeys.passkey }, rpc: passkeys.rpc }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 const logError = vi.fn();
-vi.mock("@/lib/log", () => ({ logError: (...args: unknown[]) => logError(...args) }));
+vi.mock("@/lib/log", () => ({ logError: (...args: unknown[]) => logError(...args), logWarn: vi.fn() }));
 
 const { SignInSecurityCard } = await import("./SignInSecurityCard");
 
 let root: Root;
+
+beforeEach(() => {
+  passkeys.state.passkeys = [];
+  stubAuthSettings(false);
+});
 
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -144,7 +151,7 @@ describe("SignInSecurityCard password reset", () => {
   it("emails the reset link to the sign-in address and confirms in place", async () => {
     await open("Change password");
     await selectReset();
-    expect(rpc).not.toHaveBeenCalled();
+    expect(passkeys.rpc).not.toHaveBeenCalled();
     expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
     expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("ada@example.test", {
       redirectTo: `${window.location.origin}/api/auth/callback?next=/update-password`,
@@ -196,5 +203,45 @@ describe("SignInSecurityCard password reset", () => {
     expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
     expect(statusText()).toBe(RESET_SENT);
     expect(alertText()).toBeNull();
+  });
+});
+
+describe("SignInSecurityCard and passkeys", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.signInWithPassword.mockResolvedValue({ error: null });
+    auth.updateUser.mockResolvedValue({ error: null });
+    auth.signOut.mockResolvedValue({ error: null });
+  });
+  const link = () => document.querySelector('a[href="/settings/passkeys"]');
+
+  it("links to them only while they are on", async () => {
+    await open("Change email");
+    await settle();
+    expect(link()).toBeNull();
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+    stubAuthSettings(true);
+    await open("Change email");
+    await settle();
+    expect(link()?.textContent).toBe("Passkeys");
+  });
+
+  it("offers to delete them after a password change", async () => {
+    stubAuthSettings(true);
+    passkeys.state.passkeys = [onePasskey({ opens_backup: true })];
+    await changePassword();
+    await settle();
+    expect(text()).toContain("Delete your passkeys too?");
+    expect(text()).toContain("This passkey also opens your Messages backup.");
+  });
+
+  it("offers nothing when the password wasn't changed", async () => {
+    stubAuthSettings(true);
+    passkeys.state.passkeys = [onePasskey()];
+    auth.updateUser.mockResolvedValue({ error: { code: "weak_password" } });
+    await changePassword();
+    await settle();
+    expect(text()).not.toContain("Delete your passkeys too?");
   });
 });

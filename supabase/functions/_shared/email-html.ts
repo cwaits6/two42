@@ -706,3 +706,16 @@ ${stopEmails("Announcements", opts.settingsUrl)}`,
     ),
   };
 }
+
+/** To a person whose account got a passkey, their own included, from two42 itself and not their church. */
+export function passkeyAddedEmail(opts: { appName: string; accent: string; passkeysUrl: string }): RenderedEmail {
+  return {
+    subject: "A passkey was added to your two42 account",
+    html: emailLayout(
+      opts.appName,
+      `${heading("A passkey was added")}
+${paragraph("A passkey was added to your two42 account. It can be used to sign in as you. If you didn&#39;t add it, delete it in Settings and change your password.")}
+${button(opts.passkeysUrl, "Open Settings", opts.accent)}`,
+    ),
+  };
+}

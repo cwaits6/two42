@@ -1,9 +1,11 @@
 ---
 title: Settings
-description: Change your text size, choose light or dark, change your password and email, choose which notices you get, unblock people, send feedback, and download your data.
+description: Change your text size, choose light or dark, change your password and email, add or delete a passkey, choose which notices you get, unblock people, send feedback, and download your data.
 sources:
   - "app/settings/**"
   - "lib/appearance.ts"
+  - "lib/auth/passkeys.ts"
+  - "components/passkeys/**"
   - "app/api/account/export/**"
   - "lib/account/export.ts"
   - "app/api/feedback/**"
@@ -16,6 +18,8 @@ sources:
   - "mobile/src/app/(member)/profile/notifications.tsx"
   - "mobile/src/app/(member)/profile/feedback.tsx"
   - "mobile/src/screens/account/**"
+  - "mobile/src/screens/passkeys/**"
+  - "mobile/src/app/(member)/profile/passkeys.tsx"
   - "mobile/src/app/(member)/profile/export-messages.tsx"
   - "mobile/src/app/(member)/profile/licenses.tsx"
   - "mobile/src/screens/licenses/**"
@@ -25,7 +29,7 @@ sources:
 
 Open the account menu at the bottom of the menu, where your photo and name are, and choose **Settings**.
 
-Settings opens once a church admin has approved you. Until then it takes you back to Home.
+Until a church admin has approved you, Settings shows only **Display** and **Sign-in and security**. Open it with **Settings** on the **Waiting for approval** page.
 
 ## Make the text larger
 
@@ -52,6 +56,8 @@ All three fields are required, marked \*.
 
 Saving your new password also tries to sign you out on your other phones, tablets and computers. Once signed out, they can keep showing the app for up to an hour, then ask you to sign in again. A connection problem can stop that step while your password still changes; save a new password again to try once more. You stay signed in on this one.
 
+If you have a passkey, two42 then asks **Delete your passkeys too?** If someone else got into your account, they may have added a passkey. **Delete passkeys** deletes every passkey on your account; **Keep them** leaves them. If two42 can't reach your passkeys to check, it says **Couldn't check your passkeys**: select **Try again**, or **Not now** and check later under **Passkeys**.
+
 ### If you can't remember your password
 
 1. Under **Sign-in and security**, select **Change password**.
@@ -60,6 +66,24 @@ Saving your new password also tries to sign you out on your other phones, tablet
 The app shows "We've emailed you a link to reset your password." and you stay on **Settings**. The email goes to the address you sign in with; it can take a few minutes to arrive, and may land in spam. Open the link in it, enter a **New password** of at least 8 characters on **Choose a new password**, enter it again in **Confirm password**, and select **Save password**.
 
 You can ask for one link a minute. Selecting it again sooner shows "We just emailed you a link. Check your email, or wait a minute before asking for another." If the email can't be sent, the app says so; select the link again to try once more.
+
+## Add or delete a passkey
+
+A passkey signs you in with your face, fingerprint or screen lock. Your password still works. See [Sign in with a passkey](/docs/use/sign-in#sign-in-with-a-passkey).
+
+Under **Sign-in and security**, select **Passkeys**. The page lists each passkey on your account, with the day it was added and the day it was last used.
+
+- **Add a passkey** makes one in your password app. You can have up to 10, and one password app keeps one for two42. If yours already has one, the page says so. The button doesn't show on a phone or browser that can't use a passkey. If you already have a passkey, adding another in the app needs iOS 17.4 or later; on an older iPhone the page says so.
+- **Delete**, then **Delete passkey**, stops that passkey signing you in right away. Phones and computers already signed in stay signed in. Your password app may still show the passkey; delete it there too if you like, unless it opens your Messages backup.
+
+two42 emails you each time a passkey is added to your account. If you didn't add it, delete it here and change your password.
+
+A passkey can also open your [Messages backup](/docs/use/messages-backup), and still opens it after you delete it here:
+
+- Before you delete one that does, the page says "This passkey also opens your Messages backup. Get a key in the phone app first, or keep the passkey in your password app."
+- If you deleted it and no passkey on your account opens your backup, **Add a passkey** first asks **Restore your messages first?** A new passkey may take the old one's place in your password app, and the new one wouldn't open the backup. Restore your messages in the app, or get a key there, before you add one.
+
+**Passkeys** doesn't show while passkeys are switched off on two42.
 
 ## Change your email
 
@@ -162,7 +186,7 @@ The links at the bottom of Settings open **Help**, which starts an email to the 
 The two42 iPhone app is in testing with a closed group through TestFlight. **Settings** and **Notifications** are in its profile menu.
 
 - **Notifications** has the same rows and switches as [here](#choose-your-notifications), **Requests to join a team** included, with **Serving and Supper club** under its own heading, and changing one in the app changes it on the web too. An app version from before the serving and Supper club pushes shows only **Email** on those two rows; update the app, or change **Push** on the web. You can change them while this phone's notifications are off. Once they're on, there is also a **Messages** switch, for each new message sent to you on this phone only.
-- **Settings** has **Change password** and **Change email**, with the same steps.
+- **Settings** has **Change password**, **Change email** and **Passkeys** as rows under **Sign-in and security**, with the same steps. While Messages backup is on, a passkey you add in the app opens the backup too. If yours can't, or your messages are locked on this phone, the app says the passkey doesn't open your backup and offers **Get a key to keep**.
 - **Blocked people** lists the people you've blocked, each with **Unblock**, the same as on the web.
 - **Send feedback** opens a form: choose **An idea** or **Something's broken**, write it, and tap **Send**.
 - **Download my data** builds `my-two42-data.json` and opens the iPhone's share sheet, to save it to Files or send it on.

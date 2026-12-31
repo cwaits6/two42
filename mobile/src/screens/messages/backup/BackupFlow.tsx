@@ -17,7 +17,7 @@ import { Failure, Page } from "./Page";
 type Step =
   | { at: "offer" | "newKey" | "on" | "already" | "waiting" | "startFresh" | "unseenKey" }
   /** `alone`: opened by itself, since a passkey couldn't do it. */
-  | { at: "key"; key: string; stored: boolean; alone: boolean }
+  | { at: "key"; key: string; stored: boolean; alone: boolean; dropped?: boolean }
   /** `found`: opened by itself, since turning on backup found one stored. */
   | { at: "restore"; found: boolean }
   | { at: "restoreKey"; alone: boolean; found: boolean }
@@ -46,7 +46,7 @@ type Prompt = "restore" | "restoreKey" | "offer" | "remind" | "newKey" | "unseen
 export function BackupFlow({
   viewer,
   prompt,
-  passkey = false,
+  passkeys = 0,
   onDone,
   onCancel,
   onHold,
@@ -55,8 +55,8 @@ export function BackupFlow({
 }: {
   viewer: Viewer;
   prompt: Prompt;
-  /** For a new key: whether a passkey opens the backup it replaces. */
-  passkey?: boolean;
+  /** For a new key: how many passkeys open the backup it replaces. */
+  passkeys?: number;
   onDone: () => void;
   /** From Settings: Cancel in place of Not now, which leaves everything as it was. */
   onCancel?: () => void;
@@ -159,7 +159,7 @@ export function BackupFlow({
   const newKey = () =>
     once("new", async () => {
       const made = await backend.makeNewKey(viewer);
-      if (made.ok) setStep({ at: "key", key: made.key, stored: made.stored, alone: false });
+      if (made.ok) setStep({ at: "key", key: made.key, stored: made.stored, alone: false, dropped: made.dropped });
       else if (made.why === "needs_key") setFailure(COPY.newKeyNeedsPasskey);
       else if (made.why === "try_again") setFailure(COPY.newKeyTryAgain);
       else if (made.why === "changed") setFailure(COPY.keyChanged);
@@ -227,7 +227,7 @@ export function BackupFlow({
       return (
         <KeyPage
           messagesKey={step.key}
-          notices={[...(step.alone ? [COPY.keyNotice] : []), ...(step.stored ? [] : [COPY.waitingBody])]}
+          notices={[...(step.alone ? [COPY.keyNotice] : []), ...(step.dropped ? [COPY.newKeyDropped] : []), ...(step.stored ? [] : [COPY.waitingBody])]}
           onKept={() => keySeen(step.key)}
           onDone={() => leaveKey(step.key)}
         />
@@ -363,7 +363,7 @@ export function BackupFlow({
           key="newKey"
           testID="backup-new-key"
           title={COPY.newKey}
-          body={passkey ? COPY.newKeyPasskeyBody : COPY.newKeyBody}
+          body={passkeys > 1 ? COPY.newKeyPasskeysBody : passkeys === 1 ? COPY.newKeyPasskeyBody : COPY.newKeyBody}
           focus={moved}
         >
           <Failure message={failure} />

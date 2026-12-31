@@ -912,6 +912,8 @@ export function createEngine(deps: EngineDeps) {
   /** Sends what the viewer wrote and the server doesn't have, oldest first. */
   async function flush(id: string, file: ConversationFile): Promise<void> {
     if (unsent(file).length === 0 && !file.nameToSend) return;
+    const left = () => JSON.stringify([unsent(file).map((m) => [m.id, m.status, m.unconfirmed]), file.nameToSend]);
+    const before = left();
     const fail = () => {
       for (const m of unsent(file)) setStatus(file, m.id, "failed");
     };
@@ -979,6 +981,9 @@ export function createEngine(deps: EngineDeps) {
         break;
       }
     }
+    // Reading the list tries unsent messages again, and a change reads the list again, so a try that
+    // got nowhere must not count as a change: the two would never stop, and hold the backup off for good.
+    if (left() === before) return;
     await save(id, file);
     deps.onChange(id);
   }

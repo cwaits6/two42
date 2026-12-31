@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { PASSKEY_COPY, PASSKEY_ICON } from "@/screens/passkeys/passkeyCopy";
+import { usePasskeysReady } from "@/screens/passkeys/usePasskeysReady";
 import { session } from "@/services";
 import { openWeb } from "@/shared/openWeb";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
@@ -18,7 +20,17 @@ export default function SignIn() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const passkeys = usePasskeysReady();
+  const [usingPasskey, setUsingPasskey] = useState(false);
   const passwordField = useRef<TextInputInstance>(null);
+
+  async function withPasskey() {
+    setUsingPasskey(true);
+    const result = await session.signInWithPasskey();
+    setUsingPasskey(false);
+    // Cancelling leaves the page as it was, an earlier message included.
+    if (!result.ok && result.message) setError(result.message);
+  }
 
   async function submit() {
     if (!email.trim() || !password) {
@@ -74,7 +86,23 @@ export default function SignIn() {
                 {error}
               </Text>
             ) : null}
-            <Button label="Sign in" busy={busy} onPress={submit} testID="sign-in-submit" />
+            <Button label="Sign in" busy={busy} disabled={usingPasskey} onPress={submit} testID="sign-in-submit" />
+            {passkeys?.on && passkeys.can ? (
+              <View style={styles.passkey}>
+                <Button
+                  kind="secondary"
+                  label={PASSKEY_COPY.signIn}
+                  icon={PASSKEY_ICON}
+                  busy={usingPasskey}
+                  disabled={busy}
+                  onPress={withPasskey}
+                  testID="sign-in-passkey"
+                />
+                <Text variant="callout" color={colors.muted}>
+                  {PASSKEY_COPY.none}
+                </Text>
+              </View>
+            ) : null}
             <Link href="/forgot-password" style={styles.link}>
               <Text variant="bodyStrong" color={colors.clayText}>
                 Forgot your password?
@@ -101,6 +129,7 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, justifyContent: "center", padding: space.xl },
   form: { gap: space.lg, width: "100%", maxWidth: 440, alignSelf: "center" },
   wordmark: { width: 132, height: 44 },
+  passkey: { gap: space.sm },
   link: { minHeight: MIN_TARGET, paddingVertical: space.md, alignSelf: "center" },
   footer: { flexDirection: "row", justifyContent: "center", gap: space.md },
 });

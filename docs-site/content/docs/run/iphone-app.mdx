@@ -378,7 +378,7 @@ The profile menu opens over the tab you are on. **Done** closes it and returns y
 - **My profile**
 - **Household**
 - **Notifications**
-- **Settings**, for your email, password and your data
+- **Settings**, for your email, password, passkeys and your data
 - **Church admin**, under **Church**, for church admins only, with how many requests are waiting, such as "3 waiting". See [Church admin](#church-admin) below.
 - **Find a group**
 - **Help**, **Privacy** and **Terms**
@@ -551,15 +551,15 @@ For links to open the app, the operator sets two values. Until both are set, eve
 
 The next build turns on **Associated Domains** for the app on Apple's side by itself. A phone reads Apple's copy of the file when the app is installed or updated, then checks it for changes about once a week, so links start opening the app after the next update. There is no way to make Apple or a phone fetch the file sooner, and reinstalling the app doesn't guarantee it; until a phone has the new file, links can keep opening on the web.
 
-The same file and the same **Associated Domains** entitlement let the app make and use a passkey for the web app's address, which Messages backup needs (see the next section). Until a phone has read the file, **Turn on backup** shows a key to keep instead.
+The same file and the same **Associated Domains** entitlement let the app make and use a passkey for the web app's address, which signing in with a passkey and Messages backup need (see the next section). Until a phone has read the file, **Turn on backup** shows a key to keep instead.
 
 The Android app uses a file of its own for the same links, and opens them only once the key that signed the app is listed there. See [Android app links](/docs/run/environment#android-app-links).
 
 ## Turn on passkeys
 
-The app turns on Messages backup with a passkey, so most people never see a key (see [Back up your messages](/docs/use/messages-backup)). Passkeys are off in Supabase until the operator turns them on. While they are off, **Turn on backup** shows a key to keep instead, with no error, and a backup someone already turned on with a passkey still opens with it.
+People can sign in to the app and the website with a passkey (see [Sign in with a passkey](/docs/use/sign-in#sign-in-with-a-passkey)), and the app turns on Messages backup with one, so most people never see a key (see [Back up your messages](/docs/use/messages-backup)). Passkeys are off in Supabase until the operator turns them on. While they are off, nothing about them shows on the sign-in page or in Settings, **Turn on backup** shows a key to keep instead, with no error, and a backup someone already turned on with a passkey still opens with it.
 
-**Leave them off until people can see and remove their passkeys.** two42 has no page for that yet. Someone who gets hold of a member's signed-in session can add a passkey of their own to that account, and the member could neither see it nor remove it. two42's hosted service keeps passkeys off for the same reason.
+**Turn them on once the web app you run has a Passkeys page in Settings.** Someone who gets hold of a member's signed-in session can add a passkey of their own to that account. With the page, the member can see it and delete it, and two42 emails them each time one is added. That email needs the scheduled jobs; see [Environment variables](/docs/run/environment).
 
 The passkey belongs to the web app's address, the one in `EXPO_PUBLIC_API_URL`. In the Supabase dashboard, open **Authentication** › **Passkeys** and set:
 
@@ -568,13 +568,21 @@ The passkey belongs to the web app's address, the one in `EXPO_PUBLIC_API_URL`. 
 | **Enable Passkey authentication** | On |
 | **Relying Party Display Name** | `two42` |
 | **Relying Party ID** | `app.two42.io` |
-| **Relying Party Origins** | `https://app.two42.io` |
+| **Relying Party Origins** | `https://app.two42.io`, and one line for each key that signs the Android app: `android:apk-key-hash:` and the key's hash |
+
+An Android phone names itself by the key that signed the app, not by the web address. The hash is the key's SHA-256 fingerprint written as base64url with no `=` at the end. To get it from a fingerprint in `ANDROID_CERT_FINGERPRINTS`:
+
+```bash
+echo "<fingerprint>" | tr -d ':' | xxd -r -p | openssl base64 -A | tr '+/' '-_' | tr -d '='
+```
+
+Without its line, signing in with a passkey fails in the Android app, and works everywhere else.
 
 If you run your own copy, use your web app's own address for the ID, with no `https://`, and for the origin.
 
-**Never change the Relying Party ID once anyone has a passkey.** Every passkey stops working for good, and a backup then opens only with its Messages key. Any page on that address can ask for the same passkey, so host nothing there but two42, and don't add scripts from elsewhere. When the ID isn't the address the app talks to, the app makes no passkey and shows a key instead.
+**Never change the Relying Party ID once anyone has a passkey.** Every passkey stops working for good, nobody can sign in with one, and a backup then opens only with its Messages key. Any page on that address can ask for the same passkey, so host nothing there but two42, and don't add scripts from elsewhere. When the ID isn't the address the app talks to, the app makes no passkey and shows a key instead.
 
-`APPLE_TEAM_ID` and `EXPO_PUBLIC_API_URL`, above, have to be set too. Passkeys for backup need iOS 18 or later; an earlier iPhone gets the key.
+`APPLE_TEAM_ID` and `EXPO_PUBLIC_API_URL`, above, have to be set too, and `ANDROID_CERT_FINGERPRINTS` for the Android app. Signing in with a passkey works on every iPhone the app runs on. Adding a second one to an account in the app needs iOS 17.4 or later. Passkeys for backup need iOS 18 or later; an earlier iPhone gets the key.
 
 ## What a test build connects to
 
