@@ -204,14 +204,23 @@ if $create_bucket && [ ! -e bootstrap/backend.tf ]; then
 fi
 
 backend bootstrap
+# init empties the local state as it copies it, so a second copy stays until
+# the one in the bucket is proven. A run that stopped in between starts from it.
+saved=bootstrap/before-move.tfstate
+if [ -s "$saved" ]; then
+  cp "$saved" bootstrap/terraform.tfstate
+  rm -f bootstrap/.terraform/terraform.tfstate
+fi
 if [ -s bootstrap/terraform.tfstate ]; then
   step "Moving the state into gs://$bucket"
-  "$tf" -chdir=bootstrap init -input=false -migrate-state -force-copy
-  resources=$("$tf" -chdir=bootstrap state list)
-  [ -n "$resources" ] || die "The state in the bucket is empty. The copy on this computer was kept."
-  "$tf" -chdir=bootstrap plan -input=false -detailed-exitcode >/dev/null ||
-    die "The state in the bucket doesn't match Google Cloud. The copy on this computer was kept."
-  rm -f bootstrap/terraform.tfstate bootstrap/terraform.tfstate.backup
+  cp bootstrap/terraform.tfstate "$saved"
+  kept="A copy is in $dir/$saved. Fix the problem and run the same command again."
+  "$tf" -chdir=bootstrap init -input=false -migrate-state -force-copy || die "The state did not move. $kept"
+  resources=$("$tf" -chdir=bootstrap state list) || die "The state in the bucket can't be read. $kept"
+  [ -n "$resources" ] || die "The state in the bucket is empty. $kept"
+  "$tf" -chdir=bootstrap plan -input=false -detailed-exitcode ||
+    die "The state in the bucket doesn't match Google Cloud. $kept"
+  rm -f "$saved" bootstrap/terraform.tfstate bootstrap/terraform.tfstate.backup
 else
   step "Checking the project, with the state in gs://$bucket"
   "$tf" -chdir=bootstrap init -input=false
