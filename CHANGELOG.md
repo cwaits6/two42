@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.1](https://github.com/cwaits6/two42/compare/v0.43.0...v0.43.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **web:** let every page's scripts start on the live site ([#1624](https://github.com/cwaits6/two42/issues/1624)) ([a501fde](https://github.com/cwaits6/two42/commit/a501fde0c12d07d68f3a601898478304a0515c46))
+
 ## [0.43.0](https://github.com/cwaits6/two42/compare/v0.42.0...v0.43.0) (2026-12-31)
 
 
