@@ -5,7 +5,8 @@ import type { Passkey } from "@/auth/passkeys";
 import { Failure } from "@/screens/messages/backup/Page";
 import { backend } from "@/services";
 import { within } from "@/shared/within";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
@@ -31,6 +32,7 @@ async function toDelete(): Promise<Passkey[] | null> {
  * when there are none or they are off, and says so when they can't be read.
  */
 export function DeletePasskeysOffer({ onDone }: { onDone: () => void }) {
+  const colors = useColors();
   const [passkeys, setPasskeys] = useState<Passkey[] | "unread" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

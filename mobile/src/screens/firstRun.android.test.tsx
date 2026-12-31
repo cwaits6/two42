@@ -23,6 +23,10 @@ import { MemberProvider } from "@/member/MemberContext";
 import { SignOut } from "@/screens/account/SignOut";
 import { JoinGroup } from "@/screens/links/JoinGroup";
 import { JoinHousehold } from "@/screens/links/JoinHousehold";
+import { KeyPage } from "@/screens/messages/backup/KeyPage";
+import { DeletePasskeysOffer } from "@/screens/passkeys/DeletePasskeysOffer";
+import { PasskeyClosed } from "@/screens/passkeys/PasskeyClosed";
+import { PasskeyOffer } from "@/screens/passkeys/PasskeyOffer";
 import { setupSave } from "@/screens/setupForm";
 import { backend, session } from "@/services";
 import { palette } from "@/theme/palette";
@@ -116,17 +120,19 @@ jest.mock("@/member/MemberContext", () => ({
 }));
 jest.mock("@/services", () => ({
   pushDevices: null,
-  session: { ...jest.requireActual("@/shared/store").createStore({ status: "signedOut" }), openAuthLink: jest.fn() },
+  session: { ...jest.requireActual("@/shared/store").createStore({ status: "signedOut" }), openAuthLink: jest.fn(), takePasswordSignIn: () => true },
   backend: {
     viewer: jest.fn(),
     ownProfileRecords: jest.fn(async () => null),
     auth: { getUser: jest.fn(async () => ({ data: { user: null } })) },
     ownProfile: jest.fn(), groupInvite: jest.fn(), householdInvite: jest.fn(), verifySetupLink: jest.fn(),
     findHouseholds: jest.fn(), finishSetup: jest.fn(), signOutChoice: jest.fn(async () => "lock"),
+    passkeys: { ready: jest.fn(async () => ({ on: true, can: true })), claimOffer: jest.fn(async () => true), add: jest.fn(), state: jest.fn() },
   },
 }));
 
 const mocked = jest.mocked(backend);
+const PASSKEY = { id: "p1", name: null, createdAt: "2027-01-02T15:00:00Z", lastUsedAt: null, opensBackup: true };
 const mode = jest.spyOn(ReactNative, "useColorScheme");
 
 beforeEach(() => {
@@ -141,6 +147,7 @@ beforeEach(() => {
   mocked.groupInvite.mockResolvedValue(LIVE_GROUP);
   mocked.householdInvite.mockResolvedValue(LIVE_HOUSEHOLD);
   jest.mocked(session.openAuthLink).mockResolvedValue({ ok: false, message: "This link has expired." } as never);
+  mocked.passkeys.state.mockResolvedValue({ passkeys: [PASSKEY], deletedOpensBackup: false, offerDue: false });
   mocked.verifySetupLink.mockResolvedValue({ kind: "live", email: "riley@example.test", shareWith: "Sample Organization" } as never);
 });
 
@@ -169,7 +176,7 @@ type Page = {
   controls?: number;
 };
 const PAGES: [name: string, page: Page][] = [
-  ["sign in", { page: () => <SignIn />, fields: 2, controls: 4 }],
+  ["sign in", { page: () => <SignIn />, fields: 2, controls: 5 }],
   ["forgot password", { page: () => <ForgotPassword />, fields: 1, controls: 2 }],
   ["choose a new password", { page: () => <UpdatePassword />, fields: 2, controls: 1 }],
   ["an emailed link opening", { page: () => <AuthCallback /> }],
@@ -193,6 +200,10 @@ const PAGES: [name: string, page: Page][] = [
   ["no group", { page: () => <NoGroup />, controls: 2 }],
   ["sign out", { page: () => <SignOut userId="u1" onCancel={jest.fn()} onBusy={jest.fn()} />, switches: 1, controls: 2 }],
   ["notifications introduction", { page: () => <NotificationsIntro />, controls: 2 }],
+  ["passkey offer", { page: () => <PasskeyOffer viewer={null}>{null}</PasskeyOffer>, controls: 2 }],
+  ["passkey that opens no backup", { page: () => <PasskeyClosed viewer={VIEWER} onDone={jest.fn()} />, controls: 2 }],
+  ["Messages key", { page: () => <KeyPage messagesKey="ABCDEFGHJKLMNPQRSTUVWXYZ" onKept={jest.fn()} onDone={jest.fn()} />, controls: 3 }],
+  ["passkeys to delete", { page: () => <Screen><DeletePasskeysOffer onDone={jest.fn()} /></Screen>, controls: 2 }],
 ];
 
 type Drawn = ReturnType<typeof screen.container.queryAll>[number];

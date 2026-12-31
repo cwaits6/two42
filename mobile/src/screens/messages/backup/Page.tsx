@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, StyleSheet, View, type HostInstance } from "react-native";
 
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
@@ -31,6 +32,7 @@ export function Page({
   focus: boolean;
   children: ReactNode;
 }) {
+  const colors = useColors();
   const above = useContext(AbovePage);
   const heading = useRef<HostInstance>(null);
   const [arriving, setArriving] = useState(true);
@@ -64,6 +66,7 @@ export function Page({
 }
 
 export function Failure({ message }: { message: string | null }) {
+  const colors = useColors();
   return message ? (
     <Text variant="callout" color={colors.danger} accessibilityRole="alert">
       {message}

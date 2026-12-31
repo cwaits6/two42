@@ -106,6 +106,7 @@ jest.mock("@/services", () => {
       signIn: jest.fn(),
       sendPasswordReset: jest.fn(),
       openAuthLink: jest.fn(),
+      takePasswordSignIn: () => false,
     },
     backend: {
       viewer: jest.fn(),
@@ -117,6 +118,8 @@ jest.mock("@/services", () => {
       verifySetupLink: jest.fn(),
       teamGroup: jest.fn(),
       findHouseholds: jest.fn(),
+      passkeys: { ready: jest.fn(async () => ({ on: false, can: true })), forgetSignIn: jest.fn() },
+      restoreAfterSignIn: jest.fn(async () => {}),
     },
   };
 });

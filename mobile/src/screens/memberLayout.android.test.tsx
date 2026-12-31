@@ -52,6 +52,8 @@ jest.mock("@/push/routing", () => ({ openTap: jest.fn() }));
 jest.mock("@/services", () => ({
   activeGroup: {},
   pushDevices: null,
+  backend: { passkeys: { forgetSignIn: jest.fn() } },
+  session: { takePasswordSignIn: () => false },
   signInId: jest.requireActual("@/shared/store").createStore(null),
 }));
 jest.mock("@/member/MemberContext", () => ({
