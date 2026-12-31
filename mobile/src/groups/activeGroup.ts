@@ -26,8 +26,9 @@ export type ActiveGroupStore = Store<string | null> & {
   allGroups: Store<boolean>;
   /** Picks the saved group when the member still belongs to it, else their first group. */
   resolve(memberGroupIds: readonly string[]): Promise<string | null>;
-  select(groupId: string): Promise<void>;
-  showAll(on: boolean): Promise<void>;
+  // These two return before the save: the phone's storage can stall behind another request, and no screen may wait for it.
+  select(groupId: string): void;
+  showAll(on: boolean): void;
   clear(): Promise<void>;
 };
 
@@ -96,15 +97,15 @@ export function createActiveGroupStore(storage: KeyValueStorage): ActiveGroupSto
       return pick;
     },
 
-    async select(groupId) {
+    select(groupId) {
       store.set(groupId);
-      await save(groupId);
+      void save(groupId);
     },
 
-    async showAll(on) {
+    showAll(on) {
       allChosen = true;
       allGroups.set(on);
-      await saveAll(on);
+      void saveAll(on);
     },
 
     async clear() {

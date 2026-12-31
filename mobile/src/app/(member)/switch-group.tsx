@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import { useRef } from "react";
 import { Icon } from "@/ui/Icon";
 import { ScrollView, StyleSheet, View } from "react-native";
 
@@ -21,23 +22,30 @@ export default function SwitchGroup() {
   const router = useRouter();
   const check = <Icon name="check" size={18} tintColor={colors.clayText} />;
 
-  async function choose(groupId: string) {
-    await activeGroup.select(groupId);
-    await activeGroup.showAll(false);
-    groupSwitch.choose(groupId);
+  // A second tap while the sheet closes would go back again, on the page beneath.
+  const closing = useRef(false);
+
+  function close(handOver: () => void) {
+    if (closing.current) return;
+    closing.current = true;
+    handOver();
     router.back();
   }
 
-  async function chooseAll() {
-    await activeGroup.showAll(true);
-    groupSwitch.chooseAll();
-    router.back();
-  }
+  const choose = (groupId: string) =>
+    close(() => {
+      activeGroup.select(groupId);
+      activeGroup.showAll(false);
+      groupSwitch.choose(groupId);
+    });
 
-  function findAGroup() {
-    groupSwitch.findAGroup();
-    router.back();
-  }
+  const chooseAll = () =>
+    close(() => {
+      activeGroup.showAll(true);
+      groupSwitch.chooseAll();
+    });
+
+  const findAGroup = () => close(groupSwitch.findAGroup);
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
@@ -50,7 +58,7 @@ export default function SwitchGroup() {
             label="All groups"
             detail="Home and Calendar for every group"
             selected={all}
-            onPress={() => void chooseAll()}
+            onPress={chooseAll}
             trailing={all ? check : undefined}
           />
         </RowGroup>

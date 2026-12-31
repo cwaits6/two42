@@ -4,7 +4,7 @@ import { ActionSheetIOS, Alert, type AlertButton } from "react-native";
 import type { ChurchGroup, ChurchGroupRow } from "@/data/churchAdminGroups";
 import type { Viewer } from "@/data/types";
 import { groupSwitch } from "@/member/groupSwitch";
-import { backend } from "@/services";
+import { activeGroup, backend } from "@/services";
 import { deletionCopy } from "@/shared/deletionCopy";
 import type { LeaderRoster } from "@/shared/groupLeaders";
 
@@ -52,7 +52,7 @@ jest.mock("@/member/MemberContext", () => ({
   useMember: () => ({ viewer: mockViewer, groups: mockGroups, reload: mockMemberReload }),
 }));
 jest.mock("@/services", () => ({
-  activeGroup: { select: jest.fn(async () => {}), showAll: jest.fn(async () => {}) },
+  activeGroup: mockStalledStore(),
   backend: {
     churchGroups: jest.fn(),
     churchGroup: jest.fn(),
@@ -63,6 +63,12 @@ jest.mock("@/services", () => ({
     deleteMember: jest.fn(),
   },
 }));
+
+/** The real store, over a phone storage that never answers. */
+function mockStalledStore() {
+  const never = () => new Promise(() => {});
+  return jest.requireActual("@/groups/activeGroup").createActiveGroupStore({ getItem: never, setItem: never, removeItem: never });
+}
 
 const b = jest.mocked(backend);
 const base = { orgId: "o1", setupCompleted: true, firstName: null, preferredName: null, lastName: null, suffix: null, timeZone: "America/New_York", churchName: null };
@@ -178,13 +184,19 @@ describe("a group", () => {
     expect(screen.queryByText("Open group")).toBeNull();
   });
 
-  it("offers Open group to a church admin in it, which hands the group to the tabs and closes the sheet", async () => {
+  it("offers Open group to a church admin in it, which hands the group to the tabs and closes the sheet once, though the phone can't save the choice", async () => {
     mockGroups = [{ groupId: "g1", name: "Group A" }];
     b.churchGroup.mockResolvedValue(group());
     await render(<GroupDetail groupId="g1" />);
-    await fireEvent.press(await screen.findByText("Open group"));
-    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    activeGroup.showAll(true);
+    const open = await screen.findByText("Open group");
+    await fireEvent.press(open);
+    await fireEvent.press(open);
+    expect(mockDismissAll).toHaveBeenCalledTimes(1);
+    expect(mockBack).toHaveBeenCalledTimes(1);
     expect(groupSwitch.take()).toEqual({ kind: "group", groupId: "g1" });
+    expect(activeGroup.get()).toBe("g1");
+    expect(activeGroup.allGroups.get()).toBe(false);
   });
 
   it("says when a group has no members", async () => {

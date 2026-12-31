@@ -45,8 +45,8 @@ async function signedInWithChoices(saved: { user: { id: string } } | null = { us
   const storage = memoryStorage();
   const activeGroup = createActiveGroupStore(storage);
   forgetOnSignOut(session, activeGroup);
-  await activeGroup.select("g1");
-  await activeGroup.showAll(true);
+  activeGroup.select("g1");
+  activeGroup.showAll(true);
   expect([...storage.values]).toEqual([
     ["two42.activeGroup", "g1"],
     ["two42.allGroups", "1"],
@@ -107,7 +107,7 @@ describe("forgetOnSignOut", () => {
     await phone.session.signOut();
     await settle();
     phone.emit("SIGNED_IN", { user: { id: "u2" } });
-    await phone.activeGroup.select("g2");
+    phone.activeGroup.select("g2");
     await settle();
     expect(phone.storage.values.get("two42.activeGroup")).toBe("g2");
   });
@@ -115,7 +115,8 @@ describe("forgetOnSignOut", () => {
   it("keeps choices the next member makes before the removal finishes", async () => {
     const phone = await signedInWithChoices();
     phone.emit("SIGNED_IN", { user: { id: "u2" } });
-    await Promise.all([phone.activeGroup.select("g2"), phone.activeGroup.showAll(true)]);
+    phone.activeGroup.select("g2");
+    phone.activeGroup.showAll(true);
     await settle();
     expect([...phone.storage.values]).toEqual([
       ["two42.activeGroup", "g2"],
