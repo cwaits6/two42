@@ -11,9 +11,12 @@ import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { ColorPickerField } from "@/ui/ColorPickerField";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { DEFAULT_LABEL_COLOR, pickedColor } from "./labelColor";
 import { LabelDot } from "./LabelDot";
@@ -39,6 +42,7 @@ export function LabelForm() {
       <Stack.Screen options={{ title }} />
       <CancelOnly />
       <Screen>
+        <FormTitle title={title} />
         {state.status === "loading" ? <Loading rows={1} label="Loading the label" /> : null}
         {state.status === "failed" ? <Failed what="the label" reference={state.reference} onRetry={reload} /> : null}
         {state.status === "ready" ? <Empty message="This label was deleted." /> : null}
@@ -78,6 +82,9 @@ function LabelFields({ title, labelId, initial }: { title: string; labelId?: str
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
     ]);
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function save() {
     if (saving.current) return;
@@ -119,6 +126,7 @@ function LabelFields({ title, labelId, initial }: { title: string; labelId?: str
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="label-failure">
             {failure}
@@ -147,6 +155,8 @@ function LabelFields({ title, labelId, initial }: { title: string; labelId?: str
               style={styles.picker}
               disabled={busy}
               selection={draft.color ?? DEFAULT_LABEL_COLOR}
+              saved={initial.color}
+              unset={draft.color === null}
               onSelectionChange={(value) => {
                 const color = pickedColor(value);
                 if (color && !saving.current) setDraft((held) => ({ ...held, color }));

@@ -1,4 +1,5 @@
 import { fonts } from "@/theme/tokens";
+import { useScheme } from "@/theme/useScheme";
 
 import { Text } from "./Text";
 
@@ -9,8 +10,10 @@ import { Text } from "./Text";
  * title, which doesn't grow, and can take a second line.
  */
 export function BarTitle({ children }: { children: string }) {
+  // The bar follows the mode over a page that is still light, so `useColors()` could answer dark words on a dark bar.
+  const { espresso } = useScheme().values;
   return (
-    <Text accessibilityRole="header" maxFontSizeMultiplier={1} numberOfLines={2} style={{ fontFamily: fonts.semibold, fontSize: 20, lineHeight: 24 }}>
+    <Text accessibilityRole="header" color={espresso} maxFontSizeMultiplier={1} numberOfLines={2} style={{ fontFamily: fonts.semibold, fontSize: 20, lineHeight: 24 }}>
       {children}
     </Text>
   );

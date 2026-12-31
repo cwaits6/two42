@@ -94,7 +94,8 @@ function usePendingLink(ready: boolean) {
 /**
  * The screens that still draw with `colors` from the theme's tokens, which are
  * light in both modes on Android. A screen leaves this list once it, and all it
- * opens, draws with `useColors()`.
+ * opens, draws with `useColors()`. A group's tabs take single pages out of it
+ * themselves, by name, in `modePages.tsx`.
  */
 const LIGHT_ON_ANDROID = new Set([
   "g/[groupId]",

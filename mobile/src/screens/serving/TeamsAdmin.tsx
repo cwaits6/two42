@@ -1,7 +1,7 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRow, type ServingTeamsAdminRead, type ServingWriteResult } from "@/data/servingBackend";
@@ -19,6 +19,7 @@ import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card, PressableCard } from "@/ui/Card";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
+import { readOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -85,6 +86,17 @@ export function TeamsAdmin() {
     refresh();
   });
 
+  // A move is read out from the list read after it, so another leader's move at the same time is counted too.
+  const moved = useRef<{ teamId: string; before: ServingTeamsAdminRead } | null>(null);
+  const read = state.status === "ready" ? state.data : null;
+  useEffect(() => {
+    const move = moved.current;
+    if (!move || !read || (refreshing && read === move.before)) return;
+    moved.current = null;
+    const index = read === move.before ? -1 : read.teams.findIndex((team) => team.id === move.teamId);
+    if (index >= 0) readOutOnAndroid(`${read.teams[index].name}, ${index + 1} of ${read.teams.length}`);
+  }, [read, refreshing]);
+
   const add = () => router.push(`${base}/team-edit` as Href);
   const edit = (team: ServingTeamRow) => router.push({ pathname: `${base}/team-edit`, params: { teamId: team.id } } as Href);
   const settings = (team: ServingTeamRow) =>
@@ -104,7 +116,10 @@ export function TeamsAdmin() {
       .catch(() => ({ ok: false, message: "Couldn't reorder teams. Try again." }));
     setBusy(false);
     if (result.message) setNotice(result);
-    if (result.ok) publishServingChange();
+    if (result.ok) {
+      moved.current = { teamId: team.id, before: read };
+      publishServingChange();
+    }
     refresh();
   }
 
@@ -124,7 +139,6 @@ export function TeamsAdmin() {
   }
 
   if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
-  const read = state.status === "ready" ? state.data : null;
   const selected = read && selection.selected ? read.teams.find((t) => t.id === selection.selected) : undefined;
 
   const list = read ? (

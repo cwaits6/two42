@@ -13,10 +13,13 @@ import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { readOutOnAndroid, useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { useAboutDraft } from "./AboutDraft";
 import { leaderActions } from "./aboutLists";
@@ -49,6 +52,9 @@ export function EditAbout() {
     ]);
   }
 
+  useFormBack(saving ? stay : cancel);
+  useReadOutOnAndroid(failure);
+
   async function save() {
     if (saving || !dirty) return;
     setFailure(null);
@@ -72,6 +78,11 @@ export function EditAbout() {
     );
   }
 
+  function move(leader: LeaderEntry, index: number, by: -1 | 1) {
+    draft.moveLeader(leader.profile_id, by);
+    readOutOnAndroid(`${nameOf(leader)}, ${index + 1 + by} of ${draft.leaders.length}`);
+  }
+
   function openMenu(leader: LeaderEntry, index: number) {
     const actions = leaderActions(index, draft.leaders.length);
     showActionSheet(
@@ -84,8 +95,8 @@ export function EditAbout() {
       (chosen) => {
         const kind = actions[chosen]?.kind;
         if (kind === "edit") openLeader(leader);
-        else if (kind === "up") draft.moveLeader(leader.profile_id, -1);
-        else if (kind === "down") draft.moveLeader(leader.profile_id, 1);
+        else if (kind === "up") move(leader, index, -1);
+        else if (kind === "down") move(leader, index, 1);
         else if (kind === "remove") remove(leader);
       },
     );
@@ -108,6 +119,7 @@ export function EditAbout() {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Edit About" />
         <Text variant="callout" color={colors.muted}>
           {`Changes here apply to ${group.name} only.`}
         </Text>

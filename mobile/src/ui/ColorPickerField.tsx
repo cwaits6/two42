@@ -6,6 +6,10 @@ export type ColorPickerFieldProps = {
   onSelectionChange: (value: string) => void;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** For Android, which offers a few colors: the color last saved, offered too when it is not one of them. Left out, it is the one the field opened with. */
+  saved?: string | null;
+  /** For Android: there is no color yet, so `selection` is only where the iPhone's color well starts. */
+  unset?: boolean;
 };
 
 /** The system's color well, labeled Color. */

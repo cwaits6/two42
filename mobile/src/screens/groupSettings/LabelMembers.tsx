@@ -21,8 +21,10 @@ import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { CheckRow } from "@/ui/CheckRow";
+import { KeyboardSpace } from "@/ui/KeyboardSpace";
 import { RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
+import { useSearchColors } from "@/ui/searchColors";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -40,6 +42,7 @@ export const CANT_LABEL = "You can't label members in this group.";
 /** Label members: choose people in one group, then apply or remove its labels for all of them. */
 export function LabelMembers() {
   const colors = useColors();
+  const searchColors = useSearchColors();
   const styles = useStyles();
   const params = useLocalSearchParams<{ group?: string; gender?: string }>();
   const { viewer, group: active } = useGroup();
@@ -110,116 +113,119 @@ export function LabelMembers() {
       </Stack.Toolbar>
       {group ? (
         <Stack.SearchBar
+          {...searchColors}
           placeholder="Search by name"
           hideWhenScrolling={false}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}
           onCancelButtonPress={() => setQuery("")}
         />
       ) : null}
-      <View style={styles.page}>
-        {/* First in the page, or the iPhone's header and search bar would cover its top. */}
-        <Screen
-          onRefresh={() => {
-            people.refresh();
-            members.refresh();
-            roster.refresh();
-          }}
-          refreshing={people.refreshing}
-        >
-          {!group ? <Empty message={CANT_LABEL} /> : null}
-          {group && failed?.state.status === "failed" ? (
-            <Failed
-              what="members"
-              reference={failed.state.reference}
-              onRetry={() => {
-                for (const load of [people, members]) if (load.state.status === "failed") load.reload();
-              }}
-            />
-          ) : null}
-          {group && ready ? (
-            <View style={styles.controls}>
-              <Segmented options={genderOptions(shown.counts)} value={gender} onChange={setGender} />
-              {roster.failed ? (
-                <View style={styles.rosterFailed}>
-                  <Text variant="callout" color={colors.muted}>
-                    Could not load teams and labels.
-                  </Text>
-                  <Button kind="plain" label="Try again" onPress={roster.reload} />
-                </View>
-              ) : null}
-              {roster.roster && roster.roster.teams.length + roster.roster.labels.length > 0 ? (
-                <AdaptiveRow style={styles.filters}>
-                  <Button
-                    kind="secondary"
-                    testID="label-members-filter"
-                    label={filterButtonLabel(filter)}
-                    accessibilityLabel={isEmptyFilter(filter) ? "Filter" : `Filter, ${filterButtonLabel(filter)}`}
-                    onPress={() => router.push(`/g/${active.groupId}/directory/filter?group=${group.groupId}` as Href)}
-                  />
-                  {shown.filtering ? <Button kind="plain" label="Clear filters" onPress={clearFilters} /> : null}
-                </AdaptiveRow>
-              ) : null}
-            </View>
-          ) : null}
-          {group && !failed && (!ready || awaitingRoster) ? (
-            <Loading label={ready ? "Loading teams and labels" : "Loading members"} />
-          ) : null}
-          {group && ready && !awaitingRoster && shown.list.length === 0 ? (
-            <Empty
-              message={membersEmptyMessage({ inAGroup: true, filtering: shown.filtering, query })}
-              action={shown.filtering ? { label: "Clear filters", onPress: clearFilters } : undefined}
-            />
-          ) : null}
-          {group && ready && !awaitingRoster && shown.list.length > 0 ? (
-            <RowGroup>
-              {shown.list.map((person) => {
-                const name = displayName(person);
-                const labels = labelsIn(admin.labels, index?.labelsByProfile.get(person.id));
-                return (
-                  <CheckRow
-                    key={person.id}
-                    label={name}
-                    leading={<Avatar initials={initials(person)} size={40} photo={person.avatar_url} />}
-                    below={<LabelPills labels={labels} />}
-                    accessibilityLabel={spokenWithLabels(name, null, labels)}
-                    checked={chosen.has(person.id)}
-                    onToggle={() => labelSelection.set({ groupId, chosen: toggleInSet(chosen, person.id) })}
-                    testID={`label-person-${person.id}`}
-                  />
-                );
-              })}
-            </RowGroup>
-          ) : null}
-        </Screen>
-        {group && ready ? (
-          <View
-            style={[styles.bar, { paddingBottom: Platform.OS === "ios" ? Math.max(insets.bottom, space.md) : space.md }]}
-            testID="label-members-bar"
+      <KeyboardSpace>
+        <View style={styles.page}>
+          {/* First in the page, or the iPhone's header and search bar would cover its top. */}
+          <Screen
+            onRefresh={() => {
+              people.refresh();
+              members.refresh();
+              roster.refresh();
+            }}
+            refreshing={people.refreshing}
           >
-            {refusal?.on === "label-members" && refusal.groupId === groupId ? (
-              <View style={styles.notice}>
-                <Notice notice={refusal.notice} />
+            {!group ? <Empty message={CANT_LABEL} /> : null}
+            {group && failed?.state.status === "failed" ? (
+              <Failed
+                what="members"
+                reference={failed.state.reference}
+                onRetry={() => {
+                  for (const load of [people, members]) if (load.state.status === "failed") load.reload();
+                }}
+              />
+            ) : null}
+            {group && ready ? (
+              <View style={styles.controls}>
+                <Segmented options={genderOptions(shown.counts)} value={gender} onChange={setGender} />
+                {roster.failed ? (
+                  <View style={styles.rosterFailed}>
+                    <Text variant="callout" color={colors.muted}>
+                      Could not load teams and labels.
+                    </Text>
+                    <Button kind="plain" label="Try again" onPress={roster.reload} />
+                  </View>
+                ) : null}
+                {roster.roster && roster.roster.teams.length + roster.roster.labels.length > 0 ? (
+                  <AdaptiveRow style={styles.filters}>
+                    <Button
+                      kind="secondary"
+                      testID="label-members-filter"
+                      label={filterButtonLabel(filter)}
+                      accessibilityLabel={isEmptyFilter(filter) ? "Filter" : `Filter, ${filterButtonLabel(filter)}`}
+                      onPress={() => router.push(`/g/${active.groupId}/directory/filter?group=${group.groupId}` as Href)}
+                    />
+                    {shown.filtering ? <Button kind="plain" label="Clear filters" onPress={clearFilters} /> : null}
+                  </AdaptiveRow>
+                ) : null}
               </View>
             ) : null}
-            <AdaptiveRow style={styles.barRow}>
-              <Text variant="bodyStrong" accessibilityLiveRegion="polite" style={adaptiveText} testID="label-members-count">
-                {`${chosen.size} selected`}
-              </Text>
-              {admin.labels.length > 0 ? (
-                <Button
-                  label="Labels"
-                  disabled={chosen.size === 0}
-                  onPress={() => {
-                    labelRefusal.set(null);
-                    router.push(`/g/${active.groupId}/directory/label-choices?group=${group.groupId}` as Href);
-                  }}
-                  testID="label-members-labels"
-                />
+            {group && !failed && (!ready || awaitingRoster) ? (
+              <Loading label={ready ? "Loading teams and labels" : "Loading members"} />
+            ) : null}
+            {group && ready && !awaitingRoster && shown.list.length === 0 ? (
+              <Empty
+                message={membersEmptyMessage({ inAGroup: true, filtering: shown.filtering, query })}
+                action={shown.filtering ? { label: "Clear filters", onPress: clearFilters } : undefined}
+              />
+            ) : null}
+            {group && ready && !awaitingRoster && shown.list.length > 0 ? (
+              <RowGroup>
+                {shown.list.map((person) => {
+                  const name = displayName(person);
+                  const labels = labelsIn(admin.labels, index?.labelsByProfile.get(person.id));
+                  return (
+                    <CheckRow
+                      key={person.id}
+                      label={name}
+                      leading={<Avatar initials={initials(person)} size={40} photo={person.avatar_url} />}
+                      below={<LabelPills labels={labels} />}
+                      accessibilityLabel={spokenWithLabels(name, null, labels)}
+                      checked={chosen.has(person.id)}
+                      onToggle={() => labelSelection.set({ groupId, chosen: toggleInSet(chosen, person.id) })}
+                      testID={`label-person-${person.id}`}
+                    />
+                  );
+                })}
+              </RowGroup>
+            ) : null}
+          </Screen>
+          {group && ready ? (
+            <View
+              style={[styles.bar, { paddingBottom: Platform.OS === "ios" ? Math.max(insets.bottom, space.md) : space.md }]}
+              testID="label-members-bar"
+            >
+              {refusal?.on === "label-members" && refusal.groupId === groupId ? (
+                <View style={styles.notice}>
+                  <Notice notice={refusal.notice} />
+                </View>
               ) : null}
-            </AdaptiveRow>
-          </View>
-        ) : null}
-      </View>
+              <AdaptiveRow style={styles.barRow}>
+                <Text variant="bodyStrong" accessibilityLiveRegion="polite" style={adaptiveText} testID="label-members-count">
+                  {`${chosen.size} selected`}
+                </Text>
+                {admin.labels.length > 0 ? (
+                  <Button
+                    label="Labels"
+                    disabled={chosen.size === 0}
+                    onPress={() => {
+                      labelRefusal.set(null);
+                      router.push(`/g/${active.groupId}/directory/label-choices?group=${group.groupId}` as Href);
+                    }}
+                    testID="label-members-labels"
+                  />
+                ) : null}
+              </AdaptiveRow>
+            </View>
+          ) : null}
+        </View>
+      </KeyboardSpace>
     </>
   );
 }

@@ -104,13 +104,13 @@ describe("DatePicker on Android", () => {
     await fireEvent.press(screen.getByTestId("when"));
     const date = mockDialog;
     await pickDay("2026-12-20");
-    expect(changed).toHaveBeenLastCalledWith(event, new Date("2026-12-21T00:00:00Z"));
+    expect(changed).not.toHaveBeenCalled();
     expect(mockDialog).toMatchObject({ mode: "time" });
     // The date dialog's late dismissal must not close the time dialog.
     await dismiss(date);
     expect(screen.getByTestId("dialog")).toBeOnTheScreen();
     await pickTime(18, 30);
-    expect(changed).toHaveBeenLastCalledWith(event, new Date("2026-12-17T23:30:00Z"));
+    expect(changed.mock.calls).toEqual([[event, new Date("2026-12-20T23:30:00Z")]]);
   });
 
   // The native dialog stays on the screen until it is no longer drawn.
@@ -126,14 +126,18 @@ describe("DatePicker on Android", () => {
     }
   });
 
-  it("closes on Back or Cancel at the time step", async () => {
-    await render(<DatePicker testID="when" value={value} mode="datetime" timeZoneName={zone} />);
+  it("closes on Back or Cancel at the time step, and drops the day chosen before it", async () => {
+    const changed = jest.fn();
+    await render(<DatePicker testID="when" value={value} mode="datetime" timeZoneName={zone} onValueChange={changed} />);
     await fireEvent.press(screen.getByTestId("when"));
     await pickDay("2026-12-20");
     expect(mockDialog).toMatchObject({ mode: "time" });
     expect(isOpen()).toBe(true);
     await dismiss();
     expect(isOpen()).toBe(false);
+    expect(changed).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("when"));
+    expect(mockDialog).toMatchObject({ mode: "date", initialDate: "2026-12-17T00:00:00.000Z" });
   });
 
   it.each(["date", "time", "datetime"] as const)("closes after the last choice in %s mode", async (mode) => {
@@ -203,12 +207,10 @@ describe("what a form saves", () => {
     let start = "2026-07-04T18:00";
     const form = () => ({ value: new Date(localToUTCISO(start, eventZone)), mode: "datetime" as const, timeZoneName: eventZone });
     const save = (date: Date) => (start = isoToLocalInput(date.toISOString(), eventZone));
-    const shown = await render(<DatePicker testID="when" {...form()} onValueChange={(_event, date) => save(date)} />);
+    await render(<DatePicker testID="when" {...form()} onValueChange={(_event, date) => save(date)} />);
     await fireEvent.press(screen.getByTestId("when"));
     expect(mockDialog?.initialDate).toBe("2026-07-04T00:00:00.000Z");
     await pickDay("2026-07-11");
-    expect(start).toBe("2026-07-11T18:00");
-    await shown.rerender(<DatePicker testID="when" {...form()} onValueChange={(_event, date) => save(date)} />);
     const clock = new Date(mockDialog!.initialDate!);
     expect([clock.getHours(), clock.getMinutes()]).toEqual([18, 0]);
     await pickTime(9, 15);
@@ -219,7 +221,8 @@ describe("what a form saves", () => {
   it("saves a supper's moment in the church's zone", async () => {
     const picked = await open({ value: new Date("2026-12-18T00:00:00Z"), mode: "datetime", timeZoneName: zone });
     await pickDay("2026-12-31");
-    expect(picked.at(-1)?.toISOString()).toBe("2027-01-01T00:00:00.000Z");
+    await pickTime(19, 0);
+    expect(picked.map((date) => date.toISOString())).toEqual(["2027-01-01T00:00:00.000Z"]);
   });
 
   it("saves a day and a time kept in UTC as the ones chosen", async () => {

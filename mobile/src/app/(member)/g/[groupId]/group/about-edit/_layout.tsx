@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { AboutDraftProvider } from "@/screens/about/AboutDraft";
@@ -8,6 +8,7 @@ import { useLoad } from "@/shared/useLoad";
 import { themedStyles } from "@/theme/themedStyles";
 import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
+import { PageBody } from "@/ui/PageBody";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { useStackOptions } from "@/ui/stackOptions";
 
@@ -26,7 +27,7 @@ export default function AboutEditStack() {
   // The editor never opens on a failed read: its blanks would read as saved values.
   if (!group.isLeader || state.status !== "ready") {
     return (
-      <View style={styles.page}>
+      <PageBody style={styles.page}>
         {!group.isLeader ? (
           <Empty message="Only this group’s leaders can edit its About page." />
         ) : state.status === "failed" ? (
@@ -35,7 +36,7 @@ export default function AboutEditStack() {
           <Loading rows={2} label="Loading the About page" />
         )}
         <Button kind="plain" label="Cancel" onPress={() => router.back()} />
-      </View>
+      </PageBody>
     );
   }
 

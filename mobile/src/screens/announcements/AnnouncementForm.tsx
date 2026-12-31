@@ -14,9 +14,12 @@ import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { readOutOnAndroid, useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { announcementSession } from "./announcementSession";
 import { CONTENT_FORMATTED, contentBlocks, editableContent, successMessage, zoneName } from "./announcementContent";
@@ -70,6 +73,9 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
     if (focused && pendingClose && back(pendingClose.to)) closeOnReturn.current = null;
   }, [focused, back]);
 
+  useFormBack(busy ? stay : null);
+  useReadOutOnAndroid(failure);
+
   function close(to?: Href) {
     if (!back(to)) closeOnReturn.current = { to };
   }
@@ -89,7 +95,10 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
     if (!fields.ok) found.scheduled_at = fields.error;
     setErrors(found);
     setFailure(null);
-    if (!fields.ok || found.title) return;
+    if (!fields.ok || found.title) {
+      readOutOnAndroid((found.title ?? found.scheduled_at)!);
+      return;
+    }
 
     const input: AnnouncementInput = {
       title: title.trim(),
@@ -142,11 +151,12 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
   }
 
   const action = ACTION[choice];
+  const pageTitle = announcement ? "Edit announcement" : "Add announcement";
   return (
     <>
       {/* Closed mid-save, the save's own close would then dismiss the screen underneath. */}
       <Stack.Screen
-        options={{ title: announcement ? "Edit announcement" : "Add announcement", gestureEnabled: !busy }}
+        options={{ title: pageTitle, gestureEnabled: !busy }}
       />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={() => router.back()}>
@@ -164,6 +174,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={pageTitle} />
         <Text variant="callout" color={colors.muted}>
           {`Posting to ${group.name}`}
         </Text>

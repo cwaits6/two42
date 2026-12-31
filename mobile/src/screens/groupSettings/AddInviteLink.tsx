@@ -15,9 +15,12 @@ import {
   type UsePreset,
 } from "@/shared/invites";
 import { useColors } from "@/theme/useColors";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { ChoiceRows } from "./ChoiceRows";
 import { inviteAdded } from "./peopleChanges";
@@ -33,6 +36,8 @@ export function AddInviteLink() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const adding = useRef(false);
+  useFormBack(busy ? stay : null);
+  useReadOutOnAndroid(failure);
 
   async function add() {
     // The toolbar button stays live for a tap that lands before it shows as disabled.
@@ -69,6 +74,7 @@ export function AddInviteLink() {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Add invite link" />
         <Text variant="callout" color={colors.muted}>
           {`Anyone with the link can join ${group.name}. You can revoke it at any time.`}
         </Text>

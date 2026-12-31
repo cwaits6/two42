@@ -1,9 +1,9 @@
-import { useEffect } from "react";
-import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { useReadOut } from "@/ui/readOut";
 import { Text } from "@/ui/Text";
 
 export type NoticeMessage = { ok: boolean; message: string };
@@ -12,18 +12,14 @@ export type NoticeMessage = { ok: boolean; message: string };
 export function Notice({ notice }: { notice: NoticeMessage | null }) {
   const colors = useColors();
   const styles = useStyles();
-  // A live region is read out only on Android; the wait lets a closing sheet finish first.
-  useEffect(() => {
-    if (!notice || Platform.OS !== "ios") return;
-    const timer = setTimeout(() => AccessibilityInfo.announceForAccessibility(notice.message), 600);
-    return () => clearTimeout(timer);
-  }, [notice]);
+  useReadOut(notice?.message ?? null, notice);
   if (!notice) return null;
   return (
     <View
       accessible
       accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
+      // Left out on Android, where it could read the words a second time.
+      accessibilityLiveRegion={Platform.OS === "android" ? undefined : "polite"}
       style={[styles.notice, notice.ok ? styles.ok : styles.failed]}
       testID="people-notice"
     >

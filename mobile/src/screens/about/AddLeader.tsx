@@ -10,6 +10,7 @@ import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
+import { useSearchColors } from "@/ui/searchColors";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 import { useAboutDraft } from "./AboutDraft";
@@ -19,6 +20,7 @@ import { visibleCandidates } from "./aboutLists";
 export function AddLeader() {
   const { viewer, group } = useGroup();
   const draft = useAboutDraft();
+  const searchColors = useSearchColors();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const { state, reload } = useLoad(
@@ -47,6 +49,7 @@ export function AddLeader() {
         options={{
           title: "Add member",
           headerSearchBarOptions: {
+            ...searchColors,
             placeholder: "Search members",
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),

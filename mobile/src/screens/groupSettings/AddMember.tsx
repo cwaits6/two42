@@ -1,6 +1,6 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import type { DirectoryPerson } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -11,11 +11,12 @@ import { displayName, initials } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
-import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { AdaptiveRow, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
+import { useSearchColors } from "@/ui/searchColors";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
@@ -27,6 +28,7 @@ import { memberAdded, rosterChanged } from "./peopleChanges";
 /** Add member: the people the directory shows the viewer who aren't in the group, and a member without an account. */
 export function AddMember() {
   const colors = useColors();
+  const searchColors = useSearchColors();
   const { group: groupId } = useLocalSearchParams<{ group?: string }>();
   const { viewer, group: active } = useGroup();
   const { groups } = useMember();
@@ -45,6 +47,8 @@ export function AddMember() {
     "/g/[groupId]/directory",
   );
   const [query, setQuery] = useState("");
+  // Beside a name in large text the button leaves too little of a small phone's width for the name.
+  const addBelow = useStacked() && Platform.OS === "android";
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
 
@@ -94,6 +98,7 @@ export function AddMember() {
       </Stack.Toolbar>
       {group ? (
         <Stack.SearchBar
+          {...searchColors}
           placeholder="Search people to add"
           hideWhenScrolling={false}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}
@@ -125,26 +130,28 @@ export function AddMember() {
           <RowGroup>
             {candidates.map((person) => {
               const name = displayName(person);
+              const button = (
+                <AdaptiveRow style={styles.trailing}>
+                  <Button
+                    kind="secondary"
+                    label="Add"
+                    accessibilityLabel={`Add ${name} to ${group.name}`}
+                    busy={busyId === person.id}
+                    disabled={busyId !== null}
+                    onPress={() => void add(person)}
+                    style={adaptiveText}
+                    testID={`add-${person.id}`}
+                  />
+                </AdaptiveRow>
+              );
               return (
                 <Row
                   key={person.id}
                   label={name}
                   detail={noAccount.has(person.id) ? "No account" : null}
                   leading={<Avatar initials={initials(person)} size={40} photo={person.avatar_url} />}
-                  trailing={
-                    <AdaptiveRow style={styles.trailing}>
-                      <Button
-                        kind="secondary"
-                        label="Add"
-                        accessibilityLabel={`Add ${name} to ${group.name}`}
-                        busy={busyId === person.id}
-                        disabled={busyId !== null}
-                        onPress={() => void add(person)}
-                        style={adaptiveText}
-                        testID={`add-${person.id}`}
-                      />
-                    </AdaptiveRow>
-                  }
+                  below={addBelow ? button : null}
+                  trailing={addBelow ? null : button}
                 />
               );
             })}

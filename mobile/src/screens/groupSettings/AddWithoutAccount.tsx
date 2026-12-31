@@ -12,9 +12,11 @@ import {
   type WithoutAccountErrors,
 } from "@/shared/memberWithoutAccount";
 import { useColors } from "@/theme/useColors";
+import { FormTitle } from "@/ui/FormTitle";
 import { Screen } from "@/ui/Screen";
 import { Empty } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { managedGroup } from "./MemberMenu";
 import { memberAdded, rosterChanged } from "./peopleChanges";
@@ -44,6 +46,7 @@ export function AddWithoutAccount() {
   const [busy, setBusy] = useState(false);
   const adding = useRef(false);
   const fields = useRef<WithoutAccountFieldsHandle>(null);
+  useFormBack(busy ? stay : null);
 
   async function add() {
     if (!group || adding.current) return;
@@ -90,6 +93,7 @@ export function AddWithoutAccount() {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Add member without an account" />
         {group ? (
           <>
             <Text variant="callout" color={colors.muted}>

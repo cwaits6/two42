@@ -170,6 +170,7 @@ function DetailsForm({ details, messagesOn }: { details: GroupDetails; messagesO
               <ColorPickerField
                 style={styles.picker}
                 selection={fields.color}
+                saved={saved.fields.color}
                 onSelectionChange={(value) => {
                   const color = pickedColor(value);
                   if (!color) return;

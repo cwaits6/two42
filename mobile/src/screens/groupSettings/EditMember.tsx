@@ -33,10 +33,13 @@ import { todayIn } from "@/shared/servingDates";
 import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { FormTitle } from "@/ui/FormTitle";
 import { Row, RowGroup } from "@/ui/Row";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { MemberSinceFields } from "../MemberSinceFields";
 import { ChoiceRows } from "./ChoiceRows";
@@ -121,6 +124,7 @@ export function EditMember() {
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Edit member" />
         {state.status === "loading" ? <Loading rows={2} label="Loading this member" /> : null}
         {state.status === "failed" ? <Failed what="this member" reference={state.reference} onRetry={reload} /> : null}
         {state.status === "ready" ? <Empty message="This person isn’t in the group anymore." /> : null}
@@ -211,6 +215,9 @@ function EditFields({
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
     ]);
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function save() {
     if (saving.current) return;
@@ -311,6 +318,7 @@ function EditFields({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Edit member" />
         <Text variant="heading">{name}</Text>
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="edit-member-failure">

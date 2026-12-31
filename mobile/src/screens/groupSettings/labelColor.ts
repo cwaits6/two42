@@ -7,7 +7,7 @@ export function pickedColor(value: string): string | null {
   return match ? `#${match[1].toLowerCase()}` : null;
 }
 
-/** The colors offered on Android, which has no system color well, until it gets a picker of its own. */
+/** The colors offered on Android, which has no system color well. Each carries white or Espresso text at 4.5:1, so any can be saved. */
 export const COLOR_CHOICES = [
   { name: "Clay", value: "#b85c38" },
   { name: "Marigold", value: "#e8a33d" },

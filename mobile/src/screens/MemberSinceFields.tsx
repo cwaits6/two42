@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { MONTHS } from "@/shared/birthday";
 import {
@@ -12,7 +12,7 @@ import {
 } from "@/shared/memberSince";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
-import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { AdaptiveRow, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Field } from "@/ui/Field";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
@@ -44,6 +44,8 @@ export function MemberSinceFields({
   const colors = useColors();
   const spoken = (label: string) => (spokenFor ? `${label}, ${spokenFor}` : label);
   const [choosing, setChoosing] = useState(false);
+  // One under the other, Android draws a box only as wide as what is typed in it.
+  const part = [adaptiveText, useStacked() && Platform.OS === "android" && styles.wholeRow];
   const chosen = MONTHS.find((m) => m.value === parts.month.trim())?.label ?? NO_DATE;
   return (
     <View style={styles.stack}>
@@ -78,7 +80,7 @@ export function MemberSinceFields({
         </Text>
       ) : null}
       <AdaptiveRow style={styles.parts}>
-        <View style={adaptiveText}>
+        <View style={part}>
           <Field
             label={DAY_LABEL}
             accessibilityLabel={spoken(DAY_LABEL)}
@@ -91,7 +93,7 @@ export function MemberSinceFields({
             testID={`${testID}-day`}
           />
         </View>
-        <View style={adaptiveText}>
+        <View style={part}>
           <Field
             label={YEAR_LABEL}
             accessibilityLabel={spoken(YEAR_LABEL)}
@@ -111,5 +113,6 @@ export function MemberSinceFields({
 
 const styles = StyleSheet.create({
   stack: { gap: space.sm },
+  wholeRow: { alignSelf: "stretch" },
   parts: { gap: space.lg, alignItems: "flex-start" },
 });

@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet } from "react-native";
+import { Platform, ScrollView, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
@@ -26,6 +27,7 @@ import { rosterChanged, rosterChanges } from "./peopleChanges";
 /** The group's labels for the people chosen on Label members. A tap saves at once: it applies the label to all of them, or removes it when all have it. */
 export function LabelChoices() {
   const styles = useStyles();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ group?: string }>();
   const { viewer } = useGroup();
   const { groups } = useMember();
@@ -87,7 +89,7 @@ export function LabelChoices() {
   }
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.page} contentContainerStyle={[styles.content, Platform.OS === "android" && { paddingBottom: space.lg + insets.bottom }]}>
       <Text variant="title">Labels</Text>
       <Notice notice={notice} />
       {!groupId ? <Empty message={CANT_LABEL} /> : null}
