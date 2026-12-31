@@ -15,6 +15,7 @@ sources:
   - "lib/security/pageLimits.ts"
   - "lib/events/locationLookup.ts"
   - "app/api/locations/**"
+  - "infra/google-maps/**"
   - "public/brand/**"
   - "supabase/templates/**"
   - "supabase/config.toml"
@@ -151,6 +152,8 @@ One key serves the website and the iPhone app. Both ask your server, and the ser
 3. Create an API key under **Credentials**. Under **API restrictions**, limit it to those three APIs. Leave **Application restrictions** at **None**: Vercel has no fixed addresses to limit it to.
 4. Set the key as `GOOGLE_MAPS_SERVER_API_KEY` in the app's environment in Vercel, then deploy again. It is a secret: never give it the `NEXT_PUBLIC_` prefix, and don't put it in the phone app's build settings.
 5. If you like, set a daily quota on each of the three APIs in the Google Cloud Console, to cap what they can cost. A quota belongs to the project, not to one key.
+
+If you use Terraform, the module in [`infra/google-maps`](https://github.com/cwaits6/two42/tree/main/infra/google-maps) does steps 2 and 3. Call it from your own private configuration, and keep its state private too, because the state holds the key. Its README has the setup.
 
 A person can always keep what they typed instead of picking a suggestion.
 
