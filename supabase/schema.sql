@@ -1984,7 +1984,7 @@ begin
     if _owner <> _me or _key <> _credential_key then
       raise exception 'that device id is taken' using errcode = 'MS005';
     end if;
-    update public.devices d set last_seen_at = now()
+    update public.devices d set last_seen_at = now(), signed_out_at = null
     where d.id = _device_id and d.org_id = _org;
     return;
   end if;
@@ -2027,6 +2027,33 @@ ALTER FUNCTION "public"."device_remove"("_device_id" "uuid") OWNER TO "postgres"
 
 
 COMMENT ON FUNCTION "public"."device_remove"("_device_id" "uuid") IS 'Removes one of the caller''s own devices, such as a lost phone. Its key packages and any welcome waiting for it go with it, the rows it sent stay with no sender device, and its removal is queued in each conversation the person is in. Works with Messages off. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."device_set_signed_out"("_device_id" "uuid", "_locked_at" timestamp with time zone) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  _me uuid := auth.uid();
+  _org uuid := public.messages_caller_org(false);
+begin
+  -- The first date stays: signing out again while still locked doesn't restart the 90 days.
+  update public.devices d
+  set signed_out_at = case when _locked_at is null then null
+                           else least(d.signed_out_at, _locked_at, now()) end
+  where d.id = _device_id and d.org_id = _org and d.profile_id = _me;
+  if not found then
+    raise exception 'no such device' using errcode = 'MS006';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."device_set_signed_out"("_device_id" "uuid", "_locked_at" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."device_set_signed_out"("_device_id" "uuid", "_locked_at" timestamp with time zone) IS 'Notes that the caller signed out by hand on one of their phones and when its messages were locked, or with null that they are back. Never later than now, and an earlier date already there stays. Works with Messages off. Tenant anchor: auth.uid()''s own profile; the device must be theirs in that org (MS006).';
 
 
 
@@ -15843,6 +15870,29 @@ COMMENT ON FUNCTION "public"."provision_organization"("_name" "text", "_owner_em
 
 
 
+CREATE OR REPLACE FUNCTION "public"."push_devices_signed_in"("_org_id" "uuid", "_tokens" "text"[]) RETURNS SETOF "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select v.expo_push_token
+  from public.push_devices v
+  where v.org_id = _org_id
+    and v.expo_push_token = any (_tokens)
+    and exists (
+      select 1 from auth.sessions s
+      where s.user_id = v.profile_id
+        and s.id = v.session_id
+        and (s.not_after is null or s.not_after > now()));
+$$;
+
+
+ALTER FUNCTION "public"."push_devices_signed_in"("_org_id" "uuid", "_tokens" "text"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."push_devices_signed_in"("_org_id" "uuid", "_tokens" "text"[]) IS 'Of these phones in the church, the push tokens of those whose sign-in still exists, so a message is never put in a notification to a phone that was signed out. A phone with no session_id counts as signed out. Service role only. Tenant anchor: _org_id, which each row must carry.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."queued_emails_due"("_org_id" "uuid", "_now" timestamp with time zone, "_stale_before" timestamp with time zone, "_limit" integer) RETURNS TABLE("id" "uuid")
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -17590,6 +17640,8 @@ declare
   _org uuid;
   _reminders boolean;
   _announcements boolean;
+  -- The sign-in this phone is using, so pushes know when it has ended.
+  _session uuid := (auth.jwt() ->> 'session_id')::uuid;
 begin
   select p.org_id into _org
   from public.profiles p
@@ -17606,8 +17658,8 @@ begin
   where c.profile_id = _profile and c.org_id = _org
   for update;
 
-  insert into public.push_devices (org_id, profile_id, expo_push_token, platform, event_reminders, announcements)
-  values (_org, _profile, p_token, p_platform, coalesce(_reminders, true), coalesce(_announcements, true))
+  insert into public.push_devices (org_id, profile_id, expo_push_token, platform, event_reminders, announcements, session_id)
+  values (_org, _profile, p_token, p_platform, coalesce(_reminders, true), coalesce(_announcements, true), _session)
   on conflict (expo_push_token) do update
     set org_id = excluded.org_id,
         profile_id = excluded.profile_id,
@@ -17616,6 +17668,7 @@ begin
         is_paused = false,
         event_reminders = excluded.event_reminders,
         announcements = excluded.announcements,
+        session_id = excluded.session_id,
         messages = case when push_devices.profile_id = excluded.profile_id
                         then push_devices.messages else true end,
         created_at = case when push_devices.profile_id = excluded.profile_id
@@ -20445,6 +20498,30 @@ ALTER FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") OWNER
 
 
 COMMENT ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") IS 'True when the caller (auth.uid()) shares a group with any profile in the given household, in the caller''s own org. Caller resolved from auth.uid() only.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."sign_in_state"("_profile_id" "uuid", "_session_id" "uuid") RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select case
+    when _profile_id is null then 'active'
+    when not exists (select 1 from auth.users u where u.id = _profile_id) then 'no_account'
+    when _session_id is null then 'active'
+    when exists (
+      select 1 from auth.sessions s
+      where s.id = _session_id and s.user_id = _profile_id
+        and (s.not_after is null or s.not_after > now())) then 'active'
+    else 'ended'
+  end;
+$$;
+
+
+ALTER FUNCTION "public"."sign_in_state"("_profile_id" "uuid", "_session_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."sign_in_state"("_profile_id" "uuid", "_session_id" "uuid") IS 'For a phone that finds itself signed out and must know before it deletes anything: active, ended or no_account. Called without a session, so anon may run it. It reads auth.users and auth.sessions only and answers one word about ids the phone already holds; both are random, so it can''t be used to list anyone.';
 
 
 
@@ -23437,6 +23514,7 @@ CREATE TABLE IF NOT EXISTS "public"."devices" (
     "credential_key" "bytea" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "last_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "signed_out_at" timestamp with time zone,
     CONSTRAINT "devices_credential_key_check" CHECK ((("octet_length"("credential_key") >= 16) AND ("octet_length"("credential_key") <= 1024)))
 );
 
@@ -23445,6 +23523,10 @@ ALTER TABLE "public"."devices" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."devices" IS 'A phone that holds MLS keys for a person: one member of every conversation the person is in. Written only by device_register() and device_remove(); at most five per person. A person reads only their own rows.';
+
+
+
+COMMENT ON COLUMN "public"."devices"."signed_out_at" IS 'When the person signed out by hand on this phone and its messages were locked; null while it is in use, and when a sign-in ended on its own. 90 days later private.remove_signed_out_devices() removes the phone from their conversations.';
 
 
 
@@ -25643,6 +25725,7 @@ CREATE TABLE IF NOT EXISTS "public"."push_devices" (
     "last_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "messages" boolean DEFAULT true NOT NULL,
     "is_paused" boolean DEFAULT false NOT NULL,
+    "session_id" "uuid",
     CONSTRAINT "push_devices_expo_push_token_check" CHECK (("expo_push_token" ~ '^Expo(nent)?PushToken\[[^]]{1,200}\]$'::"text")),
     CONSTRAINT "push_devices_platform_check" CHECK (("platform" = ANY (ARRAY['ios'::"text", 'android'::"text"])))
 );
@@ -25664,6 +25747,10 @@ COMMENT ON COLUMN "public"."push_devices"."messages" IS 'This phone''s switch fo
 
 
 COMMENT ON COLUMN "public"."push_devices"."is_paused" IS 'True while the phone''s own setting blocks notifications, so nothing is pushed to it. The app sets it when it opens with notifications off; register_push_device() clears it.';
+
+
+
+COMMENT ON COLUMN "public"."push_devices"."session_id" IS 'The sign-in (auth.sessions.id) that last registered this phone, read from the caller''s own token. No foreign key: a row whose sign-in is gone is how the server knows the phone was signed out. Null on a phone that has not registered since this column was added, which counts as signed out.';
 
 
 
@@ -28338,6 +28425,10 @@ CREATE INDEX "devices_org_id_idx" ON "public"."devices" USING "btree" ("org_id")
 
 
 CREATE INDEX "devices_profile_idx" ON "public"."devices" USING "btree" ("profile_id", "org_id");
+
+
+
+CREATE INDEX "devices_signed_out_at_idx" ON "public"."devices" USING "btree" ("signed_out_at") WHERE ("signed_out_at" IS NOT NULL);
 
 
 
@@ -34981,6 +35072,12 @@ GRANT ALL ON FUNCTION "public"."device_remove"("_device_id" "uuid") TO "service_
 
 
 
+REVOKE ALL ON FUNCTION "public"."device_set_signed_out"("_device_id" "uuid", "_locked_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."device_set_signed_out"("_device_id" "uuid", "_locked_at" timestamp with time zone) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."device_set_signed_out"("_device_id" "uuid", "_locked_at" timestamp with time zone) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."discoverable_groups"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."discoverable_groups"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."discoverable_groups"() TO "service_role";
@@ -36767,6 +36864,11 @@ GRANT ALL ON FUNCTION "public"."provision_organization"("_name" "text", "_owner_
 
 
 
+REVOKE ALL ON FUNCTION "public"."push_devices_signed_in"("_org_id" "uuid", "_tokens" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."push_devices_signed_in"("_org_id" "uuid", "_tokens" "text"[]) TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."queued_emails_due"("_org_id" "uuid", "_now" timestamp with time zone, "_stale_before" timestamp with time zone, "_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."queued_emails_due"("_org_id" "uuid", "_now" timestamp with time zone, "_stale_before" timestamp with time zone, "_limit" integer) TO "service_role";
 
@@ -37224,6 +37326,13 @@ GRANT ALL ON FUNCTION "public"."shares_group_with"("_profile_id" "uuid") TO "ser
 REVOKE ALL ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."shares_group_with_household"("_family_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."sign_in_state"("_profile_id" "uuid", "_session_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."sign_in_state"("_profile_id" "uuid", "_session_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."sign_in_state"("_profile_id" "uuid", "_session_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."sign_in_state"("_profile_id" "uuid", "_session_id" "uuid") TO "service_role";
 
 
 
