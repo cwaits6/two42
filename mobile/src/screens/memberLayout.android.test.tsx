@@ -49,7 +49,11 @@ jest.mock("expo-notifications", () => ({
 }));
 jest.mock("@/push/notifications", () => ({ shouldExplain: async () => false, syncRegistration: async () => {} }));
 jest.mock("@/push/routing", () => ({ openTap: jest.fn() }));
-jest.mock("@/services", () => ({ activeGroup: {}, pushDevices: null }));
+jest.mock("@/services", () => ({
+  activeGroup: {},
+  pushDevices: null,
+  signInId: jest.requireActual("@/shared/store").createStore(null),
+}));
 jest.mock("@/member/MemberContext", () => ({
   MemberProvider: ({ children }: { children: ReactNode }) => children,
   useMember: () => ({ viewer: null, groups: [] }),

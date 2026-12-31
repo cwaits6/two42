@@ -20,6 +20,7 @@ import SignIn from "@/app/sign-in";
 import UpdatePassword from "@/app/update-password";
 import { ReadError } from "@/data/backend";
 import { MemberProvider } from "@/member/MemberContext";
+import { SignOut } from "@/screens/account/SignOut";
 import { JoinGroup } from "@/screens/links/JoinGroup";
 import { JoinHousehold } from "@/screens/links/JoinHousehold";
 import { setupSave } from "@/screens/setupForm";
@@ -121,7 +122,7 @@ jest.mock("@/services", () => ({
     ownProfileRecords: jest.fn(async () => null),
     auth: { getUser: jest.fn(async () => ({ data: { user: null } })) },
     ownProfile: jest.fn(), groupInvite: jest.fn(), householdInvite: jest.fn(), verifySetupLink: jest.fn(),
-    findHouseholds: jest.fn(), finishSetup: jest.fn(),
+    findHouseholds: jest.fn(), finishSetup: jest.fn(), signOutChoice: jest.fn(async () => "lock"),
   },
 }));
 
@@ -190,6 +191,7 @@ const PAGES: [name: string, page: Page][] = [
   ["pending", { page: () => <Pending />, controls: 4 }],
   ["pending profile", { page: () => <PendingProfile /> }],
   ["no group", { page: () => <NoGroup />, controls: 2 }],
+  ["sign out", { page: () => <SignOut userId="u1" onCancel={jest.fn()} onBusy={jest.fn()} />, switches: 1, controls: 2 }],
   ["notifications introduction", { page: () => <NotificationsIntro />, controls: 2 }],
 ];
 

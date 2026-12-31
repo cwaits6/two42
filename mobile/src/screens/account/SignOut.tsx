@@ -6,7 +6,8 @@ import type { SignOutChoice } from "@/data/messages/types";
 import { LOCK_COPY as COPY, SIGN_OUT_LINE } from "@/screens/messages/lock/copy";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -16,6 +17,7 @@ import { Text } from "@/ui/Text";
 
 /** Says what signing out does to the person's messages on this phone, and asks before it does it. */
 export function SignOut({ userId, onCancel, onBusy }: { userId: string; onCancel: () => void; onBusy: (busy: boolean) => void }) {
+  const colors = useColors();
   const { state, reload, setData } = useLoad<SignOutChoice>(() => backend.signOutChoice(userId), [userId], "/sign-out");
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
