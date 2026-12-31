@@ -67,7 +67,7 @@ Project IDs and bucket names are unique across all of Google Cloud, and a projec
 
 | Email | When | Option |
 |---|---|---|
-| A daily limit is close | 80% of a Google Maps limit was used in the last 24 hours | `--alert-email`, off unless you set it |
+| A daily limit is close | 80% of a Google Maps limit was used in the last 23 hours | `--alert-email`, off unless you set it |
 | You are spending money | Spending in this project reaches 50%, 90% or 100% of the monthly amount | `--monthly-budget`, 1 unless you change it, 0 for none |
 
 The first tells you when to think about raising a limit. The second is a safety net: with the default limits, spending should stay at zero. Neither one stops anything. The daily limits do that.
@@ -77,7 +77,7 @@ The first tells you when to think about raising a limit. The second is a safety 
 | You have | Add | What changes |
 |---|---|---|
 | A project with billing attached | `--existing-project` | The project is used as it is, and `--billing-account` is needed only for the spending email |
-| A bucket for state | `--existing-bucket` | No bucket is made, and the state goes under `two42/` in yours from the start |
+| A bucket for state | `--existing-bucket` | No bucket is made, and the state goes under your project ID in yours from the start |
 
 Keep an existing bucket private and turn on versioning. The script doesn't change its settings.
 
@@ -119,20 +119,20 @@ module "bootstrap" {
 }
 ```
 
-1. Run `tofu init` and `tofu apply` with no backend. The state stays on your computer. With a bucket you already have, add the backend in step 2 first and skip step 3.
+1. Run `export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)`, which lets OpenTofu use your sign-in for an hour. Then run `tofu init` and `tofu apply` with no backend. The state stays on your computer. With a bucket you already have, add the backend in step 2 first and skip step 3.
 2. Add the bucket as the backend:
 
    ```hcl
    terraform {
      backend "gcs" {
        bucket = "prod-mychurch-tofu-state"
-       prefix = "two42/bootstrap"
+       prefix = "prod-mychurch/bootstrap"
      }
    }
    ```
 
 3. Run `tofu init -migrate-state`, then `tofu plan`. When it says there are no changes, delete `terraform.tfstate` and `terraform.tfstate.backup`.
-4. In a second folder, call [`google-maps`](google-maps) with the prefix `two42/maps`.
+4. In a second folder, call [`google-maps`](google-maps) with the prefix `prod-mychurch/maps`.
 
 This repository has no workflow that applies any of this and holds no cloud credentials. If you want a pipeline, put it in your private repository.
 

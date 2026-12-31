@@ -65,6 +65,11 @@ resource "google_cloud_quotas_quota_preference" "daily" {
   # Google otherwise refuses a cut this large.
   ignore_safety_checks = "QUOTA_DECREASE_BELOW_USAGE,QUOTA_DECREASE_PERCENTAGE_TOO_HIGH"
 
+  # Google can't rename one, so a new prefix leaves these names as they are.
+  lifecycle {
+    ignore_changes = [name]
+  }
+
   depends_on = [google_project_service.maps]
 }
 

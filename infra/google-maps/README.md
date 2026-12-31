@@ -54,7 +54,7 @@ Google's prices in December 2026, for each 1,000 requests above the free amount,
 
 ### Get an email before a limit is reached
 
-Set `alert_email`, and Google Cloud sends an email when 80% of a limit was used in the last 24 hours. `alert_at_percent` changes the 80. The alert is free today. Google's [price list](https://cloud.google.com/products/observability/pricing) has a charge from September 2027, about $0.70 a month with the default limits. Leave `alert_email` unset to go without.
+Set `alert_email`, and Google Cloud sends an email when 80% of a limit was used in the last 23 hours. `alert_at_percent` changes the 80. The alert is free today. Google plans to charge for some alerts from September 2027, so check its [price list](https://cloud.google.com/products/observability/pricing) then. Leave `alert_email` unset to go without.
 
 Requests two42 never makes, such as photos and nearby search, are set to 0.
 

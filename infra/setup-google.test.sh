@@ -14,10 +14,10 @@ cat >"$work/bin/tofu" <<'SH'
 #!/usr/bin/env bash
 dir=${1#-chdir=}; shift
 case "$1" in
-  init) case "$*" in *-migrate-state*) mv "$dir/terraform.tfstate" "$dir/terraform.tfstate.backup"; [ -z "${BREAK_MOVE:-}" ] || exit 1; touch "$dir/moved" ;; esac ;;
+  init) case "$*" in *-migrate-state*) mv "$dir/terraform.tfstate" "$dir/terraform.tfstate.backup"; [ "${BREAK:-}" != move ] || exit 1; echo x >>"$dir/moved" ;; esac ;;
   plan) [ -e "$dir/applied" ] || exit 2 ;;
   apply) echo x >>"$dir/applied"; [ -e "$dir/backend.tf" ] || echo '{}' >"$dir/terraform.tfstate" ;;
-  state) [ ! -e "$dir/moved" ] || echo module.bootstrap ;;
+  state) [ "${BREAK:-}" != read ] || exit 1; [ ! -e "$dir/moved" ] || echo '"mode": "managed"' ;;
 esac
 SH
 chmod +x "$work/bin/"*
@@ -46,9 +46,17 @@ setup --dir "$work/old" --name-prefix prod-example --existing-project --existing
 check "uses what exists" "grep -q 'create_project  = false' '$work/old/bootstrap/main.tf' && grep -q 'create_state_bucket = false' '$work/old/bootstrap/main.tf'"
 
 broken=(--dir "$work/broken" --name-prefix prod-example "${billing[@]}")
-BREAK_MOVE=1 setup "${broken[@]}" || true
+BREAK="move" setup "${broken[@]}" || true
 check "keeps the state when the move breaks" "[ -s '$work/broken/bootstrap/before-move.tfstate' ]"
+refuses "a preview while a move is unfinished" "without --plan-only" "${broken[@]}" --plan-only
 setup "${broken[@]}" || true
 check "then moves it without making anything twice" "[ -e '$work/broken/bootstrap/moved' ] && [ \$(wc -l <'$work/broken/bootstrap/applied') -eq 1 ]"
+
+unread=(--dir "$work/unread" --name-prefix prod-example "${billing[@]}")
+BREAK="read" setup "${unread[@]}" || true
+check "keeps a copy when the bucket can't be read" "[ -s '$work/unread/bootstrap/before-move.tfstate' ]"
+setup "${unread[@]}" || true
+check "never moves over a state already in the bucket" "[ \$(wc -l <'$work/unread/bootstrap/moved') -eq 1 ] && [ ! -e '$work/unread/bootstrap/before-move.tfstate' ]"
+check "keeps each project's state apart" "grep -q 'prefix = \"prod-example/maps\"' '$work/new/maps/backend.tf'"
 
 exit "$failed"

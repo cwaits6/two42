@@ -6,11 +6,12 @@ locals {
     "static-maps-backend.googleapis.com/billable_default" = var.daily_limits.maps
   }
 
-  # One clause for each different limit, because Google plans to charge for
-  # each metric an alert names.
+  # 23h because Google refuses to save an alert that looks back a whole day.
+  # One clause for each different limit, because Google may charge for each
+  # metric an alert names.
   alert_clauses = [
     for limit in distinct([for limit in values(local.alert_metrics) : limit if limit > 0]) : format(
-      "sum by (quota_metric) (increase(serviceruntime_googleapis_com:quota_rate_net_usage{monitored_resource=\"consumer_quota\",quota_metric=~\"%s\"}[1d])) >= %g",
+      "sum by (quota_metric) (increase(serviceruntime_googleapis_com:quota_rate_net_usage{monitored_resource=\"consumer_quota\",quota_metric=~\"%s\"}[23h])) >= %g",
       join("|", [for metric, value in local.alert_metrics : metric if value == limit]),
       limit * var.alert_at_percent / 100
     )
@@ -39,7 +40,7 @@ resource "google_monitoring_alert_policy" "daily_limits" {
   notification_channels = [google_monitoring_notification_channel.email[0].name]
 
   conditions {
-    display_name = "${var.alert_at_percent}% of a daily limit used in the last 24 hours"
+    display_name = "${var.alert_at_percent}% of a daily limit used in the last 23 hours"
 
     condition_prometheus_query_language {
       query               = join("\nor\n", local.alert_clauses)

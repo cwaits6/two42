@@ -99,7 +99,7 @@ backend() {
 terraform {
   backend "gcs" {
     bucket = "$bucket"
-    prefix = "two42/$1"
+    prefix = "$project_id/$1"
   }
 }
 HCL
@@ -205,11 +205,23 @@ fi
 
 backend bootstrap
 # init empties the local state as it copies it, so a second copy stays until
-# the one in the bucket is proven. A run that stopped in between starts from it.
+# the one in the bucket is proven.
 saved=bootstrap/before-move.tfstate
+if $plan_only && { [ -s "$saved" ] || [ -s bootstrap/terraform.tfstate ]; }; then
+  die "An earlier run stopped before its state was in the bucket. Run again without --plan-only to finish it."
+fi
 if [ -s "$saved" ]; then
-  cp "$saved" bootstrap/terraform.tfstate
-  rm -f bootstrap/.terraform/terraform.tfstate
+  # The move may have worked before the run stopped. What is in the bucket is
+  # then the newer one, and is never replaced.
+  "$tf" -chdir=bootstrap init -input=false -reconfigure || die "The bucket can't be reached. A copy of the state is in $dir/$saved."
+  remote=$("$tf" -chdir=bootstrap state pull) || die "The state in the bucket can't be read. A copy is in $dir/$saved."
+  if [[ $remote == *'"mode":'* ]]; then
+    echo "The state is already in the bucket."
+    rm -f "$saved" bootstrap/terraform.tfstate bootstrap/terraform.tfstate.backup
+  else
+    cp "$saved" bootstrap/terraform.tfstate
+    rm -f bootstrap/.terraform/terraform.tfstate
+  fi
 fi
 if [ -s bootstrap/terraform.tfstate ]; then
   step "Moving the state into gs://$bucket"
