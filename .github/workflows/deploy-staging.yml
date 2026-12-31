@@ -182,9 +182,46 @@ jobs:
           url=$(vercel deploy --prebuilt --token "$VERCEL_TOKEN")
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
+  # A page can load and still do nothing when Vercel serves it in a way the
+  # browser tests' own server does not, so this opens the deployed app.
+  starts:
+    name: Check the new staging app starts
+    needs: app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    permissions:
+      contents: read
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install the browser
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Install the Vercel CLI
+        run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+      - name: Open the sign-in page
+        env:
+          DEPLOYMENT_URL: ${{ needs.app.outputs.url }}
+        run: node scripts/release/site-starts.mjs "$DEPLOYMENT_URL"
+
   alias:
     name: Point staging at the new app
-    needs: [migrate, app]
+    needs: [migrate, app, starts]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
