@@ -53,6 +53,11 @@ describe("unregisterThisDevice", () => {
     expect(push.unregister).not.toHaveBeenCalled();
     expect(store.deleteItemAsync).not.toHaveBeenCalled();
   });
+
+  it("has nothing to stop in the demo build, even when the saved token can't be read", async () => {
+    store.getItemAsync.mockRejectedValue(new Error("no keychain"));
+    await expect(unregisterThisDevice(null)).resolves.toBe(true);
+  });
 });
 
 describe("syncRegistration", () => {

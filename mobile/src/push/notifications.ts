@@ -151,8 +151,10 @@ export async function registeredToken(): Promise<string | null> {
 export async function unregisterThisDevice(push: PushDevices | null): Promise<boolean> {
   stopping = true;
   await Promise.allSettled([...running]);
+  // The demo build has nothing to stop, and its unsigned simulator build can't read the token.
+  if (!push) return true;
   const token = await registeredToken();
-  if (!push || !token) return true;
+  if (!token) return true;
   if ((await push.unregister(token)) === "failed") return false;
   await SecureStore.deleteItemAsync(TOKEN_KEY);
   return true;
