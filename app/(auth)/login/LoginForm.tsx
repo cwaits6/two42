@@ -13,6 +13,7 @@ import { usePasskeysOn } from "@/components/passkeys/usePasskeysOn";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AuthShell } from "../_components/AuthShell";
+import { fieldValue } from "../_components/fieldValue";
 
 export function LoginForm() {
   const [loading, setLoading] = useState(false);
@@ -41,9 +42,8 @@ export function LoginForm() {
     setLoading(true);
     setError(null);
 
-    const formData = new FormData(e.currentTarget);
-    const email = formData.get("email") as string;
-    const password = formData.get("password") as string;
+    const email = fieldValue(e.currentTarget, "email");
+    const password = fieldValue(e.currentTarget, "password");
 
     const { error: signInError } = await supabase.auth.signInWithPassword({
       email,
@@ -85,8 +85,9 @@ export function LoginForm() {
         </>
       }
     >
-      {/* post: if the page's scripts never start, the browser must not put the password in the address. */}
-      <form method="post" onSubmit={handleSubmit} className="space-y-5">
+      {/* The fields have no name: if the page's scripts never start, the browser
+          submits the form itself, and a named field would land in the address. */}
+      <form onSubmit={handleSubmit} className="space-y-5">
         <RequiredLegend />
         <div className="space-y-1.5">
           <Label
@@ -98,7 +99,6 @@ export function LoginForm() {
           </Label>
           <Input
             id="email"
-            name="email"
             type="email"
             required
             autoComplete="email"
@@ -116,7 +116,6 @@ export function LoginForm() {
           </Label>
           <Input
             id="password"
-            name="password"
             type="password"
             required
             autoComplete="current-password"

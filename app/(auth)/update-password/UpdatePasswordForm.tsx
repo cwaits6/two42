@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { DeletePasskeysOffer } from "@/components/passkeys/DeletePasskeysOffer";
 import { AuthShell } from "../_components/AuthShell";
 import { AuthFormLoading } from "../_components/AuthFormLoading";
+import { fieldValue } from "../_components/fieldValue";
 import { NewPasswordFields } from "../_components/NewPasswordFields";
 import {
   PASSWORD_AUTH_ERRORS,
@@ -51,9 +52,8 @@ export function UpdatePasswordForm() {
     e.preventDefault();
     setFormError(null);
 
-    const formData = new FormData(e.currentTarget);
-    const password = formData.get("password") as string;
-    const found = passwordFieldErrors(password, formData.get("confirmPassword") as string);
+    const password = fieldValue(e.currentTarget, "password");
+    const found = passwordFieldErrors(password, fieldValue(e.currentTarget, "confirmPassword"));
     setErrors(found);
     const firstInvalid = Object.keys(found)[0];
     if (firstInvalid) {

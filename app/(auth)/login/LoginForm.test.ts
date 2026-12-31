@@ -52,7 +52,15 @@ afterEach(async () => {
 
 it("never lets the browser put the password in the address when the page's scripts don't start", async () => {
   await show();
-  expect(document.querySelector("form")!.method).toBe("post");
+  email().value = "ada@example.test";
+  (document.getElementById("password") as HTMLInputElement).value = "a password";
+  expect([...new FormData(document.querySelector("form")!)]).toEqual([]);
+});
+
+it("signs in with the email and password entered", async () => {
+  await show();
+  await signIn();
+  expect(signInWithPassword).toHaveBeenCalledWith({ email: "ada@example.test", password: "a password" });
 });
 
 describe("LoginForm with a passkey", () => {
