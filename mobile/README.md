@@ -963,11 +963,16 @@ typed in is scrolled into view. A page that is not a `Screen`, with a few words
 in the middle, takes `src/ui/PageBody.android.tsx`, which scrolls when large
 text needs it. At the top of a page with a word button on the left, such as
 **Cancel**, the title is `src/ui/BarTitle.tsx`: the router's own would grow with
-the phone's text and be cut off between the buttons. A file is shared with `src/ui/shareFile.android.ts`, because
+the phone's text and be cut off between the buttons. A form with a word button
+on each side puts `src/ui/FormTitle.android.tsx` first on its page: it draws
+that title, and from 1.35 times the text size, where the buttons grow into it,
+a heading on the page instead. A file is shared with `src/ui/shareFile.android.ts`, because
 React Native's own share sheet leaves a file out on Android.
 The system Back closes an open sheet, menu or dialog first, then goes back one
 screen; from another tab's first screen it goes to Home, and from Home's it
-leaves the app. The predictive Back opt-in
+leaves the app. A form whose **Cancel** asks about unsaved changes gives the
+same answer to Back with `src/ui/useFormBack.ts`, which also holds Back while
+the form saves. The predictive Back opt-in
 (`android.predictiveBackGestureEnabled`) stays off: with it on, Back never
 reached the app on the emulator and left the app from any screen.
 
@@ -979,6 +984,15 @@ reached the app on the emulator and left the app from any screen.
 | Floating Add button | `src/ui/AddFab.android.tsx`, placed by a `Platform.OS === "android"` branch beside each iPhone Add |
 | Material color roles | `src/ui/material.ts`; `composeColors` there gives them to a Jetpack Compose control |
 
+Most pages of a group's tabs are still light in both modes on Android, since
+they draw with `colors` from `src/theme/tokens.ts`. A page that draws with
+`useColors()`, and so does every control on it, is named in
+`src/member/modePages.tsx`, which gives it the mode's colors and ground.
+
+TalkBack does not reliably read a live region that appears together with its
+words, so a notice, a failed save and a moved row are announced through
+`src/ui/readOut.ts`.
+
 The Group tab lists its rows itself, so a page added to it is added to
 `groupPages.ts` too.
 
@@ -989,8 +1003,8 @@ the app's colors:
 | Control | iPhone | Android |
 |---|---|---|
 | `actionSheet` | A list of choices from the bottom of the screen | A sheet from the bottom with every choice and **Cancel**. `showActionSheet` asks for it and `ActionSheetHost`, mounted once in the root layout, draws it in a `MaterialSheet` |
-| `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog |
-| `ColorPickerField` | The system color well | Eight preset colors, a plain stand-in for now |
+| `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog, and the form gets the value after the last one, so Cancel in either keeps the old one |
+| `ColorPickerField` | The system color well | Eight preset colors in rows of four, the chosen one with a ring and a check. A saved color outside the eight is a ninth choice until another is saved |
 
 ### Build an APK
 
