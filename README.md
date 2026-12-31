@@ -335,8 +335,8 @@ with one key that never leaves it.
    and never goes in the phone app's build settings.
 5. If you like, set a daily quota on each of the three APIs.
 
-If you use Terraform, the module in [`infra/google-maps`](infra/google-maps/README.md)
-does steps 2 and 3.
+Instead of steps 1 to 3, you can run `infra/setup-google.sh`, which does them with
+OpenTofu or Terraform. See [`infra/README.md`](infra/README.md).
 
 A person can always keep what they typed instead of picking a suggestion.
 

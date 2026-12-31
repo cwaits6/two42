@@ -1,8 +1,8 @@
 # Google Maps key
 
-A Terraform module that turns on the three Google APIs two42 uses for event locations and makes the key for `GOOGLE_MAPS_SERVER_API_KEY`, limited to those APIs.
+An OpenTofu and Terraform module that turns on the three Google APIs two42 uses for event locations and makes the key for `GOOGLE_MAPS_SERVER_API_KEY`, limited to those APIs.
 
-Call it from your own private configuration, pinned to a commit you have read:
+[`../setup-google.sh`](../README.md) sets this up for you. To do it yourself, call it from your own private configuration, pinned to a commit you have read:
 
 ```hcl
 provider "google" {
@@ -28,6 +28,6 @@ Before the first run, the project needs a billing account and two APIs turned on
 gcloud services enable apikeys.googleapis.com cloudresourcemanager.googleapis.com --project=your-project-id
 ```
 
-After `terraform apply`, read the key with `terraform output -raw maps_server_api_key` and set it in Vercel as a secret.
+After `tofu apply`, read the key with `tofu output -raw maps_server_api_key` and set it in Vercel as a secret.
 
-**The Terraform state holds the key in readable form.** Keep the state in a private bucket, never in a repository. This repository has no workflow that applies the module and holds no cloud credentials; keep both in your own private repository.
+**The state holds the key in readable form.** Keep the state in a private bucket, never in a repository. This repository has no workflow that applies the module and holds no cloud credentials; keep both in your own private repository.

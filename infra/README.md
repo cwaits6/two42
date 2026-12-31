@@ -1,0 +1,108 @@
+# Set up Google Cloud
+
+two42 uses Google Cloud for one optional thing: address suggestions and event maps. This folder sets that up with [OpenTofu](https://opentofu.org) or Terraform.
+
+| Path | What it makes |
+|---|---|
+| [`google-bootstrap`](google-bootstrap) | A project linked to your billing account, the APIs the setup needs, and a private, versioned bucket for the state |
+| [`google-maps`](google-maps) | The three Google Maps APIs and one key limited to them |
+| [`setup-google.sh`](setup-google.sh) | Runs both from your computer and moves the state into the bucket |
+
+Vercel, Supabase and Resend are not set up here. See [Deploy](https://docs.two42.io/docs/run/deploy).
+
+## Before you start
+
+1. Make a Google Cloud account and a billing account. This is the one part that has to be done in the [Google Cloud Console](https://console.cloud.google.com/billing).
+2. Install [OpenTofu](https://opentofu.org/docs/intro/install/) or Terraform, version 1.9 or newer, and the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install).
+3. Sign in and find your billing account ID. The second list is empty if you have no organization, which is fine.
+
+   ```bash
+   gcloud auth login
+   gcloud billing accounts list
+   gcloud organizations list
+   ```
+
+## Run the script
+
+```bash
+git clone https://github.com/cwaits6/two42.git
+cd two42
+infra/setup-google.sh \
+  --dir ../my-infrastructure \
+  --project-id my-church-two42 \
+  --state-bucket my-church-two42-state \
+  --billing-account 012345-6789AB-CDEF01
+```
+
+Add `--org-id NUMBER` if you have an organization. Add `--plan-only` to see the first plan without changing anything.
+
+The script:
+
+1. Writes a small configuration in `--dir` that calls these modules, pinned to the commit you cloned.
+2. Creates the project and the bucket, with the state on your computer for now.
+3. Moves that state into the bucket, checks it, and deletes the copy on your computer.
+4. Turns on the Google Maps APIs and makes the key, with the state in the bucket from the start.
+
+It shows each plan and waits for you to type `yes`. If it stops partway, run the same command again.
+
+### If you already have a project or a bucket
+
+| You have | Add | What changes |
+|---|---|---|
+| A project with billing attached | `--existing-project` | The project is used as it is, and `--billing-account` is not needed |
+| A bucket for state | `--existing-bucket` | No bucket is made, and the state goes under `two42/` in yours from the start |
+
+Keep an existing bucket private and turn on versioning. The script doesn't change its settings.
+
+## After it finishes
+
+1. Read the key with the command the script prints, and set it as `GOOGLE_MAPS_SERVER_API_KEY` in your host as a secret.
+2. Commit your folder to a **private** repository.
+
+**The state holds the key in readable form.** Never put state in a repository, and give only people who may see the key access to the bucket.
+
+To change something later, edit the files in your folder and run:
+
+```bash
+export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)
+tofu -chdir=maps plan
+tofu -chdir=maps apply
+```
+
+To take a newer version of a module, change the commit after `?ref=` and run `init` again.
+
+## Do it by hand
+
+Call the modules from your own configuration instead. For the bootstrap:
+
+```hcl
+provider "google" {}
+
+module "bootstrap" {
+  source = "git::https://github.com/cwaits6/two42.git//infra/google-bootstrap?ref=<commit>"
+
+  project_id      = "my-church-two42"
+  billing_account = "012345-6789AB-CDEF01"
+  state_bucket    = "my-church-two42-state"
+
+  # create_project      = false   # use a project you already have
+  # create_state_bucket = false   # use a bucket you already have
+}
+```
+
+1. Run `tofu init` and `tofu apply` with no backend. The state stays on your computer. With a bucket you already have, add the backend in step 2 first and skip step 3.
+2. Add the bucket as the backend:
+
+   ```hcl
+   terraform {
+     backend "gcs" {
+       bucket = "my-church-two42-state"
+       prefix = "two42/bootstrap"
+     }
+   }
+   ```
+
+3. Run `tofu init -migrate-state`, then `tofu plan`. When it says there are no changes, delete `terraform.tfstate` and `terraform.tfstate.backup`.
+4. In a second folder, call [`google-maps`](google-maps) with the prefix `two42/maps`.
+
+This repository has no workflow that applies any of this and holds no cloud credentials. If you want a pipeline, put it in your private repository.
