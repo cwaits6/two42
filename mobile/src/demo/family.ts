@@ -42,7 +42,7 @@ const byFirstName = (a: NameParts, b: NameParts) => shownFirstName(a).localeComp
 
 export function createDemoFamily(hooks: DemoFamilyHooks, seed: DemoFamilySeed) {
   let links = [...seed.links];
-  let requests = [...seed.requests];
+  let requests = seed.requests.map((r) => ({ ...r }));
   /** `asker:decliner`, kept after the asker cancels. */
   const declines = new Set<string>();
   let serial = 0;

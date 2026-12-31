@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 
 import type { FamilyWrite } from "@/data/familyBackend";
@@ -85,6 +85,14 @@ function Form({
   const [result, setResult] = useState<{ query: string; people: FamilyCandidate[] | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // Cancel stays usable while sending, and going back again would close the screen underneath.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   // Nothing shows while they load or when they fail: the member can type.
   const suggested = useLoad(async () => (suggest ? suggest() : []), [], ROUTE);
 
@@ -128,6 +136,7 @@ function Form({
     }
     setSaving(false);
     familyChanged();
+    if (!open.current) return;
     if (saved.ok) router.back();
     else setFailure(failed(saved.code, person));
   }

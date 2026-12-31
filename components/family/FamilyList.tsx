@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { FamilyAvatar } from "@/components/family/FamilyPersonPicker";
 import type { FamilyRow } from "@/lib/family/links";
 import type { FamilyRead } from "@/lib/family/reads";
@@ -46,8 +46,13 @@ export function FamilyRowItem({
 export function useFamilyRows(read: () => Promise<FamilyRead<FamilyRow[]>>, rereadFor?: unknown) {
   const [state, setState] = useState<{ rows: FamilyRow[] | null; failed: boolean }>({ rows: null, failed: false });
 
+  // Only the latest read lands: an older one may answer last with rows since changed.
+  const latest = useRef(0);
+
   const reload = useCallback(async () => {
+    const turn = ++latest.current;
     const { data, error } = await read();
+    if (turn !== latest.current) return;
     if (error) logError("Failed to load the family links", error);
     setState((prev) => (data ? { rows: data, failed: false } : { rows: prev.rows, failed: true }));
   }, [read]);

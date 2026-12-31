@@ -41,7 +41,7 @@ export function useDirectory(route: string) {
   const groupIds = groups.map((g) => g.groupId);
   const base = useLoad<DirectoryRead>(() => backend.directory(viewer, groupIds), [group.groupId, groupIds.join(",")], route);
   const liveLoad = useLoad(() => backend.liveDirectory(viewer), [viewer.orgId], route);
-  const familyLoad = useLoad(() => backend.visibleFamilyLinks(), [viewer.userId], route);
+  const familyLoad = useLoad(() => backend.visibleFamilyLinks(), [viewer.userId, groupIds.join(",")], route);
   const refreshFamily = familyLoad.refresh;
   useEffect(() => familyChanges.subscribe(refreshFamily), [refreshFamily]);
   const links = familyLoad.state.status === "ready" ? familyLoad.state.data : [];

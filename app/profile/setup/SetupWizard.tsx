@@ -326,6 +326,7 @@ export function SetupWizard({
   const [joinStored, setJoinStored] = useState(false);
   // Counts the finishes and checks that settle joinStored, so only the latest one's answer is used.
   const joinCheck = useRef(0);
+  const householdSearch = useRef(0);
   // Waits on the question before the people entered are cleared.
   const [heldChange, setHeldChange] = useState<{ relationship: JoinRelationship } | "leave" | null>(null);
   const [creatingHousehold, setCreatingHousehold] = useState(false);
@@ -439,6 +440,7 @@ export function SetupWizard({
       accept({ last_name: "Enter a last name." });
       return;
     }
+    const turn = ++householdSearch.current;
     try {
       const res = await fetch("/api/profile/resolve-family", {
         method: "POST",
@@ -450,7 +452,10 @@ export function SetupWizard({
         return;
       }
       const json = await res.json();
+      if (turn !== householdSearch.current) return;
       setMatches(json.matches ?? []);
+      // The server checks each choice against the surname searched.
+      setFamilyChoices({});
       setSearchedName(surname);
       setSearchDone(true);
       clearError("household");
