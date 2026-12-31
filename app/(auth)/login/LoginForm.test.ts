@@ -50,6 +50,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("never lets the browser put the password in the address when the page's scripts don't start", async () => {
+  await show();
+  expect(document.querySelector("form")!.method).toBe("post");
+});
+
 describe("LoginForm with a passkey", () => {
   it("offers it beside the password, with a line for someone who has none", async () => {
     await show();

@@ -85,7 +85,8 @@ export function LoginForm() {
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      {/* post: if the page's scripts never start, the browser must not put the password in the address. */}
+      <form method="post" onSubmit={handleSubmit} className="space-y-5">
         <RequiredLegend />
         <div className="space-y-1.5">
           <Label
