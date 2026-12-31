@@ -106,8 +106,8 @@ key() {
 recipe=$(sed -n 's/^recipe=//p' "$HERE/android-demo-app.sh")
 key
 first=$printed
-check "the key is one line that names the recipe and the native code" "0 1" \
-  "$status $(grep -cE "^android-app-$recipe-(x86_64|arm64-v8a)-abc-[0-9a-f]{16}\$" <<<"$printed" || true)"
+check "the key is one line that names the recipe and the native code" "0 1 1" \
+  "$status $(grep -cE "^android-app-$recipe-(x86_64|arm64-v8a)-abc-[0-9a-f]{16}\$" <<<"$printed" || true) $(grep -c '' <<<"$printed")"
 key
 check "the same checkout has the same key" "$first" "$printed"
 NATIVE=def key
