@@ -111,10 +111,11 @@ for, on a standard iPhone (iPhone 17, or the closest the runner has).
   of three its own `mobile-screenshots-K`.
 
 The same push also runs those flows on an Android emulator, on Linux
-runners: "Mobile Android emulator flows", in one job or three as the iPhone's,
-with one result, "Mobile Android emulator smoke test", and the
-`mobile-android-screenshots` artifact, or `mobile-android-screenshots-K` for
-each of three (see "The Android emulator job").
+runners: "Mobile Android emulator app" makes the app once, and "Mobile Android
+emulator flows" runs the flows, in one job or six. They have one result,
+"Mobile Android emulator smoke test", and the `mobile-android-screenshots`
+artifact, or `mobile-android-screenshots-K` for each of six (see "The Android
+emulator job").
 
 Each flow is stopped after 15 minutes and counted as failed. A newer push
 cancels the run still going for the push before it. Adding the
@@ -186,11 +187,13 @@ branch, so `main` is where the caches come from:
   each full-run restore counts as a use.
 
 Each cache has one entry per key: the `.app` and the ccache folder per
-fingerprint, the other two per `package-lock.json` and `app.config.ts`. A
-pull request saves one only when `main` has nothing under its key, which
-takes a change to the native code. Each release changes the fingerprint,
-because the version in `app.config.ts` is part of it, so the first push after
-a release is a full build.
+fingerprint, the other two per `package-lock.json` and `app.config.ts`. A pull
+request with a change to the native code saves its `.app`, and a ccache folder
+only when it found none to restore. It never saves the CocoaPods or Xcode
+folder: those are about 2 GB together, and GitHub keeps 10 GB for the whole
+repository and clears out the entry unused the longest. Each release changes
+the fingerprint, because the version in `app.config.ts` is part of it, so the
+first push after a release is a full build.
 
 The saved `.app` is only as good as the fingerprint. When you change how the
 job builds the app (the `xcodebuild` arguments in the workflow), raise
@@ -344,9 +347,10 @@ the nightly run too:
   from the simulator's address book. A patch under `patches/` and
   `package.json` run every group, so it runs for those too.
 - Tests, Markdown files and `scripts/` under `mobile/` add nothing.
-- `.maestro/run-android.sh` and `.maestro/android-holds.txt` add nothing
-  either (`.maestro/paths/android.txt`): only the Android job reads them, and
-  a change to them is not a change to a flow.
+- `.maestro/run-android.sh`, `.maestro/android-holds.txt` and
+  `.maestro/android-minutes.txt` add nothing either
+  (`.maestro/paths/android.txt`): only the Android job reads them, and a change
+  to them is not a change to a flow.
 
 `npm run ios:check` with no group named chooses by the same table with one
 difference (`--touched`): a shared path under `src/` that would run every group
@@ -434,8 +438,8 @@ about 14 flow runs and a limit of 150 minutes, and uploads its own
 ### The Android emulator job
 
 "Mobile Android emulator flows" runs the same flows on a Pixel 8 emulator
-(1080 × 2400 at 420 dpi, Android 13), on a Linux runner. It builds the same demo
-app, with the same demo data and no database, and takes no macOS runner.
+(1080 × 2400 at 420 dpi, Android 13), on a Linux runner. It installs the same
+demo app, with the same demo data and no database, and takes no macOS runner.
 `.maestro/run-android.sh` makes the emulator, runs the flows and deletes it.
 
 - **Which flows.** The ones the iPhone job runs for the same change.
@@ -444,8 +448,19 @@ app, with the same demo data and no database, and takes no macOS runner.
   Each group makes its `pr` runs, once, at the default text size, in light
   mode: church-admin three times as the church admin and once as a leader, as
   on the iPhone. A `largest` run is made at twice the default text size, the
-  most newer Android versions offer. A pull request's flows go in one job or in three parts, by
-  the same count as the iPhone's.
+  most newer Android versions offer.
+- **One job or six.** Flows that take 25 minutes or less run in one job; more
+  are cut into six parts, or one for each flow run when there are fewer than
+  six (`run-android.sh --parts 6`). `run-android.sh --shard K/6` cuts them by
+  the seconds in `.maestro/android-minutes.txt`: the longest run first, each to
+  the part with the least so far. Together the parts are exactly the flows,
+  each run once; `run-android.test.sh` checks that. To see a part:
+  `.maestro/run-android.sh --shard 2/6 --dry-run`.
+- **How long each run takes.** `android-minutes.txt` has one `LABEL|SECONDS`
+  line per run, measured in CI. A run with no line counts as 180 seconds, so a
+  new flow group needs none. When the parts' times drift apart, copy newer
+  ones: the job's log and `devices.txt` say `pixel-8-LABEL: N seconds` after
+  each run.
 - **What it leaves out.** `.maestro/android-holds.txt` is the one list, and
   the job prints it first on every run:
   - `skip|FLOW.yaml|ID|reason` — steps of a flow that run on the iPhone only,
@@ -474,17 +489,23 @@ app, with the same demo data and no database, and takes no macOS runner.
   and `links.sh` checks which `https` links open the app, opens two of them,
   and checks that the app reopened later does not follow its old link again.
   A new one needs its row in `.maestro/paths/android.txt`.
-- **Which build.** The job saves the APK by the Android native fingerprint,
-  as the simulator job saves the `.app`. When one is saved, it replaces only
-  the JavaScript (`scripts/android-swap-bundle.sh`) and signs the APK again
-  with the debug key. An image the JavaScript requires is compiled into the
-  APK and cannot be swapped, so the swap first compares the images this
-  change bundles with the saved APK's, and the job builds with Gradle when
-  they differ. No push to `main` builds an APK: the nightly run on `main`
-  saves the one pull requests restore, and a pull request with new native
-  code builds in each of its jobs. Raise `ANDROID_APP_RECIPE` in the workflow
-  and `recipe` in `scripts/android-demo-app.sh` together when the Gradle
-  arguments change.
+- **Which build.** One job, "Mobile Android emulator app"
+  (`.github/workflows/mobile-android-app.yml`), makes the APK, and every flow
+  job of the run installs that one. Each flow job's log and summary say how it
+  was made, on the line starting `build path:`.
+  - **Bundle swap.** An APK is saved for this change's native code, so the job
+    replaces only its JavaScript (`scripts/android-swap-bundle.sh`) and signs
+    it again with the debug key.
+  - **Full native build.** None is saved, so Gradle builds one, once for the
+    run. A pull request saves it for its own later pushes only.
+
+  A saved APK is kept under the Android native fingerprint and the images the
+  JavaScript requires. Those images are compiled into the APK and cannot be
+  swapped, so a change to one is a full build too. A push to `main` that
+  changes the phone app starts the same workflow, which saves the APK when
+  `main` does not have it yet, without waiting for a Mac or the nightly run.
+  Raise `recipe` in `scripts/android-demo-app.sh` when the Gradle arguments
+  change.
 
 It is not a required check: a pull request can merge while "Mobile Android
 emulator smoke test" is red. Fix a failure that ran and failed before the
@@ -521,10 +542,11 @@ Android versions. A system dialog's buttons have the ids `android:id/button1`
 | Run | When | What it does |
 | --- | --- | --- |
 | Smoke test | Every push to a pull request that changes the app | The flows the change calls for, one iPhone, in one job or three at once; not required to merge, and it keeps going after the pull request merges |
-| Android smoke test | Every push to a pull request that changes the app | The same flows on a Pixel 8 emulator, less what `android-holds.txt` lists, in one job or three at once; not required to merge |
-| Cache build | A push to `main` that changes the app | Builds and saves the caches; runs no flows and starts no Android job |
+| Android smoke test | Every push to a pull request that changes the app | The same flows on a Pixel 8 emulator, less what `android-holds.txt` lists, in one job or six at once; not required to merge |
+| Cache build | A push to `main` that changes the app | Builds and saves the iPhone caches; runs no flows |
+| Android app build | A push to `main` that changes `mobile/` or its workflow | Saves the APK pull requests reuse, when `main` does not have it yet; runs no flows |
 | Full run | Nightly (`17 6 * * *` UTC), by hand, and before each TestFlight build | Tabs and setup on every shape, every flow on the standard iPhone, in five parts |
-| Android nightly run | Nightly with the full run, and by hand; never before a TestFlight build | Every flow group on the Pixel 8 emulator, each as its pull request runs, in three parts |
+| Android nightly run | Nightly with the full run, and by hand; never before a TestFlight build | Every flow group on the Pixel 8 emulator, each as its pull request runs, in six parts |
 | Watch | Every four hours (`41 */4 * * *` UTC) | Looks over recent runs and reports the ones below |
 
 The `ios-screenshots` label starts no Android job, and a TestFlight build
@@ -677,18 +699,17 @@ built. With no name, the changed paths choose the groups as on a pull request,
 so a shared file under `src/` can add every group. A group `.maestro/android-holds.txt` holds
 is named in the output and not run.
 
-It builds the demo APK once per native fingerprint and keeps it in
-`~/.cache/two42-android-check/`, shared by every worktree. When the saved
+It builds the demo APK once per native fingerprint and set of images and keeps
+it in `~/.cache/two42-android-check/`, shared by every worktree. When the saved
 APK matches, it copies it and swaps in this checkout's JavaScript
-(`scripts/android-swap-bundle.sh`); otherwise, or when this checkout's
-images are not the saved APK's, it generates the Android project and builds
-a release APK with Gradle, signed with the debug key, for this Mac's
-emulator only. At the end it prints the build path, the minutes each step
-took, the flows it ran, the result and the screenshot folder; put those in
-the pull request's description. Screenshots and Maestro's output land in
-`build/android-check/run`. It leaves no emulator running when it passes,
-fails or is stopped, and stops one that a killed check left behind when it
-next starts.
+(`scripts/android-swap-bundle.sh`); otherwise it generates the Android project
+and builds a release APK with Gradle, signed with the debug key, for this Mac's
+emulator only. At the end it prints the build path, the minutes each step took,
+the flows it ran, the result and the screenshot folder; put those in the pull
+request's description. Screenshots and Maestro's output land in
+`build/android-check/run`. It leaves no emulator running when it passes, fails
+or is stopped, and stops one that a killed check left behind when it next
+starts.
 
 It takes the same turn as `ios:check` (see above), with one difference: it
 waits in line by default, up to 60 minutes. `ANDROID_CHECK_WAIT=<seconds>`

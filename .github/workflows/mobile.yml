@@ -12,8 +12,9 @@ name: Mobile
 # for a change to APP_PATHS in the app-changes job, on a pull request and on a
 # push to main alike, except that a pull request whose phone changes can only
 # reach Android starts none (mobile/scripts/iphone-paths.sh). The Android
-# emulator job, on Linux, starts for every change to APP_PATHS on a pull
-# request, and never on a push to main.
+# emulator jobs, on Linux, start for every change to APP_PATHS on a pull
+# request, and never on a push to main, where mobile-android-app.yml only
+# saves the APK that pull requests reuse.
 on:
   pull_request:
     branches: [main]
@@ -23,6 +24,7 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
+      - ".github/workflows/mobile-android-app.yml"
       - "app/**"
       - "components/**"
       - "lib/**"
@@ -36,8 +38,8 @@ on:
   # TestFlight build (called from mobile-testflight.yml), split across five
   # simulator jobs.
   # The Android emulator runs the same flows a pull request's simulator check
-  # runs, in one job or three, and every flow group nightly and on request, in
-  # three. The ios-screenshots label, a push to main and a TestFlight build
+  # runs, in one job or six, and every flow group nightly and on request, in
+  # six. The ios-screenshots label, a push to main and a TestFlight build
   # start none.
   # The second schedule runs only the watch job. GitHub starts this
   # repository's scheduled runs 7 to 20 hours late, so the watch runs often
@@ -183,10 +185,10 @@ jobs:
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export"
 
   # Whether a pull request or a push to main changes the app itself, and how
-  # many simulator jobs a pull request's flows are worth. The other paths the
-  # filter lists keep the Linux checks above honest, but nothing the app is
-  # built from or its flows run reads them, so a change touching only those
-  # starts no macOS job.
+  # many emulator and simulator jobs a pull request's flows are worth. The
+  # other paths the filter lists keep the Linux checks above honest, but
+  # nothing the app is built from or its flows run reads them, so a change
+  # touching only those starts no macOS job.
   app-changes:
     name: Mobile app changes
     if: >-
@@ -200,6 +202,7 @@ jobs:
     outputs:
       app: ${{ steps.diff.outputs.app }}
       parts: ${{ steps.parts.outputs.parts }}
+      part_count: ${{ steps.parts.outputs.part_count }}
       iphone: ${{ steps.diff.outputs.iphone }}
       iphone_parts: ${{ steps.parts.outputs.iphone_parts }}
     steps:
@@ -224,7 +227,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           # The only paths the simulator app and its flows are made from.
           # mobile/scripts/paths-changed.test.sh reads this line.
-          APP_PATHS: "mobile/* .github/workflows/mobile.yml"
+          APP_PATHS: "mobile/* .github/workflows/mobile.yml .github/workflows/mobile-android-app.yml"
         run: |
           if [ "$EVENT" = pull_request ]; then range="origin/$BASE_REF...HEAD"; else range="$BEFORE..HEAD"; fi
           if git diff --name-only --no-renames "$range" >"$RUNNER_TEMP/changed-paths"; then
@@ -248,17 +251,18 @@ jobs:
           echo "changes the iPhone app: $iphone"
           echo "iphone=$iphone" >>"$GITHUB_OUTPUT"
 
-      # The same lists the simulator job makes, so the count here is of the
-      # flows it will run. [0] is one job with no part.
-      - name: Count the simulator jobs the changed paths are worth
+      # The same lists the emulator and simulator jobs make, so each count here
+      # is of the flows they will run. [0] is one job with no part.
+      - name: Count the emulator and simulator jobs the changed paths are worth
         id: parts
         if: github.event_name == 'pull_request'
         run: |
-          count=$(mobile/.maestro/run-devices.sh --changed "$RUNNER_TEMP/changed-paths" \
-            --added "$RUNNER_TEMP/added-paths" --parts 3) || count=1
+          count=$(mobile/.maestro/run-android.sh --changed "$RUNNER_TEMP/changed-paths" \
+            --added "$RUNNER_TEMP/added-paths" --parts 6) || count=1
           echo "emulator jobs: $count"
-          if [ "$count" = 3 ]; then parts="[1, 2, 3]"; else parts="[0]"; fi
+          if [ "$count" = 1 ]; then parts="[0]"; else parts="[$(seq 1 "$count" | paste -sd, -)]"; fi
           echo "parts=$parts" >>"$GITHUB_OUTPUT"
+          echo "part_count=$count" >>"$GITHUB_OUTPUT"
           # The simulator job's own stand-in for an empty list, which would count every flow.
           if [ -f "$RUNNER_TEMP/iphone-paths" ] && [ ! -s "$RUNNER_TEMP/iphone-paths" ]; then
             echo .github/workflows/mobile.yml >"$RUNNER_TEMP/iphone-paths"
@@ -569,20 +573,24 @@ jobs:
           du -sh "$(ccache --get-config cache_dir)"
 
       # Saved before the flows run, so a failed flow still leaves the caches
-      # warm. Each key is saved once: on main for every pull request to
-      # restore, and on a pull request only when main has nothing to offer it
-      # (its lock file, app.config.ts or native fingerprint differs). When
-      # nightly parts that all built race to save one key, the first wins and
-      # the others only warn.
+      # warm. Each key is saved once, on main, for every pull request to
+      # restore. A pull request saves no CocoaPods or Xcode folder: at about
+      # 2 GB together, a few of them would push main's saved apps out of the
+      # repository's 10 GB. When nightly parts that all built race to save one
+      # key, the first wins and the others only warn.
       - name: Save the CocoaPods cache
-        if: steps.choose.outputs.native == 'build' && steps.pods.outputs.cache-hit != 'true'
+        if: >-
+          github.event_name != 'pull_request' &&
+          steps.choose.outputs.native == 'build' && steps.pods.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/CocoaPods
           key: ${{ steps.pods.outputs.cache-primary-key }}
 
       - name: Save the Xcode build cache
-        if: steps.choose.outputs.native == 'build' && steps.derived.outputs.cache-hit != 'true'
+        if: >-
+          github.event_name != 'pull_request' &&
+          steps.choose.outputs.native == 'build' && steps.derived.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/derived
@@ -599,6 +607,7 @@ jobs:
           path: ${{ steps.ccache-install.outputs.dir }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
+      # Small enough for a pull request to save too, for its own later pushes.
       - name: Save the simulator app
         if: steps.choose.outputs.native == 'build' && steps.simapp.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -656,29 +665,17 @@ jobs:
           echo "simulator jobs: $RESULT"
           [ "$RESULT" = success ]
 
-  # The same flows on an Android emulator, on Linux: a Pixel 8 (1080 x 2400 at
-  # 420 dpi) that mobile/.maestro/run-android.sh makes and deletes, running
-  # the demo APK. Advisory: nothing waits on it.
-  # - A pull request that changes the app, on every push: the flow groups the
-  #   changed paths call for, by the same table as the simulator job, each as
-  #   its pull request runs, once, at the default text size in light mode, in
-  #   one job or in the three parts app-changes counted. The android-result
-  #   job below is the one result for the pull request.
-  # - Nightly with the full simulator run, and on request: every flow group,
-  #   each as its pull request runs, in three parts.
+  # The APK the Android emulator jobs below install, made once for all of
+  # them: main's saved one with this change's JavaScript, or a Gradle build
+  # when none is saved for this native code (mobile-android-app.yml).
+  # - A pull request that changes the app, on every push.
+  # - Nightly with the full simulator run, and on request.
   # Never for the ios-screenshots label, a push to main, or a run called from
   # TestFlight, which github.workflow tells from this workflow's own.
-  # mobile/.maestro/android-holds.txt lists the steps and groups Android
-  # leaves out; the flows step prints it first.
-  # Each job restores the APK saved for this native code and replaces only
-  # its JavaScript; with none saved it builds the APK with Gradle. The nightly
-  # run on main saves what pull requests restore, since no push to main builds
-  # one. A pull request with new native code builds in each of its jobs.
-  # A Gradle build with nothing restored takes about half an hour, the
-  # emulator's first boot a few minutes, and each flow may run 15 minutes
-  # twice; the limit is the simulator job's for a pull request.
-  android:
-    name: ${{ matrix.part != 0 && format('Mobile Android emulator flows, part {0} of 3', matrix.part) || 'Mobile Android emulator flows' }}
+  # The scripts that report and retry the simulator jobs leave out every job
+  # whose name starts with "Mobile Android emulator", so this one's does.
+  android-app:
+    name: Mobile Android emulator app
     needs: [app-changes, nightly-due]
     if: >-
       !cancelled() && github.workflow == 'Mobile' &&
@@ -687,26 +684,38 @@ jobs:
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
       needs.app-changes.outputs.app == 'true'))
+    uses: ./.github/workflows/mobile-android-app.yml
+
+  # The same flows on an Android emulator, on Linux: a Pixel 8 (1080 x 2400 at
+  # 420 dpi) that mobile/.maestro/run-android.sh makes and deletes, running
+  # the APK android-app made. Advisory: nothing waits on it.
+  # - A pull request: the flow groups the changed paths call for, by the same
+  #   table as the simulator job, each as its pull request runs, once, at the
+  #   default text size in light mode, in one job or in the parts app-changes
+  #   counted, six at most. The android-result job below is the one result for
+  #   the pull request.
+  # - Nightly and on request: every flow group, each as its pull request runs,
+  #   in six parts.
+  # mobile/.maestro/android-holds.txt lists the steps and groups Android
+  # leaves out; the flows step prints it first. The parts are cut by the times
+  # in mobile/.maestro/android-minutes.txt, about 22 minutes each when every
+  # flow runs. The emulator's first boot takes a few minutes, and each flow may
+  # run 15 minutes twice; the limit is the simulator job's for a pull request.
+  android:
+    name: ${{ matrix.part != 0 && format('Mobile Android emulator flows, part {0} of {1}', matrix.part, needs.app-changes.outputs.part_count || 6) || 'Mobile Android emulator flows' }}
+    needs: [app-changes, android-app]
+    if: ${{ !cancelled() && needs.android-app.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         # 0 is one job with no part. A pull request's parts come from
-        # app-changes, as the simulator job's do; every other run has three,
-        # whose 3 is also in PART and in the name.
-        part: ${{ fromJSON(github.event_name == 'pull_request' && needs.app-changes.outputs.parts || '[1, 2, 3]') }}
+        # app-changes; every other run has six, whose 6 is also in PART and in
+        # the name.
+        part: ${{ fromJSON(github.event_name == 'pull_request' && needs.app-changes.outputs.parts || '[1, 2, 3, 4, 5, 6]') }}
     env:
-      PART: ${{ matrix.part != 0 && format('--shard {0}/3', matrix.part) || '' }}
-      # The simulator job's values: the same demo data, and no database.
-      EXPO_PUBLIC_DEMO_MODE: "1"
-      EXPO_PUBLIC_NO_KEYCHAIN: "1"
-      EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
-      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
-      EXPO_PUBLIC_API_URL: https://two42.io
-      # Part of the saved APK's cache key. Keep in step with recipe in
-      # mobile/scripts/android-demo-app.sh, which says when to raise it.
-      ANDROID_APP_RECIPE: "1"
+      PART: ${{ matrix.part != 0 && format('--shard {0}/{1}', matrix.part, needs.app-changes.outputs.part_count || 6) || '' }}
       # Keep in step with the simulator job and the two local checks.
       MAESTRO_VERSION: cli-2.13.0
       MAESTRO_SHA256: ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff
@@ -719,19 +728,23 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-
-      # The runner's own JDK 17, for Gradle, apksigner and Maestro alike.
+      # The runner's own JDK 17, for Maestro.
       - name: Use JDK 17
         run: |
           [ -x "$JAVA_HOME_17_X64/bin/java" ]
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >>"$GITHUB_ENV"
 
-      - run: npm ci
+      - name: Download the demo APK this run made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mobile-android-app
+          path: ${{ runner.temp }}/android
+
+      - name: Say how the demo APK was made
+        run: |
+          line=$(cat "$RUNNER_TEMP/android/build-path.txt")
+          echo "build path: $line"
+          echo "Build path: $line" >>"$GITHUB_STEP_SUMMARY"
 
       # run-devices.sh runs every flow when the changed list is missing or
       # empty; without the added list it treats no file as new.
@@ -748,62 +761,6 @@ jobs:
           if ! git diff --name-only --no-renames --diff-filter=A "origin/$BASE_REF...HEAD" >"$RUNNER_TEMP/added-paths"; then
             rm -f "$RUNNER_TEMP/added-paths"
           fi
-
-      # Expo's hash of everything that shapes the native Android app, taken
-      # before the Android project is generated.
-      - name: Fingerprint the native code
-        id: fingerprint
-        run: |
-          hash=$(node_modules/.bin/fingerprint fingerprint:generate --platform android | jq -er .hash)
-          echo "native fingerprint: $hash"
-          echo "hash=$hash" >>"$GITHUB_OUTPUT"
-
-      - name: Restore the APK built from this native code
-        id: apk
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/android-app
-          key: android-app-${{ env.ANDROID_APP_RECIPE }}-${{ steps.fingerprint.outputs.hash }}
-
-      - name: Restore the Gradle caches
-        id: gradle
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('mobile/package-lock.json', 'mobile/app.config.ts') }}
-          restore-keys: gradle-
-
-      # Swaps this change's JavaScript into the restored APK, or builds one
-      # (scripts/android-demo-app.sh). $RUNNER_TEMP/android/built exists when
-      # Gradle ran.
-      - name: Make the demo APK
-        id: app
-        run: |
-          scripts/android-demo-app.sh "$RUNNER_TEMP/android-app" "$RUNNER_TEMP/android"
-          echo "Build path: $(cat "$RUNNER_TEMP/android/build-path.txt")" >>"$GITHUB_STEP_SUMMARY"
-          if [ -f "$RUNNER_TEMP/android/built" ]; then built=true; else built=false; fi
-          echo "built=$built" >>"$GITHUB_OUTPUT"
-
-      # Saved before the flows run, so a failed flow still leaves the caches
-      # warm. Each key is saved once; when parts that all built race to save
-      # one, the first wins and the others only warn.
-      - name: Save the Gradle caches
-        if: steps.app.outputs.built == 'true' && steps.gradle.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.gradle.outputs.cache-primary-key }}
-
-      - name: Save the APK
-        if: steps.app.outputs.built == 'true' && steps.apk.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/android-app
-          key: ${{ steps.apk.outputs.cache-primary-key }}
 
       # A hosted Linux runner has KVM, closed to the runner's user until this
       # rule opens it; without it the emulator cannot start.
@@ -861,25 +818,29 @@ jobs:
           retention-days: 30
 
   # The one result for a pull request's Android emulator check, whether it ran
-  # as one job or three: it fails unless every one passed. Skipped when no
-  # emulator job ran. Not a required check; the workflow starts on every pull
-  # request with no path filter, so it can become one without a change here.
+  # as one job or six: it fails unless the app was made and every flow job
+  # passed. It looks at both, as an app that was not made leaves the flow jobs
+  # skipped, and it runs unless the change is known to touch no app path.
+  # Not a required check; the workflow starts on every pull request with no
+  # path filter, so it can become one without a change here.
   android-result:
     name: Mobile Android emulator smoke test
-    needs: [app-changes, android]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.android.result != 'skipped' }}
+    needs: [app-changes, android-app, android]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.action != 'labeled' && needs.app-changes.outputs.app != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
       run:
         working-directory: .
     steps:
-      - name: Report whether every emulator job passed
+      - name: Report whether the app was made and every emulator job passed
         env:
-          RESULT: ${{ needs.android.result }}
+          APP: ${{ needs.android-app.result }}
+          FLOWS: ${{ needs.android.result }}
         run: |
-          echo "emulator jobs: $RESULT"
-          [ "$RESULT" = success ]
+          echo "demo app: $APP"
+          echo "emulator jobs: $FLOWS"
+          [ "$APP" = success ] && [ "$FLOWS" = success ]
 
   # A full run that fails, times out or is cancelled is reported, not
   # blocking: one open issue collects them. It runs once after every part has

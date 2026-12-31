@@ -3,7 +3,9 @@
 # runs the flows in this folder on it: the runs run-devices.sh makes on a pull
 # request, each group as its "pr" and "largest" lines say, once, in light mode,
 # at the default text size, or for a "largest" line the largest one.
-# Screenshots land in OUT/screenshots; devices.txt records the emulator, the list of skipped steps and held groups, and the flows chosen.
+# Screenshots land in OUT/screenshots; devices.txt records the emulator, the
+# list of skipped steps and held groups, the flows chosen and the seconds each
+# try took.
 # The runs are run-devices.sh's own: this script asks it for its --dry-run
 # list with the same selection and relabels each line for the Pixel 8, so a
 # group, a path row or a role is written once, for both phones.
@@ -11,11 +13,15 @@
 #   paths call for.
 # - With --groups "NAME ...", the tab flow and the named groups.
 # - With neither, every group, as --groups all.
-# - With --shard K/N, part K of N of those runs.
+# - With --shard K/N, part K of N of those runs, cut so each part takes about
+#   as long: by the seconds in android-minutes.txt, the longest run first, each
+#   to the part with the least so far. Together the N parts make every run
+#   once.
+# With --parts N, it prints how many jobs those runs are worth: 1 when they
+# come to 25 minutes or less, otherwise N, and never more than there are runs.
 # Two things are left out: the Reduce Transparency run, which sets an iPhone
 # setting, and every run of a group android-holds.txt holds. Holds are taken
-# out after the runs are cut into parts, so a part's share does not move when
-# a group is held or freed.
+# out before the runs are cut into parts, so a held group leaves no part short.
 # android-holds.txt is the one list of what Android leaves out:
 #   hold|GROUP|reason            the group does not run on Android
 #   skip|FLOW.yaml|ID|reason     the flow's steps under "# android-skip: ID"
@@ -40,6 +46,7 @@
 # named below, and maestro on PATH.
 # Usage: run-android.sh [--changed FILE [--added FILE] | --groups NAMES] [--shard K/N] APK OUT
 #        run-android.sh [--changed FILE [--added FILE] | --groups NAMES] [--shard K/N] --dry-run
+#        run-android.sh [--changed FILE [--added FILE] | --groups NAMES] --parts N
 #        run-android.sh --holds
 #        run-android.sh --image
 set -euo pipefail
@@ -54,13 +61,15 @@ esac
 IMAGE="system-images;android-$API;google_apis;$ABI"
 
 selection=()
-shard=()
+shard=
+parts=
 dry_run=false
 holds_only=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --changed | --added | --groups) selection+=("$1" "$2"); shift 2 ;;
-    --shard) shard=(--shard "$2"); shift 2 ;;
+    --shard) shard=$2; shift 2 ;;
+    --parts) parts=$2; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --holds) holds_only=true; shift ;;
     --image) echo "$IMAGE"; exit 0 ;;
@@ -70,12 +79,29 @@ done
 [ ${#selection[@]} -gt 0 ] || selection=(--groups all)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOLDS="$HERE/android-holds.txt"
+SECONDS_LIST="$HERE/android-minutes.txt"
 slug=pixel-8
 
 fail() {
   echo "run-android.sh: $1" >&2
   exit 2
 }
+
+if [ -n "$shard" ]; then
+  case "$shard" in
+    [1-9]/[1-9]) ;;
+    *) fail "--shard takes K/N, part K of N, such as 2/6" ;;
+  esac
+  [ "${shard%/*}" -le "${shard#*/}" ] || fail "--shard $shard: there is no part ${shard%/*} of ${shard#*/}"
+fi
+if [ -n "$parts" ]; then
+  case "$parts" in
+    [1-9]) ;;
+    *) fail "--parts takes the number of parts to split into, 1 to 9" ;;
+  esac
+  [ -z "$shard" ] || fail "--parts and --shard can't be given together"
+fi
+[ -f "$SECONDS_LIST" ] || fail "$SECONDS_LIST is missing"
 
 # "group label" for every run a group file names, then tabs and setup.
 labels=$(awk -F'|' '
@@ -153,7 +179,7 @@ group_of() {
 # out, relabelled. Its notes come on standard error and are passed on.
 runs=
 left_out=
-list=$("$HERE/run-devices.sh" "${selection[@]}" ${shard[@]+"${shard[@]}"} --dry-run) || exit $?
+list=$("$HERE/run-devices.sh" "${selection[@]}" --dry-run) || exit $?
 while IFS= read -r line; do
   [ -n "$line" ] || continue
   label=${line%% *}
@@ -175,6 +201,39 @@ while IFS= read -r line; do
 "
 done <<<"$list"
 
+# Reads the runs with the seconds each takes in front: android-minutes.txt's,
+# or 180 for a run it does not name.
+timed_runs() {
+  printf '%s' "$runs" | awk -F'|' -v slug="$slug-" '
+    FNR == NR { if ($1 !~ /^#/ && $2 ~ /^[1-9][0-9]*$/) seconds[slug $1] = $2; next }
+    { split($0, word, " "); print ((word[1] in seconds) ? seconds[word[1]] : 180) " " $0 }' "$SECONDS_LIST" -
+}
+
+if [ -n "$parts" ]; then
+  timed_runs | awk -v n="$parts" '
+    { total += $1 }
+    END { print ((total <= 25 * 60) ? 1 : (NR < n ? NR : n)) }'
+  exit 0
+fi
+
+if [ -n "$shard" ]; then
+  runs=$(timed_runs | awk -v k="${shard%/*}" -v n="${shard#*/}" '
+    { seconds[NR] = $1; sub(/^[0-9]+ /, ""); run[NR] = $0 }
+    END {
+      for (done = 0; done < NR; done++) {
+        longest = 0
+        for (i = 1; i <= NR; i++) if (!(i in part) && (!longest || seconds[i] > seconds[longest])) longest = i
+        least = 1
+        for (p = 2; p <= n; p++) if (load[p] + 0 < load[least] + 0) least = p
+        part[longest] = least
+        load[least] += seconds[longest]
+      }
+      for (i = 1; i <= NR; i++) if (part[i] == k) print run[i]
+    }')
+  runs="$runs${runs:+
+}"
+fi
+
 if $dry_run; then
   printf '%s' "$runs"
   exit 0
@@ -194,8 +253,8 @@ sysdir="system-images/android-$API/google_apis/$ABI"
 [ -d "$ANDROID_HOME/$sysdir" ] || fail "the system image $IMAGE is not installed in $ANDROID_HOME"
 
 print_holds | tee "$OUT/devices.txt"
-if [ ${#shard[@]} -gt 0 ]; then
-  echo "part ${shard[1]} of the chosen flows: $(grep -c . <<<"$runs" || true) flow runs" | tee -a "$OUT/devices.txt"
+if [ -n "$shard" ]; then
+  echo "part $shard of the chosen flows: $(grep -c . <<<"$runs" || true) flow runs, about $(timed_runs | awk '{ total += $1 } END { print int(total / 60 + 0.5) }') minutes" | tee -a "$OUT/devices.txt"
 fi
 printf '%s' "$left_out" | tee -a "$OUT/devices.txt"
 echo "flows:" | tee -a "$OUT/devices.txt"
@@ -398,6 +457,7 @@ run_once() {
     echo "$label: the flow passed but checks/android/$(basename "$check") failed" | tee -a "$OUT/devices.txt"
     status=1
   fi
+  echo "$label: $(($(date +%s) - started)) seconds" | tee -a "$OUT/devices.txt"
   return "$status"
 }
 

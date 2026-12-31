@@ -112,6 +112,17 @@ cp -R "$tmp/res" "$tmp/renamed-image"
 mv "$tmp/renamed-image/raw/assets_font.ttf" "$tmp/renamed-image/raw/assets_other.ttf"
 same 3 renamed-image
 
+# A swap needs the folder --bundle left, with a compiled bundle in it.
+cp "$tmp/new-hermes-bundle.apk" "$tmp/app-release.apk"
+: >"$tmp/debug.keystore"
+if said=$("$HERE/android-swap-bundle.sh" "$tmp/app-release.apk" "$tmp/res" 2>&1); then said=passed; fi
+if [ "$said" = "bundle swap: no compiled bundle in $tmp/res" ]; then
+  echo "ok: a folder with no compiled bundle is refused"
+else
+  echo "FAILED: a folder with no compiled bundle should be refused, but: $said"
+  failures=$((failures + 1))
+fi
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"
   exit 1

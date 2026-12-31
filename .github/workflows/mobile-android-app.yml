@@ -1,0 +1,128 @@
+name: Mobile Android app
+
+# Makes the phone app's demo APK for the Android emulator jobs, once per run,
+# on Linux. It reuses the APK saved for this native code and replaces only its
+# JavaScript, or builds one with Gradle when none is saved
+# (mobile/scripts/android-demo-app.sh). No other job runs Gradle.
+# - Called from mobile.yml, for a pull request, the nightly run and a run by
+#   hand: it hands the APK to that run's emulator jobs as an artifact.
+# - On a push to main that changes the phone app: it only makes sure the APK is
+#   saved where every pull request can restore it. This is a workflow of its
+#   own so that it never waits behind mobile.yml's macOS build on main.
+# The cache key names the build recipe, the processor, Expo's fingerprint of
+# the native code and the images the JavaScript requires, and it is only ever
+# matched whole, so an APK is never reused for other native code. What a pull
+# request saves, only that pull request can restore: GitHub keeps a cache to
+# the ref that saved it, and shares main's with all.
+on:
+  workflow_call:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-android-app.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  app:
+    name: Make the Android demo app
+    runs-on: ubuntu-latest
+    # A Gradle build from nothing takes 14 to 19 minutes, all steps included.
+    timeout-minutes: 60
+    # One push to main builds at a time and the newest one waits; it may
+    # replace another that waits, since its commit holds that one's change too.
+    concurrency:
+      group: mobile-android-app-${{ github.event_name == 'push' && github.ref || github.run_id }}
+      cancel-in-progress: false
+    env:
+      # mobile.yml's simulator job's values: the same demo data, and no
+      # database. They are compiled into the JavaScript.
+      EXPO_PUBLIC_DEMO_MODE: "1"
+      EXPO_PUBLIC_NO_KEYCHAIN: "1"
+      EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+      EXPO_PUBLIC_API_URL: https://two42.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      # The runner's own JDK 17, for Gradle and apksigner alike.
+      - name: Use JDK 17
+        run: |
+          [ -x "$JAVA_HOME_17_X64/bin/java" ]
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >>"$GITHUB_ENV"
+
+      - run: npm ci
+
+      # Leaves the bundle in $RUNNER_TEMP/android for the step that makes the
+      # APK. Taken before the Android project is generated, so that folder is
+      # never part of the fingerprint.
+      - name: Bundle the JavaScript and name the saved APK it needs
+        id: key
+        run: |
+          key=$(scripts/android-demo-app.sh --key "$RUNNER_TEMP/android")
+          echo "saved APK: $key"
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+
+      # A push to main only asks whether one is saved.
+      - name: Restore the APK built from this native code
+        id: apk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/android-app
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: ${{ github.event_name == 'push' }}
+
+      - name: Say that main already has this APK
+        if: github.event_name == 'push' && steps.apk.outputs.cache-hit == 'true'
+        run: |
+          line="none (the APK for this native code and these images is already saved)"
+          echo "build path: $line"
+          echo "Build path: $line" >>"$GITHUB_STEP_SUMMARY"
+
+      # $RUNNER_TEMP/android/built exists when Gradle ran.
+      - name: Make the demo APK
+        id: app
+        if: github.event_name != 'push' || steps.apk.outputs.cache-hit != 'true'
+        run: |
+          scripts/android-demo-app.sh "$RUNNER_TEMP/android-app" "$RUNNER_TEMP/android"
+          echo "Build path: $(cat "$RUNNER_TEMP/android/build-path.txt")" >>"$GITHUB_STEP_SUMMARY"
+          if [ -f "$RUNNER_TEMP/android/built" ]; then built=true; else built=false; fi
+          echo "built=$built" >>"$GITHUB_OUTPUT"
+
+      # Gradle's own folders are not saved: at 1.6 GB a key they pushed the
+      # saved apps out of the repository's 10 GB, and a build without them
+      # takes about as long.
+      - name: Save the APK
+        if: steps.app.outputs.built == 'true' && steps.apk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/android-app
+          key: ${{ steps.apk.outputs.cache-primary-key }}
+
+      # Kept seven days, so "Re-run failed jobs" on the emulator jobs alone
+      # still finds it.
+      - name: Hand the APK to this run's emulator jobs
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-android-app
+          path: |
+            ${{ runner.temp }}/android/app-release.apk
+            ${{ runner.temp }}/android/build-path.txt
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

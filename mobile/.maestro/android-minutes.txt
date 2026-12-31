@@ -1,0 +1,47 @@
+# How long each flow run takes on the Android emulator in CI, for
+# run-android.sh to cut the runs into jobs of about equal length:
+# LABEL|SECONDS, the label without "pixel-8-". A run with no line counts as
+# 180 seconds, and a line whose run is gone is ignored, so nothing has to
+# change here when a flow is added or removed. Each job's log and devices.txt
+# end every run with its seconds; copy new ones when the parts drift apart.
+default|531
+default-setup|89
+leader|225
+directory|343
+groups-leader|147
+areas-leader|101
+account-leader|153
+events-leader|551
+event-questions-leader|217
+event-spots-leader|109
+event-cancel-leader|213
+event-messages-leader|165
+event-tell-leader|241
+links-leader|99
+announcements-leader|159
+people-leader|170
+group-settings-leader|251
+prayer-leader|180
+moderation|238
+teams-leader|223
+church-admin-pages|233
+church-admin-members|268
+church-admin-groups|160
+church-admin-pages-leader|54
+mls|19
+messages-leader|472
+update|19
+event-chat-leader|151
+licenses-member|90
+contact-form|224
+event-items-leader|208
+event-cover-leader|130
+team-requests-member|81
+team-requests-church-admin|128
+event-copy-leader|168
+team-page-member|74
+team-page-church-admin|298
+home-shortcuts-church-admin|211
+label-and-team-permissions-leader|184
+label-and-team-permissions-largest-text|151
+label-and-team-permissions-largest-text-dark-mode|168

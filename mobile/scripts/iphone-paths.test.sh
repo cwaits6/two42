@@ -34,11 +34,13 @@ for path in \
   mobile/scripts/android-local-check.sh \
   mobile/.maestro/run-android.sh \
   mobile/.maestro/android-holds.txt \
+  mobile/.maestro/android-minutes.txt \
   mobile/.maestro/checks/android/contact-form.sh \
   mobile/README.md \
   mobile/src/shared/names.test.ts \
   docs/design/IPHONE-APP.md \
   app/g/page.tsx \
+  .github/workflows/mobile-android-app.yml \
   .github/workflows/mobile-mls-binaries.yml; do
   check "$path can't change the iPhone app" "" "$(left "$path")"
 done

@@ -112,6 +112,7 @@ clean() {
 
 MAESTRO="0" run
 check "a flow that passes passes the run" "0 1" "$status $(tries)"
+check "devices.txt has the seconds the flow took" 1 "$(grep -cE '^pixel-8-default: [0-9]+ seconds$' "$tmp/out/devices.txt" || true)"
 check "its screenshot is kept" yes "$([ -f "$tmp/out/screenshots/pixel-8-default.png" ] && echo yes || echo no)"
 clean "after a pass"
 
