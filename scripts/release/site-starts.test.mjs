@@ -35,4 +35,11 @@ describe("the deploy workflows", () => {
     const live = workflow.split(`\n  ${job}:\n`)[1].split(/\n {2}[a-z-]+:\n/)[0];
     expect(live).toMatch(/needs: \[.*\bstarts\b.*\]/);
   });
+
+  // Its condition replaces GitHub's own "every needed job passed", so it has to name the check.
+  it("a release goes live only when the check passed", () => {
+    const workflow = readFileSync(".github/workflows/deploy-release.yml", "utf8");
+    const condition = workflow.split("\n  promote:\n")[1].split("runs-on:")[0];
+    expect(condition).toContain("&& needs.starts.result == 'success' &&");
+  });
 });

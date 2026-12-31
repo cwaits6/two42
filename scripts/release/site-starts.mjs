@@ -86,6 +86,8 @@ async function check(deployment) {
         { timeout: START_TIMEOUT_MS },
       )
       .then(() => true, () => false);
+    // The page asks for more once it has started, and the browser may block that too.
+    await page.waitForLoadState("networkidle", { timeout: START_TIMEOUT_MS }).catch(() => {});
     done = true;
     return verdict({ status: response?.status() ?? 0, started, blocked });
   } finally {
