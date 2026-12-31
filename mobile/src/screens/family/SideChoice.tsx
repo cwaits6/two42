@@ -1,7 +1,9 @@
 import { Pressable, StyleSheet } from "react-native";
 
 import type { FamilySide } from "@/shared/familyLinks";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Text } from "@/ui/Text";
 
@@ -22,6 +24,8 @@ export function SideChoice({
   disabled?: boolean;
   testID: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <AdaptiveRow style={styles.row}>
       {options.map((option) => {
@@ -47,18 +51,20 @@ export function SideChoice({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { gap: space.sm, alignItems: "stretch" },
-  option: {
-    ...adaptiveText,
-    minHeight: MIN_TARGET + 8,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.sm,
-    backgroundColor: colors.sunken,
-  },
-  chosen: { backgroundColor: colors.clay },
-  label: { textAlign: "center" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { gap: space.sm, alignItems: "stretch" },
+    option: {
+      ...adaptiveText,
+      minHeight: MIN_TARGET + 8,
+      paddingHorizontal: space.md,
+      paddingVertical: space.sm,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.sm,
+      backgroundColor: colors.sunken,
+    },
+    chosen: { backgroundColor: colors.clay },
+    label: { textAlign: "center" },
+  }),
+);

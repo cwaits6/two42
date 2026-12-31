@@ -10,7 +10,8 @@ import {
   type FamilyGender,
   type QuestionHousehold,
 } from "@/shared/familyLinks";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
@@ -28,6 +29,7 @@ export function FamilyQuestion({
   onChange: (choices: FamilyChoices) => void;
   gender: FamilyGender;
 }) {
+  const colors = useColors();
   if (households.length === 0) return null;
   return (
     <Card testID="family-question">

@@ -126,7 +126,7 @@ jest.mock("@/services", () => ({
     ownProfileRecords: jest.fn(async () => null),
     auth: { getUser: jest.fn(async () => ({ data: { user: null } })) },
     ownProfile: jest.fn(), groupInvite: jest.fn(), householdInvite: jest.fn(), verifySetupLink: jest.fn(),
-    findHouseholds: jest.fn(), finishSetup: jest.fn(), signOutChoice: jest.fn(async () => "lock"),
+    findHouseholds: jest.fn(), addOwnHousehold: jest.fn(), finishSetup: jest.fn(), signOutChoice: jest.fn(async () => "lock"),
     passkeys: { ready: jest.fn(async () => ({ on: true, can: true })), claimOffer: jest.fn(async () => true), add: jest.fn(), state: jest.fn() },
   },
 }));
@@ -420,6 +420,21 @@ describe("joining a household in Android's first-run setup", () => {
     expect(Object.values(palette.light).filter((color) => !same.has(color) && lines.includes(color))).toEqual([]);
   });
 
+  it("draws the family question, with one side chosen, in dark with none of the light colors", async () => {
+    mode.mockReturnValue("dark");
+    mocked.findHouseholds.mockResolvedValue(FOUND_HOUSEHOLD);
+    mocked.addOwnHousehold.mockResolvedValue({ ok: true, id: "h2" });
+    await drawn(inSetup(<Household />, NO_HOUSEHOLD));
+    await fireEvent.press(screen.getByTestId("setup-find-household"));
+    await fireEvent.press(screen.getByText("I have my own household"));
+    await fireEvent.press(screen.getByTestId("family-choice-ava-parent"));
+    expect(screen.getByTestId("family-choice-ava-parent")).toHaveStyle({ backgroundColor: palette.dark.clay });
+    expect(screen.getByTestId("family-choice-ava-child")).toHaveStyle({ backgroundColor: palette.dark.sunken });
+    const lines = drawnNow();
+    const same = new Set(Object.values(palette.dark));
+    expect(Object.values(palette.light).filter((color) => !same.has(color) && lines.includes(color))).toEqual([]);
+  });
+
   it("asks for the relationship in the app's own sheet, and keeps the one chosen", async () => {
     await join();
     await fireEvent.press(screen.getByTestId("relationship-choice"));
@@ -466,7 +481,7 @@ describe("joining a household in Android's first-run setup", () => {
       return { remove: () => held.delete(handler) };
     });
     try {
-      mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false });
+      mocked.finishSetup.mockResolvedValue({ ok: true, birthdayKept: false, familyFailed: false });
       await drawn(inSetup(<Work />));
       await fireEvent.press(screen.getByTestId("setup-finish"));
       expect(mocked.finishSetup).toHaveBeenCalledTimes(1);
