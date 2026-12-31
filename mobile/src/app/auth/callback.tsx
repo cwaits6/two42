@@ -1,12 +1,14 @@
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { session } from "@/services";
 import { useStore } from "@/shared/store";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
+import { PageBody } from "@/ui/PageBody";
 import { Text } from "@/ui/Text";
 
 const DONE = {
@@ -19,6 +21,7 @@ const DONE = {
 
 /** Where the password reset and email change emails send the member back into the app. */
 export default function AuthCallback() {
+  const colors = useColors();
   const url = Linking.useLinkingURL();
   const router = useRouter();
   const signedIn = useStore(session).status === "signedIn";
@@ -39,7 +42,7 @@ export default function AuthCallback() {
   }, [url, router]);
 
   return (
-    <View style={styles.page}>
+    <PageBody style={[styles.page, { backgroundColor: colors.paper }]}>
       {done ? (
         <>
           <Text variant="title">{DONE[done].title}</Text>
@@ -70,10 +73,10 @@ export default function AuthCallback() {
           Opening your link…
         </Text>
       )}
-    </View>
+    </PageBody>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg, backgroundColor: colors.paper },
+  page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg },
 });

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { signOutHere } from "@/auth/signOutHere";
 import type { GroupMembership, Viewer } from "@/data/types";
@@ -8,8 +8,10 @@ import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 
 import { groupsChanged } from "./groupsChanged";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
+import { PageBody } from "@/ui/PageBody";
 import { Failed, Loading } from "@/ui/States";
 
 export type Member = {
@@ -38,6 +40,7 @@ export function useViewer(): Viewer {
 
 /** The signed-in member's profile and groups, read once per sign-in. */
 export function MemberProvider({ children }: { children: ReactNode }) {
+  const colors = useColors();
   const state = useStore(session);
   const userId = state.status === "signedIn" ? state.userId : null;
   const { state: loaded, reload, refresh, refreshing } = useLoad(
@@ -53,7 +56,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
 
   if (loaded.status !== "ready") {
     return (
-      <View style={styles.page}>
+      <PageBody style={[styles.page, { backgroundColor: colors.paper }]}>
         {loaded.status === "loading" ? (
           <Loading label="Loading your groups" />
         ) : (
@@ -62,7 +65,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
             <Button kind="plain" label="Sign out" onPress={() => void signOutHere()} />
           </>
         )}
-      </View>
+      </PageBody>
     );
   }
   // Rereads keep the screens mounted, so a pull to refresh never resets navigation.
@@ -70,5 +73,5 @@ export function MemberProvider({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg, backgroundColor: colors.paper },
+  page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg },
 });

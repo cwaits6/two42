@@ -13,7 +13,8 @@ import { aboutYouErrors, type SetupErrors, type SetupFields } from "@/screens/se
 import { backend } from "@/services";
 import { initials } from "@/shared/names";
 import { titleCaseName } from "@/shared/sanitize";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -28,6 +29,7 @@ const UPLOAD_FAILED = "Couldn't upload the photo. Try again.";
 type NameField = "first_name" | "last_name" | "preferred_name";
 
 export default function AboutYou() {
+  const colors = useColors();
   const { viewer, fields, change, locks, photo, setPhoto } = useSetup();
   const router = useRouter();
   const [errors, setErrors] = useState<SetupErrors>({});

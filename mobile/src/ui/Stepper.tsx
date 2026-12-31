@@ -1,6 +1,8 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { AdaptiveRow } from "./AdaptiveRow";
 import { Icon } from "./Icon";
@@ -31,6 +33,8 @@ export function Stepper({
   disabled?: boolean;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const atMin = value <= min;
   const atMax = max !== undefined && value >= max;
   const down = () => {
@@ -80,20 +84,22 @@ export function Stepper({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { gap: space.sm, minHeight: 48, justifyContent: "space-between" },
-  label: { flexShrink: 1 },
-  controls: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  button: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-  },
-  value: { minWidth: 40, minHeight: 48, alignItems: "center", justifyContent: "center" },
-  dim: { opacity: 0.6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { gap: space.sm, minHeight: 48, justifyContent: "space-between" },
+    label: { flexShrink: 1 },
+    controls: { flexDirection: "row", alignItems: "center", gap: space.sm },
+    button: {
+      width: 48,
+      height: 48,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+    },
+    value: { minWidth: 40, minHeight: 48, alignItems: "center", justifyContent: "center" },
+    dim: { opacity: 0.6 },
+  }),
+);

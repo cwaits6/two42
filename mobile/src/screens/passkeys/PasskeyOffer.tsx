@@ -7,7 +7,8 @@ import { needsSetup } from "@/member/needsSetup";
 import { Failure } from "@/screens/messages/backup/Page";
 import { unlockFirst } from "@/screens/messages/lock/useMessagesLock";
 import { backend, session } from "@/services";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -22,6 +23,7 @@ import { refusal } from "./refusal";
  * it isn't theirs to see.
  */
 export function PasskeyOffer({ viewer, children }: { viewer: Viewer | null; children: ReactNode }) {
+  const colors = useColors();
   const [at, setAt] = useState<"checking" | "offer" | "closed" | "done">(() => (session.takePasswordSignIn() ? "checking" : "done"));
   const asked = useRef(false);
 
@@ -41,13 +43,13 @@ export function PasskeyOffer({ viewer, children }: { viewer: Viewer | null; chil
   if (at === "done") return children;
   if (at === "closed" && viewer) {
     return (
-      <SafeAreaView style={styles.page}>
+      <SafeAreaView style={[styles.page, { backgroundColor: colors.paper }]}>
         <PasskeyClosed viewer={viewer} onDone={() => setAt("done")} />
       </SafeAreaView>
     );
   }
   return (
-    <SafeAreaView style={styles.page}>
+    <SafeAreaView style={[styles.page, { backgroundColor: colors.paper }]}>
       <ScrollView contentContainerStyle={styles.content}>
         {at === "offer" ? (
           <Offer viewer={viewer} onDone={(opensBackup) => setAt(opensBackup === false ? "closed" : "done")} />
@@ -60,6 +62,7 @@ export function PasskeyOffer({ viewer, children }: { viewer: Viewer | null; chil
 }
 
 function Offer({ viewer, onDone }: { viewer: Viewer | null; onDone: (opensBackup: boolean | null) => void }) {
+  const colors = useColors();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -90,7 +93,7 @@ function Offer({ viewer, onDone }: { viewer: Viewer | null; onDone: (opensBackup
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.paper },
+  page: { flex: 1 },
   content: { flexGrow: 1, justifyContent: "center", padding: space.xl },
   offer: { gap: space.lg, width: "100%", maxWidth: 440, alignSelf: "center" },
   actions: { gap: space.sm },

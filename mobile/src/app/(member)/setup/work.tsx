@@ -1,6 +1,6 @@
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
+import { Alert, BackHandler } from "react-native";
 
 import { useMember } from "@/member/MemberContext";
 import { useSetup } from "@/screens/setup/SetupContext";
@@ -31,6 +31,13 @@ export default function Work() {
     },
     [],
   );
+
+  // Android's Back ignores the options below. Preventing removal instead would also stop setup opening Home.
+  useEffect(() => {
+    if (!busy) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
+    return () => subscription.remove();
+  }, [busy]);
 
   async function finish() {
     if (!household || (household.joined && !household.relationship)) {

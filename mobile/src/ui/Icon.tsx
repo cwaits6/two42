@@ -6,7 +6,7 @@ import {
   type SymbolViewProps,
 } from "expo-symbols";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { AppState, Platform, type ImageSourcePropType } from "react-native";
+import { AppState, Platform, StyleSheet, useWindowDimensions, View, type ImageSourcePropType } from "react-native";
 
 import { NO_TOOLBAR_DRAW } from "@/config";
 import { logWarn } from "@/log";
@@ -116,8 +116,38 @@ export type IconName = keyof typeof ICONS;
 // SF Symbols has praying hands only with sparkles, and the sparkles are the symbol's second layer.
 const FIRST_LAYER_ONLY: ReadonlySet<IconName> = new Set(["prayer"]);
 
-/** One of the app's icons, drawn with the phone's own symbol set. */
-export function Icon({ name, ...rest }: { name: IconName } & Pick<SymbolViewProps, "size" | "tintColor" | "style">) {
+type IconProps = { name: IconName } & Pick<SymbolViewProps, "size" | "tintColor" | "style">;
+
+const DEFAULT_SIZE = 24;
+// Since Android 14 larger text grows by less than the font scale. Up to this size it still grows by exactly the scale.
+const PROPORTIONAL_TEXT = 8;
+
+/**
+ * Android's symbol is a letter of a font, which grows with the phone's text size while its box does
+ * not, and `SymbolView` can't turn that off. So the letter is drawn at a size whose growth is known,
+ * then stretched to fill the box.
+ */
+function AndroidIcon({ name, size: given, tintColor, style }: IconProps) {
+  const { fontScale } = useWindowDimensions();
+  const size = given ?? DEFAULT_SIZE;
+  const drawn = fontScale > 1 ? Math.min(size, PROPORTIONAL_TEXT * fontScale) : size;
+  return (
+    <View style={[styles.box, { width: size, height: size }, style]}>
+      <SymbolView
+        name={ICONS[name]}
+        size={drawn / fontScale}
+        tintColor={tintColor}
+        style={{ width: drawn, height: drawn, transform: [{ scale: size / drawn }] }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({ box: { alignItems: "center", justifyContent: "center" } });
+
+/** One of the app's icons, drawn with the phone's own symbol set, at the size it is given whatever the text size. */
+export function Icon({ name, ...rest }: IconProps) {
+  if (Platform.OS === "android") return <AndroidIcon name={name} {...rest} />;
   if (Platform.OS === "ios" && FIRST_LAYER_ONLY.has(name)) {
     // A tint redraws every layer in one color, so the palette carries it instead.
     const { tintColor, ...props } = rest;

@@ -1,6 +1,8 @@
 import { StyleSheet, View } from "react-native";
 
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -8,6 +10,7 @@ import { Text } from "./Text";
 
 /** A skeleton of a list, so loading never looks like an empty or failed page. */
 export function Loading({ rows = 3, label }: { rows?: number; label: string }) {
+  const styles = useStyles();
   return (
     <View accessible accessibilityLabel={label} accessibilityState={{ busy: true }} style={styles.stack}>
       {Array.from({ length: rows }, (_, i) => (
@@ -22,6 +25,8 @@ export function Loading({ rows = 3, label }: { rows?: number; label: string }) {
 }
 
 export function Empty({ message, action }: { message: string; action?: { label: string; onPress: () => void } }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Card style={styles.center}>
       <Text variant="body" color={colors.muted} style={styles.centerText}>
@@ -34,6 +39,8 @@ export function Empty({ message, action }: { message: string; action?: { label: 
 
 /** "Couldn't load …" with Try again and the reference the failure was logged under. */
 export function Failed({ what, reference, onRetry }: { what: string; reference: string; onRetry: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Card style={[styles.center, styles.failed]}>
       <Text variant="bodyStrong" color={colors.danger} style={styles.centerText}>
@@ -47,11 +54,13 @@ export function Failed({ what, reference, onRetry }: { what: string; reference: 
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { gap: space.md },
-  skeletonCard: { gap: space.md },
-  bar: { height: 14, borderRadius: radius.sm / 2, backgroundColor: colors.sunken },
-  center: { alignItems: "center", gap: space.md, paddingVertical: space.xl },
-  centerText: { textAlign: "center" },
-  failed: { borderColor: colors.dangerTint },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: { gap: space.md },
+    skeletonCard: { gap: space.md },
+    bar: { height: 14, borderRadius: radius.sm / 2, backgroundColor: colors.sunken },
+    center: { alignItems: "center", gap: space.md, paddingVertical: space.xl },
+    centerText: { textAlign: "center" },
+    failed: { borderColor: colors.dangerTint },
+  }),
+);

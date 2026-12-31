@@ -1,13 +1,20 @@
-import Picker, { type DateTimePickerProps } from "@expo/ui/community/datetime-picker";
+import type { DateTimePickerProps } from "@expo/ui/community/datetime-picker";
+import { DatePickerDialog, Host, TimePickerDialog } from "@expo/ui/jetpack-compose";
 import { DateTime } from "luxon";
 import { useRef, useState } from "react";
+import { StyleSheet } from "react-native";
+
+import { useScheme } from "@/theme/useScheme";
 
 import { Button } from "./Button";
 import type { DatePickerProps } from "./DatePicker";
+import { composeColors } from "./material";
 
 type Mode = NonNullable<DateTimePickerProps["mode"]>;
 
 type Step = "date" | "time";
+
+type Open = { step: Step; id: number };
 
 // Two days, because a zone can move its clocks on any one of them and skip the reading asked for.
 const CLOCK_DAYS = [
@@ -38,6 +45,10 @@ export function withPicked(value: Date, picked: Date, step: Step, zone: string |
   return same ? value : at.set(fields).toJSDate();
 }
 
+// Material's calendar works in UTC days: it takes and answers midnight UTC of the day it shows.
+const toUtcDay = (local: Date) => new Date(Date.UTC(local.getFullYear(), local.getMonth(), local.getDate()));
+const fromUtcDay = (day: Date) => new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 12);
+
 export function pickerLabel(value: Date, mode: Mode, zone: string | undefined): string {
   const at = DateTime.fromJSDate(value, zone ? { zone } : undefined);
   if (mode === "time") return at.toLocaleString(DateTime.TIME_SIMPLE);
@@ -60,7 +71,8 @@ export default function DatePicker({
   accessibilityLabel,
   onValueChange,
 }: DatePickerProps) {
-  const [open, setOpen] = useState<{ step: Step; id: number } | null>(null);
+  const { scheme, values } = useScheme();
+  const [open, setOpen] = useState<Open | null>(null);
   // A dialog can report its dismissal after its choice; only the dialog now open may close the picker.
   const latest = useRef(0);
   const show = (step: Step | null) => {
@@ -69,9 +81,19 @@ export default function DatePicker({
   };
 
   const label = pickerLabel(value, mode, timeZoneName);
+  const shown = (step: Step) => dialogValue(value, step, timeZoneName);
   // The dialog reads a limit as a day on this phone, so each is shown the day it falls on in the form's zone.
-  const limit = (date: Date | undefined) =>
-    date && open?.step === "date" ? dialogValue(date, "date", timeZoneName) : undefined;
+  const limit = (date: Date | undefined) => date && dialogValue(date, "date", timeZoneName);
+
+  const answer = (dialog: Open, picked: Date) => {
+    if (dialog.id !== latest.current) return;
+    show(dialog.step === "date" && mode === "datetime" ? "time" : null);
+    const next = withPicked(value, picked, dialog.step, timeZoneName);
+    onValueChange?.({ nativeEvent: { timestamp: next.getTime(), utcOffset: -next.getTimezoneOffset() } }, next);
+  };
+  const dismiss = (dialog: Open) => {
+    if (dialog.id === latest.current) show(null);
+  };
 
   return (
     <>
@@ -84,23 +106,26 @@ export default function DatePicker({
         onPress={() => show(mode === "time" ? "time" : "date")}
       />
       {open ? (
-        <Picker
-          key={open.step}
-          value={dialogValue(value, open.step, timeZoneName)}
-          mode={open.step}
-          minimumDate={limit(minimumDate)}
-          maximumDate={limit(maximumDate)}
-          presentation="dialog"
-          onValueChange={(event, picked) => {
-            if (open.id !== latest.current) return;
-            show(open.step === "date" && mode === "datetime" ? "time" : null);
-            onValueChange?.(event, withPicked(value, picked, open.step, timeZoneName));
-          }}
-          onDismiss={() => {
-            if (open.id === latest.current) show(null);
-          }}
-        />
+        <Host key={open.id} colorScheme={scheme} colorOverrides={composeColors(values)} style={styles.host}>
+          {open.step === "date" ? (
+            <DatePickerDialog
+              initialDate={toUtcDay(shown(open.step)).toISOString()}
+              selectableDates={minimumDate || maximumDate ? { start: limit(minimumDate), end: limit(maximumDate) } : undefined}
+              onDateSelected={(day) => answer(open, fromUtcDay(day))}
+              onDismissRequest={() => dismiss(open)}
+            />
+          ) : (
+            <TimePickerDialog
+              initialDate={shown(open.step).toISOString()}
+              onDateSelected={(time) => answer(open, time)}
+              onDismissRequest={() => dismiss(open)}
+            />
+          )}
+        </Host>
       ) : null}
     </>
   );
 }
+
+// The dialog has its own window, so the view that holds it takes no room in the form.
+const styles = StyleSheet.create({ host: { position: "absolute" } });

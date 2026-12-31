@@ -3,7 +3,7 @@ import { Redirect, useRouter, type Href } from "expo-router";
 import { signOutHere } from "@/auth/signOutHere";
 import { useMember } from "@/member/MemberContext";
 import { HELP_URL, openWeb } from "@/shared/openWeb";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -11,6 +11,7 @@ import { Text } from "@/ui/Text";
 import {  } from "@/ui/Icon";
 
 export default function Pending() {
+  const colors = useColors();
   const { viewer, reload } = useMember();
   const router = useRouter();
   if (viewer && viewer.role !== "pending") return <Redirect href="/" />;

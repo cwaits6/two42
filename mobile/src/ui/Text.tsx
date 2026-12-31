@@ -1,6 +1,7 @@
 import { Text as RNText, type TextProps } from "react-native";
 
-import { colors, type, type Color } from "@/theme/tokens";
+import { type, type Color } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 export type TextVariant = keyof typeof type;
 
@@ -11,17 +12,18 @@ const HEADING_MAX_SCALE = 1.6;
 
 export function Text({
   variant = "body",
-  color = colors.espresso,
+  color,
   style,
   maxFontSizeMultiplier,
   ...props
 }: TextProps & { variant?: TextVariant; color?: Color }) {
+  const { espresso } = useColors();
   const heading = variant === "largeTitle" || variant === "title" || variant === "heading";
   return (
     <RNText
       maxFontSizeMultiplier={maxFontSizeMultiplier ?? (heading ? HEADING_MAX_SCALE : TEXT_MAX_SCALE)}
       accessibilityRole={heading ? "header" : undefined}
-      style={[type[variant], { color }, style]}
+      style={[type[variant], { color: color ?? espresso }, style]}
       {...props}
     />
   );

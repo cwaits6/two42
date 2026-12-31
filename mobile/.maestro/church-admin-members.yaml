@@ -61,7 +61,6 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "household-choice"
-- runFlow: steps/more-choices.yaml
 - tapOn: "Dummyfield"
 - extendedWaitUntil:
     visible: "Relationship, Choose a relationship"
@@ -167,7 +166,6 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "household-choice"
-- runFlow: steps/more-choices.yaml
 - tapOn: "Dummyfield"
 - extendedWaitUntil:
     visible: "Relationship, Choose a relationship"
@@ -175,7 +173,6 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-7-household-chosen
 - tapOn:
     id: "relationship-choice"
-- runFlow: steps/more-choices.yaml
 - tapOn: "Parent"
 - extendedWaitUntil:
     visible: "Relationship, Parent"
@@ -206,7 +203,6 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "member-menu-a0000000-0000-0000-0000-000000000111"
-- runFlow: steps/more-choices.yaml
 - tapOn: "Delete account"
 - extendedWaitUntil:
     visible: "What goes"

@@ -3,13 +3,15 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { session } from "@/services";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
 export default function ForgotPassword() {
+  const colors = useColors();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);

@@ -1,6 +1,6 @@
 import * as Notifications from "expo-notifications";
 import { Stack, usePathname, useRouter, type Href } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { AppState } from "react-native";
 
 import { logWarn } from "@/log";
@@ -13,7 +13,8 @@ import { useUnlockAtSignIn } from "@/screens/messages/lock/useMessagesLock";
 import { activeGroup, backend, pushDevices, signInId } from "@/services";
 import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
-import { useStackOptions } from "@/ui/stackOptions";
+import { LightPages } from "@/theme/useColors";
+import { stackOptions, useStackOptions } from "@/ui/stackOptions";
 
 function usePushTaps() {
   const router = useRouter();
@@ -90,6 +91,28 @@ function usePendingLink(ready: boolean) {
   }, [ready, router]);
 }
 
+/**
+ * The screens that still draw with `colors` from the theme's tokens, which are
+ * light in both modes on Android. A screen leaves this list once it, and all it
+ * opens, draws with `useColors()`.
+ */
+const LIGHT_ON_ANDROID = new Set([
+  "g/[groupId]",
+  "switch-group",
+  "subscribe-calendar",
+  "profile",
+  "find-a-group",
+  "report",
+  "event-message",
+  "event-item",
+  "event-item-assign",
+]);
+// Named on each of those screens: the stack's own ground follows the mode. The iPhone's already does.
+const { contentStyle } = stackOptions;
+
+const lightOnAndroid = ({ route, children }: { route: { name: string }; children: ReactElement }) =>
+  LIGHT_ON_ANDROID.has(route.name) ? <LightPages>{children}</LightPages> : children;
+
 /** Signing in with a passkey may have brought what opens the person's Messages backup; it is tried here, once. */
 function useRestoreAfterSignIn() {
   const { viewer } = useMember();
@@ -123,14 +146,14 @@ function MemberStack() {
   useUnlockAtSignIn(viewer, !inSetup && viewer?.role !== "pending");
   usePendingLink(!inSetup);
   return (
-    <Stack screenOptions={options}>
+    <Stack screenOptions={options} screenLayout={lightOnAndroid}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
       {/* A member who hasn't finished setup can open nothing else, a notification's or a link's screen included. */}
       <Stack.Protected guard={inSetup}>
         <Stack.Screen name="setup" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={!inSetup}>
-        <Stack.Screen name="g/[groupId]" options={{ headerShown: false }} />
+        <Stack.Screen name="g/[groupId]" options={{ headerShown: false, contentStyle }} />
         <Stack.Screen name="pending" options={{ title: "Waiting for approval" }} />
         <Stack.Screen name="pending-profile" options={{ title: "My profile" }} />
         <Stack.Screen name="no-group" options={{ title: "Home" }} />
@@ -142,6 +165,7 @@ function MemberStack() {
             headerShown: false,
             sheetAllowedDetents: "fitToContents",
             sheetGrabberVisible: true,
+            contentStyle,
           }}
         />
         <Stack.Screen
@@ -151,14 +175,15 @@ function MemberStack() {
             headerShown: false,
             sheetAllowedDetents: "fitToContents",
             sheetGrabberVisible: true,
+            contentStyle,
           }}
         />
-        <Stack.Screen name="profile" options={{ presentation: "modal", headerShown: false }} />
-        <Stack.Screen name="find-a-group" options={{ presentation: "modal", headerShown: false }} />
-        <Stack.Screen name="report" options={{ presentation: "modal" }} />
-        <Stack.Screen name="event-message" options={{ presentation: "modal" }} />
-        <Stack.Screen name="event-item" options={{ presentation: "modal" }} />
-        <Stack.Screen name="event-item-assign" options={{ presentation: "modal" }} />
+        <Stack.Screen name="profile" options={{ presentation: "modal", headerShown: false, contentStyle }} />
+        <Stack.Screen name="find-a-group" options={{ presentation: "modal", headerShown: false, contentStyle }} />
+        <Stack.Screen name="report" options={{ presentation: "modal", contentStyle }} />
+        <Stack.Screen name="event-message" options={{ presentation: "modal", contentStyle }} />
+        <Stack.Screen name="event-item" options={{ presentation: "modal", contentStyle }} />
+        <Stack.Screen name="event-item-assign" options={{ presentation: "modal", contentStyle }} />
         <Stack.Screen
           name="notifications-intro"
           options={{ presentation: "modal", headerShown: false, gestureEnabled: false }}

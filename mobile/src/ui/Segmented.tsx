@@ -1,6 +1,8 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { Text } from "./Text";
 
@@ -16,6 +18,8 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.row} accessibilityRole="tablist">
       {options.map((option) => {
@@ -39,14 +43,16 @@ export function Segmented<T extends string>({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  option: {
-    minHeight: MIN_TARGET,
-    paddingHorizontal: space.lg,
-    justifyContent: "center",
-    borderRadius: radius.pill,
-    backgroundColor: colors.sunken,
-  },
-  chosen: { backgroundColor: colors.espresso },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    option: {
+      minHeight: MIN_TARGET,
+      paddingHorizontal: space.lg,
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      backgroundColor: colors.sunken,
+    },
+    chosen: { backgroundColor: colors.espresso },
+  }),
+);

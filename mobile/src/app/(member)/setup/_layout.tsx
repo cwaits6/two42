@@ -1,5 +1,5 @@
 import { Redirect, Stack } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { signOutHere } from "@/auth/signOutHere";
 import { ReadError } from "@/data/backend";
@@ -10,8 +10,10 @@ import { SetupProvider, type SetupStart } from "@/screens/setup/SetupContext";
 import { SETUP_STEPS } from "@/screens/setupForm";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
+import { PageBody } from "@/ui/PageBody";
 import { Failed, Loading } from "@/ui/States";
 import { useStackOptions } from "@/ui/stackOptions";
 
@@ -19,6 +21,7 @@ const ROUTE = "/setup";
 
 /** First-time setup: one stack, a screen per step, sharing one draft. */
 export default function SetupLayout() {
+  const colors = useColors();
   const { viewer } = useMember();
   const options = useStackOptions();
   const { state, reload } = useLoad(
@@ -48,7 +51,7 @@ export default function SetupLayout() {
 
   if (state.status !== "ready" || !state.data) {
     return (
-      <View style={styles.page}>
+      <PageBody style={[styles.page, { backgroundColor: colors.paper }]}>
         {state.status === "failed" ? (
           <>
             <Failed what="your profile" reference={state.reference} onRetry={reload} />
@@ -57,7 +60,7 @@ export default function SetupLayout() {
         ) : (
           <Loading rows={2} label="Loading your profile" />
         )}
-      </View>
+      </PageBody>
     );
   }
 
@@ -76,5 +79,5 @@ export default function SetupLayout() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg, backgroundColor: colors.paper },
+  page: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg },
 });

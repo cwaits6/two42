@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, StyleSheet, View } from "react-native";
 
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
@@ -27,6 +28,7 @@ export function KeyPage({
   onKept: () => void;
   onDone: () => void;
 }) {
+  const colors = useColors();
   const [copy, setCopy] = useState<"ready" | "copied" | "again">("ready");
   const [shared, setShared] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

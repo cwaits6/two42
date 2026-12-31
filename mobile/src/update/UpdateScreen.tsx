@@ -4,7 +4,8 @@ import { Linking, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { logWarn } from "@/log";
-import { colors, READABLE_WIDTH, space } from "@/theme/tokens";
+import { READABLE_WIDTH, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { useScheme } from "@/theme/useScheme";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
@@ -32,6 +33,7 @@ async function openStore(android: boolean): Promise<boolean> {
  * navigator, so it draws its own safe area and has no way back.
  */
 export function UpdateScreen() {
+  const colors = useColors();
   const { scheme } = useScheme();
   const [failed, setFailed] = useState(false);
   const android = Platform.OS === "android";
@@ -42,7 +44,7 @@ export function UpdateScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.page} testID="update-screen">
+    <SafeAreaView style={[styles.page, { backgroundColor: colors.paper }]} testID="update-screen">
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.inner}>
           <Image
@@ -68,7 +70,7 @@ export function UpdateScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.paper },
+  page: { flex: 1 },
   content: { flexGrow: 1, justifyContent: "center", padding: space.lg },
   inner: { gap: space.lg, width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center" },
   wordmark: { width: 132, height: 44 },

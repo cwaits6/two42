@@ -151,10 +151,10 @@ appId: app.two42.mobile
       id: "group-prayer"
       text: "Prayer, .* new"
     timeout: 60000
-# Both rows are held to Row's minHeight, 52, so a count that breaks onto more
-# lines fails here. Maestro reads points on the iPhone and pixels on Android,
-# where 52 dp is 137 at the Pixel 8's 420 dpi. The rows may differ at the
-# largest text size.
+# Both rows are held to Row's minHeight, 52 on the iPhone and 56 on Android, so
+# a count that breaks onto more lines fails here. Maestro reads points on the
+# iPhone and pixels on Android, where 56 dp is 147 at the Pixel 8's 420 dpi.
+# The rows may differ at the largest text size.
 - runFlow:
     when:
       true: ${!SHOT.includes('largest-text')}
@@ -179,11 +179,11 @@ appId: app.two42.mobile
             - assertVisible:
                 id: "group-prayer"
                 text: "Prayer, .* new"
-                height: 137
+                height: 147
                 tolerance: 8
             - assertVisible:
                 text: "Announcements"
-                height: 137
+                height: 147
                 tolerance: 8
 - tapOn:
     id: "group-prayer"

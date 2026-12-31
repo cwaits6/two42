@@ -126,7 +126,6 @@ appId: app.two42.mobile
     visibilityPercentage: 100
 - tapOn:
     id: "teams-menu-b0000000-0000-0000-0000-000000000001"
-- runFlow: more-choices.yaml
 - tapOn: "Team permissions"
 - extendedWaitUntil:
     visible: "Permissions for Serving Team.*"

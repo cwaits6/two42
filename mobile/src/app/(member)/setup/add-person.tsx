@@ -1,11 +1,13 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
+import { Platform } from "react-native";
 
 import { useSetup } from "@/screens/setup/SetupContext";
 import { DateFields } from "@/screens/setup/parts";
 import { ADDABLE, addLabel, EMPTY_PERSON, personErrors, type PersonDraft, type SetupErrors } from "@/screens/setupForm";
 import { titleCaseName } from "@/shared/sanitize";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { BarTitle } from "@/ui/BarTitle";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
@@ -13,6 +15,7 @@ import { Text } from "@/ui/Text";
 
 /** Adds someone to the draft; nothing is stored until setup finishes. */
 export default function AddPerson() {
+  const colors = useColors();
   const { relationship } = useLocalSearchParams<{ relationship: string }>();
   const { fields, addPerson } = useSetup();
   const router = useRouter();
@@ -32,7 +35,7 @@ export default function AddPerson() {
 
   return (
     <>
-      <Stack.Screen options={{ title: addLabel(relationship) }} />
+      <Stack.Screen options={{ title: addLabel(relationship), ...(Platform.OS === "android" && { headerTitle: BarTitle }) }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>

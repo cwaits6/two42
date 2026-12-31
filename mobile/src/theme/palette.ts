@@ -90,6 +90,8 @@ export const contrastPairs: ContrastPair[] = [
   { fore: "white", ground: "clay", floor: TEXT_FLOOR },
   { fore: "white", ground: "clayPressed", floor: TEXT_FLOOR },
   { fore: "onEspresso", ground: "espresso", floor: TEXT_FLOOR },
+  { fore: "onEspresso", ground: "clayText", floor: TEXT_FLOOR },
+  { fore: "onEspresso", ground: "danger", floor: TEXT_FLOOR },
   { fore: "clayDeep", ground: "clayTint", floor: TEXT_FLOOR },
   { fore: "clayText", ground: "clayTint", floor: TEXT_FLOOR },
   { fore: "espresso", ground: "clayTint", floor: TEXT_FLOOR },

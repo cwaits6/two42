@@ -184,7 +184,7 @@ function FamilyRequestForm({ token, email }: { token: string; email: string }) {
         error={nameError}
         testID="household-name"
       />
-      <Field label="Email" value={email} editable={false} />
+      <Field label="Email" value={email} editable={false} whole />
       <Field label="Message" value={message} onChangeText={setMessage} multiline maxLength={2000} />
       <FormError message={error} />
       <AccountAgeNotice />

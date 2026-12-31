@@ -6,7 +6,7 @@ import { servingTokenTeam } from "@/shared/links";
 import { openWeb } from "@/shared/openWeb";
 import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Text } from "@/ui/Text";
 
 import { useMounted } from "./LinkParts";
@@ -17,6 +17,7 @@ import { useMounted } from "./LinkParts";
  * signing in.
  */
 export function ServingLink({ group, team, token }: { group: string | null; team: string | null; token: string | null }) {
+  const colors = useColors();
   const router = useRouter();
   const status = useStore(session).status;
   const handled = useRef(false);

@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import { Platform } from "react-native";
 
 import { colors, fonts } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { useScheme } from "@/theme/useScheme";
 
 type Options = NonNullable<ComponentProps<typeof Stack>["screenOptions"]>;
@@ -26,6 +27,7 @@ export const stackOptions: StaticOptions = {
  */
 export function useStackOptions(): StaticOptions {
   const { scheme, values } = useScheme();
+  const { paper } = useColors();
   const options: StaticOptions = { ...stackOptions, headerUserInterfaceStyle: scheme, statusBarStyle: scheme === "dark" ? "light" : "dark" };
   if (Platform.OS !== "android") return options;
   // Android's `colors` hold only their light values, and its header is white in either mode
@@ -35,5 +37,7 @@ export function useStackOptions(): StaticOptions {
     headerStyle: { backgroundColor: values.paper },
     headerTitleStyle: { fontFamily: fonts.semibold, color: values.espresso },
     headerTintColor: values.clayText,
+    // The page's own ground, so none of the other mode shows while a page opens.
+    contentStyle: { backgroundColor: paper },
   };
 }

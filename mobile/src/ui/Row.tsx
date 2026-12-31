@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "./Icon";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { AdaptiveRow, adaptiveText, useStacked } from "./AdaptiveRow";
 import { Text, TEXT_MAX_SCALE } from "./Text";
@@ -61,6 +63,8 @@ export function Row({
   /** What a control inside a pressable row does: VoiceOver can't focus it, so the row offers it as an action. */
   action?: { label: string; onPress: () => void };
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { fontScale } = useWindowDimensions();
   const stacked = useStacked();
   const labelBasis = LABEL_MIN * Math.min(fontScale, TEXT_MAX_SCALE) + (icon && !stacked ? ICON_SIZE + space.md : 0);
@@ -128,6 +132,8 @@ export function Row({
 
 /** Rows on one card, with hairlines between them. */
 export function RowGroup({ title, children }: { title?: string; children: ReactNode }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.groupWrap}>
       {title ? (
@@ -140,51 +146,53 @@ export function RowGroup({ title, children }: { title?: string; children: ReactN
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: MIN_TARGET + 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  pressed: { backgroundColor: colors.panel },
-  main: { ...adaptiveText, gap: space.md },
-  text: { ...adaptiveText, gap: 2 },
-  // Both bases must be definite: Yoga starts a growing container without one at the full row width,
-  // which squeezes the pill. The pill moves to its own line once the label's longest word needs the space.
-  line: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    columnGap: space.md,
-    rowGap: space.xs,
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 0,
-  },
-  count: {
-    flexShrink: 1,
-    maxWidth: "100%",
-    minWidth: 24,
-    alignItems: "center",
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    backgroundColor: colors.clayTint,
-  },
-  countText: { textAlign: "center" },
-  groupWrap: { gap: space.sm },
-  groupTitle: { paddingHorizontal: space.xs },
-  group: {
-    backgroundColor: colors.card,
-    borderRadius: 22,
-    overflow: "hidden",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-  },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: {
+      minHeight: MIN_TARGET + 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.md,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    pressed: { backgroundColor: colors.panel },
+    main: { ...adaptiveText, gap: space.md },
+    text: { ...adaptiveText, gap: 2 },
+    // Both bases must be definite: Yoga starts a growing container without one at the full row width,
+    // which squeezes the pill. The pill moves to its own line once the label's longest word needs the space.
+    line: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      columnGap: space.md,
+      rowGap: space.xs,
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: 0,
+    },
+    count: {
+      flexShrink: 1,
+      maxWidth: "100%",
+      minWidth: 24,
+      alignItems: "center",
+      paddingHorizontal: space.sm,
+      paddingVertical: 2,
+      borderRadius: radius.pill,
+      backgroundColor: colors.clayTint,
+    },
+    countText: { textAlign: "center" },
+    groupWrap: { gap: space.sm },
+    groupTitle: { paddingHorizontal: space.xs },
+    group: {
+      backgroundColor: colors.card,
+      borderRadius: 22,
+      overflow: "hidden",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+    },
+  }),
+);

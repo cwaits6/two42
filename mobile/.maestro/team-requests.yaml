@@ -183,7 +183,6 @@ appId: app.two42.mobile
           timeout: 30000
       - tapOn:
           id: "teams-menu-b0000000-0000-0000-0000-000000000002"
-      - runFlow: steps/more-choices.yaml
       - tapOn: "Edit"
       - extendedWaitUntil:
           visible:
