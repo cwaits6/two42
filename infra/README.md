@@ -135,3 +135,14 @@ module "bootstrap" {
 4. In a second folder, call [`google-maps`](google-maps) with the prefix `two42/maps`.
 
 This repository has no workflow that applies any of this and holds no cloud credentials. If you want a pipeline, put it in your private repository.
+
+## Test a change
+
+The tests use stand-ins for Google, so they need no account and make nothing:
+
+```bash
+infra/setup-google.test.sh
+cd infra/google-maps && tofu init -backend=false && tofu test
+```
+
+The `Infra` workflow runs them for every module on each pull request that changes this folder.

@@ -23,6 +23,11 @@ variable "daily_limits" {
   })
   default  = {}
   nullable = false
+
+  validation {
+    condition     = alltrue([for limit in values(var.daily_limits) : limit >= -1 && floor(limit) == limit])
+    error_message = "Each limit is a whole number, 0 or more, or -1 for no limit."
+  }
 }
 
 variable "alert_email" {
