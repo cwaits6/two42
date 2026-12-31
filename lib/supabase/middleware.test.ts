@@ -520,6 +520,14 @@ describe("content security policy", () => {
     }
   });
 
+  it("hands the page the same policy, so Next's own scripts carry the nonce", async () => {
+    getClaims.mockResolvedValue({ data: null });
+    const res = await updateSession(new NextRequest("https://two42.io/login", { headers: { host: "two42.io" } }));
+    expect(res.headers.get("x-middleware-request-content-security-policy")).toBe(
+      res.headers.get("Content-Security-Policy"),
+    );
+  });
+
   it("gives each response its own nonce", async () => {
     getClaims.mockResolvedValue({ data: null });
     const nonce = async () =>

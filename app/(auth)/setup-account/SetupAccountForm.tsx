@@ -15,6 +15,7 @@ import { AccountAgeNotice } from "../_components/AccountAgeNotice";
 import { AuthShell } from "../_components/AuthShell";
 import { AuthFormLoading } from "../_components/AuthFormLoading";
 import { InvalidLink } from "../_components/InvalidLink";
+import { fieldValue } from "../_components/fieldValue";
 import { NewPasswordFields } from "../_components/NewPasswordFields";
 import { passwordFieldErrors, type PasswordFieldErrors } from "../_components/passwordRules";
 import { useFieldFocus } from "../_components/useFieldFocus";
@@ -125,9 +126,8 @@ export function SetupAccountForm() {
     const link = view.link;
     setFormError(null);
 
-    const formData = new FormData(e.currentTarget);
-    const password = formData.get("password") as string;
-    const found = passwordFieldErrors(password, formData.get("confirmPassword") as string);
+    const password = fieldValue(e.currentTarget, "password");
+    const found = passwordFieldErrors(password, fieldValue(e.currentTarget, "confirmPassword"));
     setErrors(found);
     const firstInvalid = Object.keys(found)[0];
     if (firstInvalid) {

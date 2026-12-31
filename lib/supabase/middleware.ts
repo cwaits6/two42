@@ -50,6 +50,10 @@ export async function updateSession(request: NextRequest) {
   // Create request headers with nonce for downstream RSC access
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  const csp = contentSecurityPolicy({ nonce, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, dev: isDev });
+  // Next reads the nonce for its own scripts from the policy on the request;
+  // without it the browser blocks them and no page starts.
+  requestHeaders.set("Content-Security-Policy", csp);
   // A bearer token is how the phone app signs in to the API and the
   // prayer-request routes; pages render only for a cookie session, so the
   // header is dropped before any other route sees it.
@@ -280,10 +284,7 @@ export async function updateSession(request: NextRequest) {
     });
   }
 
-  supabaseResponse.headers.set(
-    "Content-Security-Policy",
-    contentSecurityPolicy({ nonce, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, dev: isDev })
-  );
+  supabaseResponse.headers.set("Content-Security-Policy", csp);
 
   return supabaseResponse;
 }

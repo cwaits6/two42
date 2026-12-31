@@ -7,7 +7,11 @@ import { MIN_PASSWORD_LENGTH, type PasswordFieldErrors } from "./passwordRules";
 
 const LABEL = "font-sans text-lg font-semibold text-foreground";
 
-/** The password and confirmation pair on the choose-a-password forms. */
+/**
+ * The password and confirmation pair on the choose-a-password forms. They have
+ * no name, so a browser that submits the form itself, before the page's scripts
+ * start, can't put a password in the address. Read them with fieldValue.
+ */
 export function NewPasswordFields({
   label,
   errors,
@@ -25,7 +29,6 @@ export function NewPasswordFields({
         </Label>
         <Input
           id="password"
-          name="password"
           type="password"
           required
           autoComplete="new-password"
@@ -42,7 +45,6 @@ export function NewPasswordFields({
         </Label>
         <Input
           id="confirmPassword"
-          name="confirmPassword"
           type="password"
           required
           autoComplete="new-password"
