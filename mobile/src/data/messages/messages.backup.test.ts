@@ -971,6 +971,20 @@ describe("several passkeys and one backup", () => {
       expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual([first, added.id]);
     });
 
+    it("changes nothing when a passkey started opening the backup while the person was confirming", async () => {
+      const { c, ann, a, first, added } = await both();
+      const key = ann.keychain.get(backupKeyName(ANN));
+      const replace = ann.server.replaceBackup;
+      const later = { id: "added-meanwhile", sealed: new Uint8Array([1]) };
+      ann.server.replaceBackup = async (...args) => {
+        c.backupPasskeys.set(ANN, [...(c.backupPasskeys.get(ANN) ?? []), later]);
+        return replace(...args);
+      };
+      await expect(a.makeNewKey(ann.viewer)).resolves.toMatchObject({ ok: false });
+      expect(c.backupPasskeys.get(ANN)?.map((p) => p.id)).toEqual([first, added.id, later.id]);
+      expect(ann.keychain.get(backupKeyName(ANN))).toEqual(key);
+    });
+
     it("drops the one the person didn't confirm, and says so", async () => {
       const { c, ann, a, f, first, added, newPhone } = await both();
       f.behaves.next.push({ result: "declined" });

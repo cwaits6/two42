@@ -11,7 +11,7 @@ import {
   addPasskey,
   deletePasskeys,
   PASSKEY_COPY as COPY,
-  readPasskeyState,
+  readPasskeyStateSoon,
   type Passkey,
   type PasskeyState,
 } from "@/lib/auth/passkeys";
@@ -27,13 +27,13 @@ export function PasskeyList() {
   const [state, setState] = useState<PasskeyState | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [warned, setWarned] = useState(false);
   const [deleting, setDeleting] = useState<Passkey | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const read = await readPasskeyState(client);
+    const read = await readPasskeyStateSoon(client);
     setState(read);
     setFailed(read === null);
   }, [client]);
@@ -48,14 +48,14 @@ export function PasskeyList() {
 
   async function add() {
     setWarned(false);
-    setAddError(null);
+    setError(null);
     setBusy(true);
     const added = await addPasskey(client);
     if (added.ok) {
       toast.success(COPY.added);
       await load();
     } else if (added.why === "refused") {
-      setAddError(added.message);
+      setError(added.message);
       // The list may have changed elsewhere, or the new one may be on it after all.
       await load();
     }
@@ -64,13 +64,25 @@ export function PasskeyList() {
 
   /** Asks the server again first: a passkey may have been deleted on the phone since this page was read. */
   async function askToAdd() {
-    setAddError(null);
+    setError(null);
     setBusy(true);
-    const now = await readPasskeyState(client);
+    const now = await readPasskeyStateSoon(client);
     if (now && !now.deletedOpensBackup) return add();
     setBusy(false);
     if (now) setWarned(true);
-    else setAddError(COPY.notAdded);
+    else setError(COPY.notAdded);
+  }
+
+  /** Asks the server again first: the passkey may have started opening the backup since this page was read. */
+  async function askToDelete(passkey: Passkey) {
+    setError(null);
+    setDeleteError(null);
+    setBusy(true);
+    const now = await readPasskeyStateSoon(client);
+    setBusy(false);
+    if (!now) return setError(COPY.notDeleted);
+    setState(now);
+    setDeleting(now.passkeys.find((one) => one.id === passkey.id) ?? null);
   }
 
   async function remove(passkey: Passkey) {
@@ -132,10 +144,7 @@ export function PasskeyList() {
                   variant="outline"
                   disabled={busy}
                   aria-label={`Delete ${passkey.name ?? COPY.unnamed}, added ${on(passkey.createdAt)}`}
-                  onClick={() => {
-                    setDeleteError(null);
-                    setDeleting(passkey);
-                  }}
+                  onClick={() => void askToDelete(passkey)}
                 >
                   {COPY.delete}
                 </Button>
@@ -143,9 +152,9 @@ export function PasskeyList() {
             ))}
           </ul>
         )}
-        {addError && (
+        {error && (
           <p role="alert" className="text-base text-destructive">
-            {addError}
+            {error}
           </p>
         )}
         {passkeys.can && (

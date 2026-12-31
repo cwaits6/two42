@@ -143,7 +143,8 @@ export type MessagesServer = {
    * Stores a backup sealed with a new key when none is stored, or in place of one whose key id is in
    * `over`: `changed`, with nothing written, when any other is there, `refused` when the server said
    * no, `unknown` when no answer came, so the write may have been stored. `passkeys` go in the same
-   * write, and no other passkey opens the new backup.
+   * write, and no other passkey opens the new backup. With `asked`, it is `changed` too when a passkey
+   * not in that list opens the one stored.
    */
   replaceBackup(
     orgId: string,
@@ -152,6 +153,7 @@ export type MessagesServer = {
     sealed: Uint8Array,
     passkeys: SealedKey[],
     over: string[],
+    asked?: string[],
   ): Promise<"saved" | "changed" | "refused" | "unknown">;
   /** Lets this passkey open the stored backup while `keyId` still names it, and leaves every other passkey's copy alone. False when nothing was written. */
   savePasskey(orgId: string, profileId: string, keyId: string, passkey: SealedKey): Promise<boolean>;
@@ -288,13 +290,14 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
       return (updated.data ?? []).length > 0 ? "saved" : "replaced";
     },
 
-    async replaceBackup(orgId, profileId, keyId, sealed, passkeys, over) {
+    async replaceBackup(orgId, profileId, keyId, sealed, passkeys, over, asked) {
       // Outside the try: failing here is the phone's, with nothing sent.
       const values = {
         _key_id: keyId,
         _ciphertext: toBytea(sealed),
         _passkeys: passkeys.map((one) => ({ id: one.id, sealed: toBytea(one.sealed) })),
         _over: over,
+        ...(asked && { _asked: asked }),
       };
       try {
         const { data, error } = await bounded((signal) => client.rpc("messages_backup_replace", values).abortSignal(signal));

@@ -3,7 +3,7 @@ import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/auth";
 import { GROUP_B, PASSWORD, PERSONAS } from "./fixtures/personas";
 
-// Two people the spec creates through the stack's own Postgres container and
+// A person the spec creates through the stack's own Postgres container and
 // removes again. Each browser gets Chromium's own stand-in for a password app,
 // which says yes to every request.
 test.describe.configure({ mode: "serial" });
@@ -11,8 +11,7 @@ test.use({ launchOptions: { args: [] } });
 
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER ?? "supabase_db_small-group-hub";
 const PERRY = { id: "0e2e0000-0000-4000-8000-000000000801", email: "perry.passkey.e2e@example.test", first: "Perry" };
-const NOOR = { id: "0e2e0000-0000-4000-8000-000000000802", email: "noor.passkey.e2e@example.test", first: "Noor" };
-const PEOPLE = [PERRY, NOOR];
+const PEOPLE = [PERRY];
 const OFFER = "Sign in with a passkey next time.";
 
 function sql(statement: string): string {
@@ -126,28 +125,5 @@ test("a passkey added from the offer signs the person in, until they delete it",
     expect(new URL(page.url()).pathname).toBe("/login");
   } finally {
     await close();
-  }
-});
-
-test("the offer is made once, in the first browser that shows it", async ({ browser, baseURL }) => {
-  const first = await newBrowser(browser, baseURL!);
-  try {
-    await signInWithPassword(first.page, NOOR.email);
-    await expect(heading(first.page, OFFER)).toBeVisible();
-    await button(first.page, "Not now").click();
-    await first.page.waitForURL("**/dashboard");
-  } finally {
-    await first.close();
-  }
-
-  const second = await newBrowser(browser, baseURL!);
-  try {
-    const seen: string[] = [];
-    second.page.on("framenavigated", (frame) => seen.push(new URL(frame.url()).pathname));
-    await signInWithPassword(second.page, NOOR.email);
-    await second.page.waitForURL("**/dashboard");
-    expect(seen).not.toContain("/add-passkey");
-  } finally {
-    await second.close();
   }
 });

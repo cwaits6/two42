@@ -205,6 +205,17 @@ select is(pg_temp.replace('ann', :k2, jsonb_build_array(jsonb_build_object('id',
 select is((select key_id::text from public.messages_backups where profile_id = pg_temp.fx('ann')), :k1,
   'and the backup is as it was');
 
+select is(pg_temp.ask(pg_temp.fx('ann'), format(
+  'select public.messages_backup_replace(%L, %L, %L, %L, %L)', :k3, '\xaa', '[]', array[:k1]::uuid[], '{}'::text[])),
+  'changed', 'a backup with a passkey the person wasn''t asked for stays');
+select is(pg_temp.copies('ann'), pg_temp.b64('two') || ':42', 'and so does that passkey');
+select is(pg_temp.ask(pg_temp.fx('ann'), format(
+  'select public.messages_backup_replace(%L, %L, %L, %L, %L)', :k3,  '\xaa',
+  jsonb_build_array(jsonb_build_object('id', pg_temp.b64('two'), 'sealed', '\x42')), array[:k1]::uuid[], array[pg_temp.b64('two')])),
+  'saved', 'it goes once they were asked for each');
+select is(pg_temp.replace('ann', :k1, jsonb_build_array(jsonb_build_object('id', pg_temp.b64('two'), 'sealed', '\x42')), array[:k3]::uuid[]),
+  'saved', 'and back again');
+
 select is(pg_temp.replace('ben', :k1, '[]'), 'saved', 'a first backup needs no passkey');
 select is(pg_temp.copies('ben'), '', 'and lists none');
 select is(pg_temp.add_copy('ben', :k2, pg_temp.b64('b'), '\x01'), 'false', 'a phone holding another key adds nothing');

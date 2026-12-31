@@ -38,6 +38,10 @@ export function DeletePasskeysOffer({ onDone }: { onDone: () => void }) {
   const asked = useRef(false);
   useEffect(() => {
     done.current = onDone;
+    // A check that answers after a later password change replaced this offer must not close that one.
+    return () => {
+      done.current = () => {};
+    };
   }, [onDone]);
 
   const check = useCallback(async () => {

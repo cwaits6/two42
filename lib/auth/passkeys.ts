@@ -139,7 +139,7 @@ const NOT_VERIFIED = new Set(["webauthn_verification_failed", "webauthn_credenti
  */
 export async function signInWithPasskey(client: PasskeyClient): Promise<SignedIn> {
   const failed = (step: string, code: string | undefined): SignedIn => {
-    logWarn("Passkey sign-in failed", { code: code ?? "unknown" }, { route: "/login", step });
+    logWarn("Passkey sign-in failed", { code: code ?? "unknown" }, { step });
     return { ok: false, why: "failed" };
   };
   try {
@@ -199,7 +199,7 @@ const REFUSALS: Partial<Record<string, string>> = {
 /** Makes a passkey for the signed-in person. As above, no extension is asked for. */
 export async function addPasskey(client: PasskeyClient): Promise<Added> {
   const refused = (step: string, code: string | undefined, message: string = PASSKEY_COPY.notAdded): Added => {
-    logWarn("Passkey not added", { code: code ?? "unknown" }, { route: "/settings/passkeys", step });
+    logWarn("Passkey not added", { code: code ?? "unknown" }, { step });
     return { ok: false, why: "refused", message };
   };
   const answered = (step: string, code: string | undefined) =>
@@ -268,7 +268,7 @@ export async function readPasskeyState(client: PasskeyClient): Promise<PasskeySt
   try {
     const { data, error } = await client.rpc("own_passkey_state");
     if (error) {
-      logWarn("Passkeys could not be read", error, { route: "/settings/passkeys" });
+      logWarn("Passkeys could not be read", error);
       return null;
     }
     const state = data as {
@@ -288,7 +288,7 @@ export async function readPasskeyState(client: PasskeyClient): Promise<PasskeySt
       offerDue: state.offer_due === true,
     };
   } catch (error) {
-    logWarn("Passkeys could not be read", error, { route: "/settings/passkeys" });
+    logWarn("Passkeys could not be read", error);
     return null;
   }
 }
@@ -303,10 +303,10 @@ export async function claimPasskeyOffer(client: PasskeyClient, waitMs: number = 
   try {
     const claim = client.rpc("passkey_offer_claim", { _backup_on_here: false });
     const { data, error } = await within(waitMs, claim, { data: null, error: { code: "timeout" } });
-    if (error) logWarn("Passkey offer not claimed", error, { route: "/add-passkey" });
+    if (error) logWarn("Passkey offer not claimed", error);
     return !error && data === true;
   } catch (error) {
-    logWarn("Passkey offer not claimed", error, { route: "/add-passkey" });
+    logWarn("Passkey offer not claimed", error);
     return false;
   }
 }
@@ -323,9 +323,9 @@ export async function deletePasskeys(client: PasskeyClient, ids: string[]): Prom
       const { error } = await client.auth.passkey.delete({ passkeyId });
       const { code, status } = (error ?? {}) as { code?: string; status?: number };
       if (!error || status === 404 || code === "webauthn_credential_not_found") continue;
-      logWarn("Passkey not deleted", error, { route: "/settings/passkeys" });
+      logWarn("Passkey not deleted", error);
     } catch (error) {
-      logWarn("Passkey not deleted", error, { route: "/settings/passkeys" });
+      logWarn("Passkey not deleted", error);
     }
     done = false;
   }

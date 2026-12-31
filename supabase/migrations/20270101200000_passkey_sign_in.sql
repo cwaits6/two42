@@ -68,10 +68,10 @@ create function public.messages_backup_passkeys_guard() returns trigger
   set search_path = ''
 as $$
 begin
-  -- Locked, so a new key made at the same moment waits and then drops this row.
+  -- Locked, so a new key made at the same moment waits, and so does another passkey, which the count below then sees.
   perform 1 from public.messages_backups b
   where b.profile_id = new.profile_id and b.org_id = new.org_id and b.key_id = new.key_id
-  for share;
+  for no key update;
   if not found then
     raise exception 'The backup is sealed with another key.' using errcode = 'MS010';
   end if;
@@ -143,7 +143,8 @@ create function public.messages_backup_replace(
   _key_id uuid,
   _ciphertext bytea,
   _passkeys jsonb,
-  _over uuid[]
+  _over uuid[],
+  _asked text[] default null
 ) returns text
   language plpgsql security invoker
   set search_path = ''
@@ -153,6 +154,18 @@ declare
   _first_id text := _passkeys -> 0 ->> 'id';
   _first_sealed bytea := (_passkeys -> 0 ->> 'sealed')::bytea;
 begin
+  -- Locked first, so a passkey being added is either in the check below or waits for the new key.
+  perform 1 from public.messages_backups b
+  where b.profile_id = _me and b.org_id = (select public.app_request_org_id())
+  for no key update;
+  if exists (
+    select 1 from public.messages_backup_passkeys p
+    where p.profile_id = _me and p.org_id = (select public.app_request_org_id())
+      and p.key_id <> _key_id and p.key_id = any (_over) and p.passkey_id <> all (_asked)
+  ) then
+    return 'changed';
+  end if;
+
   -- A try repeated after a lost answer finds its own key_id, and leaves a passkey added since.
   update public.messages_backups b
   set key_id = _key_id,
@@ -182,11 +195,11 @@ begin
 end;
 $$;
 
-comment on function public.messages_backup_replace(uuid, bytea, jsonb, uuid[]) is
-  'Stores the caller''s own backup, sealed with a new key, and that key sealed for each passkey in _passkeys ([{id, sealed}], sealed as \x hex), in one transaction. Takes the place only of a backup whose key_id is in _over or is _key_id already, or of none: anything else is ''changed'' with nothing written, otherwise ''saved''. The first passkey also goes in the deprecated columns, for older apps. Security invoker: the caller''s own policies and grants decide every row.';
+comment on function public.messages_backup_replace(uuid, bytea, jsonb, uuid[], text[]) is
+  'Stores the caller''s own backup, sealed with a new key, and that key sealed for each passkey in _passkeys ([{id, sealed}], sealed as \x hex), in one transaction. Takes the place only of a backup whose key_id is in _over or is _key_id already, or of none, and only while every passkey that opens it is in _asked, when given: anything else is ''changed'' with nothing written, otherwise ''saved''. The first passkey also goes in the deprecated columns, for older apps. Security invoker: the caller''s own policies and grants decide every row.';
 
-revoke execute on function public.messages_backup_replace(uuid, bytea, jsonb, uuid[]) from public, anon;
-grant execute on function public.messages_backup_replace(uuid, bytea, jsonb, uuid[]) to authenticated;
+revoke execute on function public.messages_backup_replace(uuid, bytea, jsonb, uuid[], text[]) from public, anon;
+grant execute on function public.messages_backup_replace(uuid, bytea, jsonb, uuid[], text[]) to authenticated;
 
 create function public.messages_backup_passkey_add(_key_id uuid, _passkey_id text, _sealed_key bytea)
 returns boolean

@@ -581,7 +581,8 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     return { stored, held, record, waiting, ours: isOurs(stored, held, record, waiting) };
   }
 
-  type Making = { what: "on"; replacing?: string } | { what: "new" };
+  /** `asked` names every passkey the person was asked to confirm: one added since stops the new key. */
+  type Making = { what: "on"; replacing?: string } | { what: "new"; asked?: string[] };
 
   /** Why no backup may be made now, or null: it would take the place of one this phone can't open, or of its own. */
   function mayNot(now: Awaited<ReturnType<typeof beside>>, making: Making): Exclude<BackupMade, { ok: true }> | null {
@@ -639,7 +640,15 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         swapped = true;
         await m.saveState(name, keyBytes(key));
         await m.saveState(idName, heldKeyIdBytes({ keyId, confirmed: false, passkeys, replaces, unseen }));
-        const replaced = await server.replaceBackup(s.orgId, s.profileId, keyId, sealed, passkeys, replaces);
+        const replaced = await server.replaceBackup(
+          s.orgId,
+          s.profileId,
+          keyId,
+          sealed,
+          passkeys,
+          replaces,
+          making.what === "new" ? making.asked : undefined,
+        );
         if (replaced === "refused" || replaced === "changed") {
           await putBack();
           return failed(replaced === "changed" ? CHANGED_ELSEWHERE : NOT_BACKED_UP);
@@ -1561,7 +1570,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
     async makeNewKey(viewer) {
       const s = await setUp(viewer);
       if (!s || !mls) return failed(mls && folder ? NOT_SET_UP : NOT_AVAILABLE);
-      const making: Making = { what: "new" };
+      const making: Extract<Making, { what: "new" }> = { what: "new" };
       const now = await beside(s, mls);
       const no = mayNot(now, making);
       if (no || !now) {
@@ -1570,8 +1579,10 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         return no ?? failed(NO_NEW_KEY);
       }
       // From the server too: this phone may not know that a passkey opens the backup.
-      // A backup still waiting to be stored takes the place of the server's, so its passkey comes first.
-      const passkeys = (now.waiting ? now.held?.passkeys : undefined) ?? (now.stored === "none" ? [] : now.stored.passkeys);
+      // A backup still waiting to be stored takes the place of the server's, so its passkeys come first.
+      const passkeys = [...((now.waiting ? now.held?.passkeys : undefined) ?? [])];
+      for (const one of now.stored === "none" ? [] : now.stored.passkeys) if (!passkeys.some((p) => p.id === one.id)) passkeys.push(one);
+      making.asked = passkeys.map((one) => one.id);
       if (passkeys.length === 0) return seal(s, mls, [], making);
       if (!deps.passkeys) return { ok: false, why: "needs_key" };
       const confirmedBy: PasskeySecret[] = [];

@@ -1340,7 +1340,8 @@ new `key_id`, so the old key opens nothing. The phone first asks for each
 passkey that opened the old backup, in turn, and seals the new key for those the
 person confirms, in the same write as the backup
 (`messages_backup_replace()`). The others stop opening it, and the page says so;
-with no secret at all, nothing changes. A phone whose `key_id` is
+with no secret at all, nothing changes. A passkey that started opening the old
+backup after the phone asked stops the write, and the person tries again. A phone whose `key_id` is
 no longer the stored one makes no key: another phone has replaced the backup or
 turned it off, so this one turns its own off. An app that knows nothing
 of passkeys writes only the backup and its `key_id`, and a trigger then drops

@@ -78,7 +78,14 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
     refresh();
   }
 
-  function askToDelete(passkey: Passkey) {
+  /** Asks the server again first: the passkey may have started opening the backup since the list was read. */
+  async function askToDelete(listed: Passkey) {
+    starting();
+    const now = await backend.passkeys.state().catch(() => null);
+    setBusy(false);
+    if (!now) return setFailure(COPY.notDeleted);
+    const passkey = now.passkeys.find((one) => one.id === listed.id);
+    if (!passkey) return refresh();
     Alert.alert(COPY.deleteTitle, passkey.opensBackup ? `${COPY.deleteBody}\n\n${COPY.opensBackup}` : COPY.deleteBody, [
       { text: COPY.cancel, style: "cancel" },
       { text: COPY.deleteConfirm, style: "destructive", onPress: () => void remove(passkey) },
@@ -133,7 +140,7 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
                 label={COPY.delete}
                 accessibilityLabel={`Delete ${passkey.name ?? COPY.unnamed}, added ${day(passkey.createdAt)}`}
                 disabled={busy}
-                onPress={() => askToDelete(passkey)}
+                onPress={() => void askToDelete(passkey)}
                 testID={`passkey-delete-${index}`}
               />
             </Card>

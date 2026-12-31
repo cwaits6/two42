@@ -6492,7 +6492,7 @@ isOneToOne: false
 { Args: { "_key_id": string,"_passkey_id": string,"_sealed_key": string }; Returns: boolean
                            },
 "messages_backup_replace":
-{ Args: { "_ciphertext": string,"_key_id": string,"_over": (string)[],"_passkeys": Json }; Returns: string
+{ Args: { "_asked"?: (string)[],"_ciphertext": string,"_key_id": string,"_over": (string)[],"_passkeys": Json }; Returns: string
                            },
 "messages_caller_org":
 { Args: { "_require_on"?: boolean }; Returns: string

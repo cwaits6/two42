@@ -408,11 +408,12 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
         backups.set(owner, sealed.slice());
         return "saved";
       },
-      async replaceBackup(_orgId, owner, keyId, sealed, passkeys, over) {
+      async replaceBackup(_orgId, owner, keyId, sealed, passkeys, over, asked) {
         if (!online.value || loseBackups.value) return "unknown";
         if (refuseBackups.value || owner !== profileId) return "refused";
         const there = backupKeys.get(owner);
         if (there && there !== keyId && !over.includes(there)) return "changed";
+        if (asked && there && there !== keyId && (backupPasskeys.get(owner) ?? []).some((one) => !asked.includes(one.id))) return "changed";
         backups.set(owner, sealed.slice());
         backupKeys.set(owner, keyId);
         backupPasskeys.set(owner, passkeys);
