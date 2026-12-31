@@ -1,6 +1,6 @@
 # Google Maps key
 
-An OpenTofu and Terraform module that turns on the three Google APIs two42 uses for event locations and makes the key for `GOOGLE_MAPS_SERVER_API_KEY`, limited to those APIs.
+An OpenTofu and Terraform module that turns on the three Google APIs two42 uses for event locations and makes the key for `GOOGLE_MAPS_SERVER_API_KEY`, limited to those APIs. It also sets daily limits, so a busy day or a leaked key can't run up a bill.
 
 [`../setup-google.sh`](../README.md) sets this up for you. To do it yourself, call it from your own private configuration, pinned to a commit you have read:
 
@@ -21,6 +21,30 @@ output "maps_server_api_key" {
   sensitive = true
 }
 ```
+
+## Daily limits
+
+Google gives each kind of request a free amount every month. The defaults stay under it in a 31-day month:
+
+| `daily_limits` | What uses it | Default a day | In 31 days | Free a month |
+|---|---|---|---|---|
+| `suggestions` | Each pause while typing a location | 300 | 9,300 | 10,000 |
+| `addresses` | Picking a suggestion | 30 | 930 | 1,000 |
+| `maps` | Opening an event's page that shows a map. One geocoding and one map request each | 300 | 9,300 | 10,000 |
+
+Picking a suggestion ends a typing session. Google bills that as **Place Details Enterprise + Atmosphere**, with 1,000 free, and doesn't charge for the suggestions in that session. [Google's price list](https://developers.google.com/maps/billing-and-pricing/pricing) has the current figures, as of December 2026 the ones above.
+
+When a limit is reached, suggestions or maps stop until Google's next day starts, and people can still type a location. Other projects on the same billing account may share the free amounts.
+
+To raise a limit, and accept that it can cost money:
+
+```hcl
+daily_limits = { maps = 1000 }
+```
+
+Requests two42 never makes, such as photos and nearby search, are set to 0.
+
+## Set it up
 
 Before the first run, the project needs a billing account and two APIs turned on:
 

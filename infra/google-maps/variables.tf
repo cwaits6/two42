@@ -19,3 +19,14 @@ variable "key_display_name" {
   type        = string
   default     = "two42 maps (server)"
 }
+
+variable "daily_limits" {
+  description = "Most requests to Google in a day. The defaults keep a month inside Google's free usage. -1 means no limit."
+  type = object({
+    suggestions = optional(number, 300)
+    addresses   = optional(number, 30)
+    maps        = optional(number, 300)
+  })
+  default  = {}
+  nullable = false
+}

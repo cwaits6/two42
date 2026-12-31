@@ -175,7 +175,7 @@ else
   apply bootstrap
 fi
 
-step "Turning on the Google Maps APIs and making the key"
+step "Turning on the Google Maps APIs, setting daily limits and making the key"
 backend maps
 "$tf" -chdir=maps init -input=false
 apply maps

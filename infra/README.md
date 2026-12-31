@@ -5,7 +5,7 @@ two42 uses Google Cloud for one optional thing: address suggestions and event ma
 | Path | What it makes |
 |---|---|
 | [`google-bootstrap`](google-bootstrap) | A project linked to your billing account, the APIs the setup needs, and a private, versioned bucket for the state |
-| [`google-maps`](google-maps) | The three Google Maps APIs and one key limited to them |
+| [`google-maps`](google-maps) | The three Google Maps APIs, one key limited to them, and daily limits that stay inside Google's free usage |
 | [`setup-google.sh`](setup-google.sh) | Runs both from your computer and moves the state into the bucket |
 
 Vercel, Supabase and Resend are not set up here. See [Deploy](https://docs.two42.io/docs/run/deploy).
@@ -41,7 +41,7 @@ The script:
 1. Writes a small configuration in `--dir` that calls these modules, pinned to the commit you cloned.
 2. Creates the project and the bucket, with the state on your computer for now.
 3. Moves that state into the bucket, checks it, and deletes the copy on your computer.
-4. Turns on the Google Maps APIs and makes the key, with the state in the bucket from the start.
+4. Turns on the Google Maps APIs, sets the daily limits and makes the key, with the state in the bucket from the start.
 
 It shows each plan and waits for you to type `yes`. If it stops partway, run the same command again.
 
@@ -60,6 +60,8 @@ Keep an existing bucket private and turn on versioning. The script doesn't chang
 2. Commit your folder to a **private** repository.
 
 **The state holds the key in readable form.** Never put state in a repository, and give only people who may see the key access to the bucket.
+
+The daily limits and how to raise them are in [`google-maps`](google-maps/README.md#daily-limits).
 
 To change something later, edit the files in your folder and run:
 
