@@ -30,8 +30,7 @@ git clone https://github.com/cwaits6/two42.git
 cd two42
 infra/setup-google.sh \
   --dir ../my-infrastructure \
-  --project-id my-church-two42 \
-  --state-bucket my-church-two42-state \
+  --name-prefix prod-mychurch \
   --billing-account 012345-6789AB-CDEF01 \
   --alert-email you@example.com
 ```
@@ -46,6 +45,23 @@ The script:
 4. Turns on the Google Maps APIs, sets the daily limits and makes the key, with the state in the bucket from the start.
 
 It shows each plan and waits for you to type `yes`. If it stops partway, run the same command again.
+
+### Names
+
+Everything is named **environment-app-component**, in lowercase with hyphens. `--name-prefix` is the first two parts, and each thing adds its own:
+
+| Thing | Name with `prod-two42` |
+|---|---|
+| Project | `prod-two42`. It holds every component, so it has none of its own |
+| State bucket | `prod-two42-tofu-state` |
+| Google Maps key | `prod-two42-maps-server` |
+| Daily limits | `prod-two42-places-getplacerequest`, and one like it for each request |
+| Daily limit alert | `prod-two42-maps-daily-limits`, sent to `prod-two42-alert-email` |
+| Budget | `prod-two42-budget` |
+
+A second environment gets its own prefix, such as `staging-two42`, and its own project.
+
+Project IDs and bucket names are unique across all of Google Cloud, and a project ID can never be changed. If one is taken, choose another prefix, or set just that one with `--project-id` or `--state-bucket`.
 
 ### Emails
 
@@ -94,9 +110,9 @@ provider "google" {}
 module "bootstrap" {
   source = "git::https://github.com/cwaits6/two42.git//infra/google-bootstrap?ref=<commit>"
 
-  project_id      = "my-church-two42"
+  project_id      = "prod-mychurch"
   billing_account = "012345-6789AB-CDEF01"
-  state_bucket    = "my-church-two42-state"
+  state_bucket    = "prod-mychurch-tofu-state"
 
   # create_project      = false   # use a project you already have
   # create_state_bucket = false   # use a bucket you already have
@@ -109,7 +125,7 @@ module "bootstrap" {
    ```hcl
    terraform {
      backend "gcs" {
-       bucket = "my-church-two42-state"
+       bucket = "prod-mychurch-tofu-state"
        prefix = "two42/bootstrap"
      }
    }

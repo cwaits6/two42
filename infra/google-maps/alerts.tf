@@ -23,7 +23,7 @@ resource "google_monitoring_notification_channel" "email" {
   count = local.alerts ? 1 : 0
 
   project      = var.project_id
-  display_name = "two42 daily limits"
+  display_name = "${var.name_prefix}-alert-email"
   type         = "email"
   labels       = { email_address = var.alert_email }
 
@@ -34,7 +34,7 @@ resource "google_monitoring_alert_policy" "daily_limits" {
   count = local.alerts ? 1 : 0
 
   project               = var.project_id
-  display_name          = "two42 is close to a daily Google Maps limit"
+  display_name          = "${var.name_prefix}-maps-daily-limits"
   combiner              = "OR"
   notification_channels = [google_monitoring_notification_channel.email[0].name]
 
@@ -53,6 +53,6 @@ resource "google_monitoring_alert_policy" "daily_limits" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "At the limit, address suggestions or event maps stop until Google's next day starts, and people can still type a location. If this keeps happening, raise `daily_limits` in your configuration. Requests above Google's free usage cost money."
+    content   = "two42 is close to a daily Google Maps limit. At the limit, address suggestions or event maps stop until Google's next day starts, and people can still type a location. If this keeps happening, raise `daily_limits` in your configuration. Requests above Google's free usage cost money."
   }
 }

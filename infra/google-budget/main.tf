@@ -1,6 +1,6 @@
 resource "google_billing_budget" "monthly" {
   billing_account = var.billing_account
-  display_name    = "two42 monthly spending"
+  display_name    = "${var.name_prefix}-budget"
 
   budget_filter {
     projects        = ["projects/${var.project_number}"]

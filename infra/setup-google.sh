@@ -5,12 +5,13 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: infra/setup-google.sh --dir DIR --project-id ID --state-bucket NAME [options]
+Usage: infra/setup-google.sh --dir DIR --name-prefix PREFIX [options]
 
   --dir DIR              Your own private folder for the configuration, outside this repository
-  --project-id ID        Google Cloud project ID. It can never be changed
-  --state-bucket NAME    Bucket for the state. The name is unique across all of Google Cloud
+  --name-prefix PREFIX   Starts every name, as environment-app, such as prod-mychurch
 
+  --project-id ID        Google Cloud project ID. It can never be changed. Default: PREFIX
+  --state-bucket NAME    Bucket for the state. Default: PREFIX-tofu-state
   --billing-account ID   Required for a new project (gcloud billing accounts list)
   --org-id NUMBER        Organization for a new project, if you have one (gcloud organizations list)
   --region REGION        Where a new bucket goes. Default: us-east1
@@ -26,15 +27,16 @@ USAGE
 die() { echo "Error: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
 
-dir="" project_id="" bucket="" billing="" org="" region="us-east1" alert_email="" budget=1
+dir="" prefix="" project_id="" bucket="" billing="" org="" region="us-east1" alert_email="" budget=1
 create_project=true create_bucket=true plan_only=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dir | --project-id | --state-bucket | --billing-account | --org-id | --region | --alert-email | --monthly-budget)
+    --dir | --name-prefix | --project-id | --state-bucket | --billing-account | --org-id | --region | --alert-email | --monthly-budget)
       [ $# -ge 2 ] || die "$1 needs a value."
       case "$1" in
         --dir) dir=$2 ;;
+        --name-prefix) prefix=$2 ;;
         --project-id) project_id=$2 ;;
         --state-bucket) bucket=$2 ;;
         --billing-account) billing=$2 ;;
@@ -53,12 +55,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -z "$dir" ] || [ -z "$project_id" ] || [ -z "$bucket" ]; then
+if [ -z "$dir" ] || [ -z "$prefix" ]; then
   usage >&2
-  die "--dir, --project-id and --state-bucket are required."
+  die "--dir and --name-prefix are required."
 fi
+project_id=${project_id:-$prefix}
+bucket=${bucket:-$prefix-tofu-state}
 
 # These values are written into configuration files, so only safe characters pass.
+[[ $prefix =~ ^[a-z][a-z0-9-]{0,18}[a-z0-9]$ ]] || die "--name-prefix has 2 to 20 lowercase letters, numbers and hyphens, and starts with a letter."
 [[ $project_id =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || die "A project ID has 6 to 30 lowercase letters, numbers and hyphens, and starts with a letter."
 [[ $bucket =~ ^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$ ]] || die "That is not a valid bucket name."
 [[ $region =~ ^[A-Za-z0-9-]+$ ]] || die "That is not a valid region."
@@ -156,6 +161,7 @@ module "budget" {
   source    = "git::https://github.com/cwaits6/two42.git//infra/google-budget?ref=$commit"
   providers = { google = google.project }
 
+  name_prefix     = "$prefix"
   billing_account = "$billing"
   project_number  = module.bootstrap.project_number
   monthly_amount  = $budget
@@ -174,6 +180,7 @@ module "maps" {
   source     = "git::https://github.com/cwaits6/two42.git//infra/google-maps?ref=$commit"
   project_id = "$project_id"
 
+  name_prefix = "$prefix"
   alert_email = $([ -n "$alert_email" ] && echo "\"$alert_email\"" || echo null)
 
   # Most requests a day. These stay inside Google's free usage.

@@ -18,3 +18,9 @@ variable "monthly_amount" {
     error_message = "Use a whole number, 1 or more."
   }
 }
+
+variable "name_prefix" {
+  description = "Starts the budget's name, as environment-app."
+  type        = string
+  default     = "prod-two42"
+}

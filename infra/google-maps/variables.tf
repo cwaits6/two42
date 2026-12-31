@@ -3,21 +3,15 @@ variable "project_id" {
   type        = string
 }
 
-variable "key_name" {
-  description = "Name of the key inside the project. Changing it makes a new key and deletes the old one."
+variable "name_prefix" {
+  description = "Starts the name of everything made here, as environment-app. Changing it makes a new key and deletes the old one."
   type        = string
-  default     = "two42-maps-server"
+  default     = "prod-two42"
 
   validation {
-    condition     = can(regex("^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", var.key_name))
-    error_message = "Use up to 63 lowercase letters, numbers and hyphens, starting with a letter."
+    condition     = can(regex("^[a-z][a-z0-9-]{0,18}[a-z0-9]$", var.name_prefix))
+    error_message = "Use 2 to 20 lowercase letters, numbers and hyphens, starting with a letter."
   }
-}
-
-variable "key_display_name" {
-  description = "Name shown for the key in the Google Cloud Console."
-  type        = string
-  default     = "two42 maps (server)"
 }
 
 variable "daily_limits" {

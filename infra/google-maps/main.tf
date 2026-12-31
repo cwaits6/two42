@@ -54,7 +54,7 @@ resource "google_cloud_quotas_quota_preference" "daily" {
   for_each = local.quotas
 
   parent   = "projects/${var.project_id}"
-  name     = "two42-${replace(split(".", each.value.service)[0], "-backend", "")}-${lower(each.value.id)}"
+  name     = "${var.name_prefix}-${replace(split(".", each.value.service)[0], "-backend", "")}-${lower(trimsuffix(each.value.id, "PerDayPerProject"))}"
   service  = each.value.service
   quota_id = each.value.id
 
@@ -70,8 +70,8 @@ resource "google_cloud_quotas_quota_preference" "daily" {
 
 resource "google_apikeys_key" "server" {
   project      = var.project_id
-  name         = var.key_name
-  display_name = var.key_display_name
+  name         = "${var.name_prefix}-maps-server"
+  display_name = "${var.name_prefix}-maps-server"
 
   # No application restriction: Vercel has no fixed addresses to limit the key to.
   restrictions {
