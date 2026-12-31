@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.43.0](https://github.com/cwaits6/two42/compare/v0.42.0...v0.43.0) (2026-12-31)
+
+
+### Features
+
+* **auth:** sign in with Face ID, using a passkey ([#1618](https://github.com/cwaits6/two42/issues/1618)) ([3abab08](https://github.com/cwaits6/two42/commit/3abab08420ae7fb51cac00eb3c2b6498c45b6cc9))
+* **directory:** ask how a person is related when they join a household ([#1555](https://github.com/cwaits6/two42/issues/1555)) ([a0a3ad0](https://github.com/cwaits6/two42/commit/a0a3ad034ef2b4c57b9587e08a8d7409f94d1b52))
+* **directory:** print name cards of the people in your groups ([#1539](https://github.com/cwaits6/two42/issues/1539)) ([11add63](https://github.com/cwaits6/two42/commit/11add6386f4e134587f711b57bac3a5439f307f7))
+* **events:** make a new event from a past one ([#1546](https://github.com/cwaits6/two42/issues/1546)) ([8e508be](https://github.com/cwaits6/two42/commit/8e508be35e294fd14be6c9e3314014cdb850069c))
+* **messages:** turn on Messages backup with Face ID, using a passkey ([#1599](https://github.com/cwaits6/two42/issues/1599)) ([7a73591](https://github.com/cwaits6/two42/commit/7a73591f091b853ef1a4de0ee51351a50725701c))
+* **mobile:** give the Android app its shared controls, sign-in and first-run pages ([#1562](https://github.com/cwaits6/two42/issues/1562)) ([05454c7](https://github.com/cwaits6/two42/commit/05454c7dee8950b85720ee1eeca64340083362b7))
+* **mobile:** label several members and give a team permissions in the phone app ([#1609](https://github.com/cwaits6/two42/issues/1609)) ([96036c3](https://github.com/cwaits6/two42/commit/96036c3c136824542b9d42d9ab8f0b02e2bc19ff))
+* **mobile:** open two42 links in the Android app ([#1581](https://github.com/cwaits6/two42/issues/1581)) ([f121345](https://github.com/cwaits6/two42/commit/f1213459b15d95f4eb2921d6e5a0dfbddbb03109))
+* **mobile:** print name cards from the iPhone app ([#1551](https://github.com/cwaits6/two42/issues/1551)) ([cb129e1](https://github.com/cwaits6/two42/commit/cb129e1515c2da4d12253bd214fe852f6f4354f3))
+* **platform:** add a setup script and modules for Google Cloud ([#1621](https://github.com/cwaits6/two42/issues/1621)) ([61046b2](https://github.com/cwaits6/two42/commit/61046b243dacace52e85e5c9bc4af25fd2d95a45))
+* **serving:** ask to join a team, approved by its team lead or a leader ([#1548](https://github.com/cwaits6/two42/issues/1548)) ([c0e0a1e](https://github.com/cwaits6/two42/commit/c0e0a1ee1bb5ca69746dcb63edebfdd3757f1f6c))
+* **serving:** give a team a page with a write-up, links and PDFs ([#1553](https://github.com/cwaits6/two42/issues/1553)) ([6397659](https://github.com/cwaits6/two42/commit/6397659d56dd0a8216e413bba496456d0c9965ef))
+
+
+### Bug Fixes
+
+* **messages:** keep a person's messages on their phone when they sign out and back in ([#1616](https://github.com/cwaits6/two42/issues/1616)) ([28db0b9](https://github.com/cwaits6/two42/commit/28db0b976c90ef40b284a39f256bb31b489227d8))
+* **mobile:** close the Switch group sheet after a person chooses a group ([#1612](https://github.com/cwaits6/two42/issues/1612)) ([678070f](https://github.com/cwaits6/two42/commit/678070fc6aac31740ec782c091c28e954ab97495))
+* **mobile:** keep a row's count bubble on one line in the phone app ([#1600](https://github.com/cwaits6/two42/issues/1600)) ([8fe9849](https://github.com/cwaits6/two42/commit/8fe9849dd2fbeb29a046c26f168ea82c248560eb))
+* **mobile:** keep the Messages tab in place when the phone app opens ([#1569](https://github.com/cwaits6/two42/issues/1569)) ([6576326](https://github.com/cwaits6/two42/commit/6576326b1bd052898a69a94b5bdd24ac3d2ddd09))
+* **mobile:** open Home's shortcuts in the phone app instead of on the web ([#1595](https://github.com/cwaits6/two42/issues/1595)) ([5b761eb](https://github.com/cwaits6/two42/commit/5b761ebad35071ecaf5760ebff4410c54fae222f))
+* **security:** limit what the website can load, send and ask a passkey for ([#1611](https://github.com/cwaits6/two42/issues/1611)) ([b5b9d7b](https://github.com/cwaits6/two42/commit/b5b9d7bd89785788593ca3f25e042e9ee0892ac0))
+* **serving:** ask about the spouse only when adding someone to a team ([#1550](https://github.com/cwaits6/two42/issues/1550)) ([d3d2119](https://github.com/cwaits6/two42/commit/d3d211941766ec4bfed6f2bd32f6ff9a8b2c4fed))
+
 ## [0.42.0](https://github.com/cwaits6/two42/compare/v0.41.0...v0.42.0) (2026-12-27)
 
 
