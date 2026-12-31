@@ -258,6 +258,10 @@ check "each part is one of the count, or of six" \
   "$(job android | grep '^ *PART: ')"
 check "the workflow counts a pull request's jobs with six at most" 1 \
   "$(job app-changes | grep -A1 -F 'run-android.sh --changed "$RUNNER_TEMP/changed-paths"' | grep -cF -- '--added "$RUNNER_TEMP/added-paths" --parts 6)' || true)"
+# Without these outputs the matrix and PART fall back to six parts.
+check "the parts and their count reach the flow jobs" \
+  "parts: \${{ steps.parts.outputs.parts }} part_count: \${{ steps.parts.outputs.part_count }}" \
+  "$(job app-changes | grep -E '^      part(s|_count): ' | xargs)"
 # The step's own lines that turn the count into the matrix.
 to_parts=$(job app-changes | awk '/emulator jobs: / { on = 1; next } on && /part_count=/ { exit } on')
 for pair in "1 [0]" "2 [1,2]" "6 [1,2,3,4,5,6]"; do
@@ -298,6 +302,8 @@ check "the app is made on a push to main that changes the phone app" \
 check "a push waits only for another push's app" \
   "      group: mobile-android-app-\${{ github.event_name == 'push' && github.ref || github.run_id }}" \
   "$(job app "$app_workflow" | grep '^ *group: ')"
+check "a later push does not cancel the app being made" "      cancel-in-progress: false" \
+  "$(job app "$app_workflow" | grep '^ *cancel-in-progress: ')"
 check "a saved app is taken by its whole key only" "0 1" \
   "$(grep -c 'restore-keys' "$app_workflow" || true) $(grep -cF 'key: ${{ steps.key.outputs.key }}' "$app_workflow" || true)"
 # app_step NAME: that step of the app workflow, without its comments.
