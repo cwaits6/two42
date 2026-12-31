@@ -52,6 +52,7 @@ expect true mobile.yml APP mobile/src/app/index.tsx
 expect true mobile.yml APP mobile/package-lock.json
 expect true mobile.yml APP mobile/.maestro/tabs.yaml
 expect true mobile.yml APP .github/workflows/mobile.yml
+expect true mobile.yml APP .github/workflows/mobile-android-app.yml
 expect true mobile.yml APP app/g/page.tsx lib/names.ts mobile/src/shared/names.ts
 
 # Git writes a path with a character outside ASCII in quotes, escaped.

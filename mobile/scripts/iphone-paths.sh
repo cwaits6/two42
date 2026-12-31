@@ -29,7 +29,7 @@ while IFS= read -r path || [ -n "$path" ]; do
     # Records and checks of the built libraries; the app is built from the libraries.
     mobile/modules/two42-mls/checksums.txt | mobile/modules/two42-mls/compare-checksums.sh) continue ;;
     mobile/scripts/android-*) continue ;;
-    mobile/.maestro/run-android*.sh | mobile/.maestro/android-holds.txt) continue ;;
+    mobile/.maestro/run-android*.sh | mobile/.maestro/android-holds.txt | mobile/.maestro/android-minutes.txt) continue ;;
     mobile/.maestro/checks/android/* | mobile/.maestro/paths/android.txt) continue ;;
     # Unit tests and notes are in no build.
     mobile/*.test.ts | mobile/*.test.tsx | mobile/*.test.js | mobile/*.test.sh | mobile/*.md) continue ;;

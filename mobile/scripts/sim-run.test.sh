@@ -221,15 +221,16 @@ check "the report leaves the never-started job to the retry" 0 "$(grep -c 'part 
 fresh report-android-only
 run_json 15 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-15.json"
 jobs 15 "$(part 1 2)" completed success r1 "$(part 2 2)" completed success r2 \
-  "Mobile Android emulator flows, part 2 of 3" completed failure r3
+  "Mobile Android emulator app / Make the Android demo app" completed failure r3 \
+  "Mobile Android emulator flows, part 2 of 6" completed failure r3
 "$HERE/sim-run-report.sh" run 15 >/dev/null
-check "a full run whose only failed job is an Android part files nothing" 0 "$(writes)"
+check "a full run whose only failed jobs are the Android app and a part files nothing" 0 "$(writes)"
 
 fresh report-android-and-iphone
 run_json 16 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-16.json"
 jobs 16 "$(part 1 2)" completed failure r1 "$(part 2 2)" completed success r2 \
-  "Mobile Android emulator flows, part 2 of 3" completed failure r3 \
-  "Mobile Android emulator flows, part 3 of 3" completed timed_out r4
+  "Mobile Android emulator flows, part 2 of 6" completed failure r3 \
+  "Mobile Android emulator flows, part 3 of 6" completed timed_out r4
 "$HERE/sim-run-report.sh" run 16 >/dev/null
 check "a failed iPhone part beside failed Android parts is reported" 1 "$(grep -c 'part 1 of 2: failure' "$FIX/writes" || true)"
 check "the report names no Android part" 0 "$(grep -c 'Android' "$FIX/writes" || true)"
@@ -370,7 +371,7 @@ full_jobs 211 <<JOBS
 2111|$(part 1 3)|cancelled||macos-26|0
 2112|$(part 2 3)|cancelled||macos-26|0
 2113|$(part 3 3)|success|r3|macos-26|9
-2114|Mobile Android emulator flows, part 2 of 3|failure|r4|ubuntu-latest|9
+2114|Mobile Android emulator flows, part 2 of 6|failure|r4|ubuntu-latest|9
 2115|Mobile Android emulator smoke test|failure|r5|ubuntu-latest|1
 JOBS
 annotation 2111 "$NOT_ACQUIRED"
@@ -379,7 +380,7 @@ out=$("$HERE/sim-run-retry.sh" 211)
 check "a failed Android job does not split the re-run of the never-started Mac jobs" \
   "api -X POST repos/owner/repo/actions/runs/211/rerun-failed-jobs" "$(cat "$FIX/writes")"
 check "the retry says which Android jobs it runs again with them" 1 \
-  "$(grep -c '^- Mobile Android emulator flows, part 2 of 3$' <<<"$out" || true)"
+  "$(grep -c '^- Mobile Android emulator flows, part 2 of 6$' <<<"$out" || true)"
 
 fresh retry-fork-pull-request
 run_json 207 pull_request completed failure 2026-12-08T06:00:00Z feature sha207 >"$FIX/run-207.json"
@@ -538,7 +539,7 @@ fresh watch-android-nightly
 run_json 61 schedule completed failure 2026-12-08T06:00:00Z | runs
 run_json 61 schedule completed failure 2026-12-08T06:00:00Z >"$FIX/run-61.json"
 jobs 61 "$(part 1 2)" completed success r1 "$(part 2 2)" completed success r2 \
-  "Mobile Android emulator flows, part 1 of 3" completed failure r3 "$WATCH_JOB" completed skipped ""
+  "Mobile Android emulator flows, part 1 of 6" completed failure r3 "$WATCH_JOB" completed skipped ""
 "$HERE/sim-run-watch.sh" >/dev/null 2>&1
 check "the watch files nothing for a nightly whose only failed job is an Android part" 0 "$(writes)"
 
@@ -551,7 +552,7 @@ fresh watch-android-merged
 jobs 83 "Mobile iOS simulator smoke test" completed success r1 \
   "Mobile Android emulator flows" completed failure r2 "Mobile Android emulator smoke test" completed failure r3
 jobs 84 "Mobile iOS simulator smoke test" completed failure r1 \
-  "Mobile Android emulator flows, part 1 of 3" completed timed_out r2 "Mobile Android emulator smoke test" completed failure r3
+  "Mobile Android emulator flows, part 1 of 6" completed timed_out r2 "Mobile Android emulator smoke test" completed failure r3
 jobs 85 "$(part 1 1)" completed success r1 "$WATCH_JOB" completed skipped ""
 echo '[{"number": 7, "title": "Android only", "merged_at": "2026-12-08T10:30:00Z", "head": {"sha": "sha83"}}]' >"$FIX/pulls-sha83.json"
 echo '[{"number": 8, "title": "Both phones", "merged_at": "2026-12-08T10:30:00Z", "head": {"sha": "sha84"}}]' >"$FIX/pulls-sha84.json"

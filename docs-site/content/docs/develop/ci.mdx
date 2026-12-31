@@ -7,6 +7,8 @@ sources:
   - "mobile/scripts/paths-changed.test.sh"
   - "mobile/.maestro/android-holds.txt"
   - "mobile/.maestro/run-android.sh"
+  - "mobile/.maestro/android-minutes.txt"
+  - "mobile/scripts/android-demo-app.sh"
   - "mobile/scripts/phone-check-turn.sh"
   - "mobile/scripts/android-local-check.sh"
   - "scripts/ci/hold-watch/*.mjs"
@@ -101,7 +103,8 @@ No required check is in this list. A pull request does not wait on these, but fi
 | Job | Runs for a change to |
 | --- | --- |
 | iPhone simulator jobs on macOS (`mobile.yml`) | `mobile/` or the workflow, unless every phone file it changes is Android-only |
-| Android emulator jobs on Linux (`mobile.yml`) | `mobile/` or the workflow |
+| Android emulator jobs on Linux (`mobile.yml`) | `mobile/`, the workflow or `mobile-android-app.yml` |
+| The app those jobs install (`mobile-android-app.yml`) | on a pull request, the same; on a push to `main`, `mobile/` or `mobile-android-app.yml` |
 | Encryption library for iOS on macOS (`mobile-mls-binaries.yml`) | the Rust crate, `build-ios.sh`, the built files under `ios/Frameworks/`, the checksum scripts, `checksums.txt` or the workflow |
 | ZAP baseline scan (`zap-pr.yml`) | anything the web app is built from; not `mobile/`, `docs-site/`, `docs/` or Markdown files |
 
@@ -109,14 +112,14 @@ No required check is in this list. A pull request does not wait on these, but fi
 
 GitHub's macOS runners are few, and a job can wait a long time for one. A macOS job starts only for one of these:
 
-- A pull request, or a push to `main`, that changes a file under `mobile/` or `.github/workflows/mobile.yml`. A Linux job, "Mobile app changes", lists the changed paths and decides. On a pull request the macOS jobs run the smoke test; on `main` one job builds the app and saves the caches pull requests restore.
+- A pull request, or a push to `main`, that changes a file under `mobile/` or `.github/workflows/mobile.yml`. A push to `main` that changes `.github/workflows/mobile-android-app.yml` counts too. A Linux job, "Mobile app changes", lists the changed paths and decides. On a pull request the macOS jobs run the smoke test; on `main` one job builds the app and saves the caches pull requests restore.
 - The `ios-screenshots` label added to a pull request.
 - The full simulator run: nightly, by hand, and before each TestFlight build. GitHub starts this repository's scheduled runs hours late, so the watch job, which runs every four hours, starts the night's full run on `main` once 06:00 UTC has passed and none has started; a late nightly schedule then skips its macOS jobs. The rule is `mobile/scripts/sim-run-nightly.sh`.
 - A change to the encryption library's Rust crate, its iOS build or its built iOS files, as in the table above.
 
 A pull request whose phone changes can only reach Android starts no simulator job and runs the Android emulator jobs alone. Android-only means a `.android.ts` or `.android.tsx` file, a module's `android/` folder, or a script only the Android run uses; unit tests and Markdown files start no iPhone check either, though they still start the Android jobs. Every other file under `mobile/` counts as shared. The rule is `mobile/scripts/iphone-paths.sh`, and `npm run ios:check` with no group named follows it too: with nothing to check, it passes at once.
 
-A change to `.github/workflows/mobile.yml` alone runs the tab flow, not every flow.
+A change to `.github/workflows/mobile.yml` alone runs the tab flow, not every flow. A pull request that changes `.github/workflows/mobile-android-app.yml` alone runs it on Android only.
 
 A pull request that changes only web files (`app/`, `components/`, `lib/`) or `docs-site/` starts no macOS job. "Mobile iOS simulator smoke test" is skipped for it. If the changed paths cannot be listed, or one of them has a character outside ASCII, the macOS job runs.
 
@@ -126,14 +129,30 @@ The simulator smoke test is not a required check, but fix a failure before the p
 
 ## The Android emulator jobs
 
-"Mobile Android emulator flows" runs the phone app's flows on a Pixel 8 emulator, on a Linux runner. It takes no macOS runner. Its one result on a pull request is "Mobile Android emulator smoke test".
+"Mobile Android emulator flows" runs the phone app's flows on a Pixel 8 emulator, on Linux runners. It takes no macOS runner. Its one result on a pull request is "Mobile Android emulator smoke test", which passes only when the app was made and every flow job passed.
 
 It runs:
 
-- On a pull request that changes a file under `mobile/` or `.github/workflows/mobile.yml`, on every push: the flow groups the changed paths call for, the same ones the iPhone smoke test runs, in one job or three.
-- Nightly on `main`, with the full simulator run, and when the Mobile workflow is started by hand: every flow group, in three jobs.
+- On a pull request that changes a file under `mobile/`, `.github/workflows/mobile.yml` or `.github/workflows/mobile-android-app.yml`, on every push: the flow groups the changed paths call for, the same ones the iPhone smoke test runs. Flows of 25 minutes or less run in one job, and more in up to six.
+- Nightly on `main`, with the full simulator run, and when the Mobile workflow is started by hand: every flow group, in six jobs.
 
-It never runs for the `ios-screenshots` label, for a push to `main`, or before a TestFlight build, and a TestFlight build never waits on it. For a pull request that changes no phone app path, no emulator starts and "Mobile Android emulator smoke test" is skipped.
+The six jobs take about as long as each other. `mobile/.maestro/run-android.sh` cuts the flows by the seconds in `mobile/.maestro/android-minutes.txt`; a flow with no line there counts as 180 seconds. A pull request that runs every flow and reuses the saved app takes about 30 minutes, not counting time waiting for a runner. One with new native code takes about 15 minutes longer.
+
+### One app for all the jobs
+
+The job "Mobile Android emulator app" makes the app once for each run, and the flow jobs install that one. Its workflow is `mobile-android-app.yml`.
+
+- **A pull request with no native change** reuses the app saved from `main` and replaces only its JavaScript.
+- **A pull request with a native change** builds the app once with Gradle, and saves it for its own later pushes. No other pull request and no run on `main` can restore it. A new or changed image that the JavaScript requires counts as a native change, because images are compiled into the app.
+- **A push to `main`** that changes the phone app saves the app when `main` does not have it yet, without waiting for the nightly run. It runs no flows.
+
+Each flow job's summary says which one happened, on the line starting "Build path". The rule is `mobile/scripts/android-demo-app.sh`.
+
+GitHub keeps 10 GB of saved files for the repository and clears out the ones unused the longest. So a pull request saves no Xcode or CocoaPods folder, and no run saves a Gradle folder.
+
+### When it runs and what it blocks
+
+No flow runs for the `ios-screenshots` label, for a push to `main`, or before a TestFlight build, and a TestFlight build never waits on it. For a pull request that changes no phone app path, no emulator starts and "Mobile Android emulator smoke test" is skipped.
 
 "Mobile Android emulator smoke test" is not a required check: a pull request can merge while it is red. Fix a failure that ran and failed before merging. A failed Android job is not filed on the simulator run issue; read it on the run page.
 
