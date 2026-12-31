@@ -50,3 +50,11 @@ supabase/.branches
 
 /local/
 /.impeccable/
+
+# Terraform: state can hold secrets
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
