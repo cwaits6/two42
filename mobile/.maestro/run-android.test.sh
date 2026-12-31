@@ -112,6 +112,14 @@ printf '%s\n' '# times' 'one|200' 'two|300' 'default|400' 'gone|900' >"$tmp/time
 labels() { awk '{ sub(/^pixel-8-/, "", $1); printf "%s ", $1 }'; }
 check "the longest run goes first, each to the part with the least so far" "default three |one two " \
   "$(android "$tmp/timed" --groups known --shard 1/2 | labels)|$(android "$tmp/timed" --groups known --shard 2/2 | labels)"
+# A held run of 350 changes nothing: taken out after the cut, it would leave
+# "default one three" and "two".
+cp -R "$tmp/timed" "$tmp/timed-held"
+echo 'pr|four|tabs.yaml|' >"$tmp/timed-held/groups/020-big.txt"
+echo 'four|350' >>"$tmp/timed-held/android-minutes.txt"
+echo 'hold|big|Not yet.' >>"$tmp/timed-held/android-holds.txt"
+check "a held group is taken out before the cut" "default three |one two " \
+  "$(android "$tmp/timed-held" --groups "known big" --shard 1/2 | labels)|$(android "$tmp/timed-held" --groups "known big" --shard 2/2 | labels)"
 check "a part with no run left is empty" "0 " \
   "$(android "$tmp/timed" --groups known --shard 5/5 >"$tmp/last"; echo "$?") $(cat "$tmp/last")"
 for bad in 0/6 7/6 6 x/6 1/0 1/10; do
@@ -292,6 +300,42 @@ check "a push waits only for another push's app" \
   "$(job app "$app_workflow" | grep '^ *group: ')"
 check "a saved app is taken by its whole key only" "0 1" \
   "$(grep -c 'restore-keys' "$app_workflow" || true) $(grep -cF 'key: ${{ steps.key.outputs.key }}' "$app_workflow" || true)"
+# app_step NAME: that step of the app workflow, without its comments.
+app_step() {
+  job app "$app_workflow" | awk -v name="      - name: $1" '$0 == name { on = 1; print; next } on && /^      - / { exit } on'
+}
+# app_line STEP KEY: what the step sets KEY to.
+app_line() { app_step "$1" | sed -n "s/^ *$2: *//p"; }
+restore="Restore the APK built from this native code"
+check "the app is made except on a push that finds it saved" \
+  "github.event_name != 'push' || steps.apk.outputs.cache-hit != 'true'" "$(app_line "Make the demo APK" if)"
+check "an app Gradle built is saved, on main too, unless one is saved" \
+  "steps.app.outputs.built == 'true' && steps.apk.outputs.cache-hit != 'true'" "$(app_line "Save the APK" if)"
+check "those conditions read the restore step and the make step" "apk app" \
+  "$(app_line "$restore" id) $(app_line "Make the demo APK" id)"
+check "only a push looks for the saved app without fetching it" "\${{ github.event_name == 'push' }}" \
+  "$(app_line "$restore" lookup-only)"
+check "the app is saved under the key it was looked for by" "\${{ steps.apk.outputs.cache-primary-key }}" \
+  "$(app_line "Save the APK" key)"
+check "the folder restored" "\${{ runner.temp }}/android-app" "$(app_line "$restore" path)"
+check "the folder saved is the folder restored" "$(app_line "$restore" path)" "$(app_line "Save the APK" path)"
+# The step itself, run with a stand-in that builds or swaps.
+mkdir -p "$tmp/make/scripts" "$tmp/make/android"
+cat >"$tmp/make/scripts/android-demo-app.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >called
+echo made >"$2/build-path.txt"
+rm -f "$2/built"
+if $BUILDS; then : >"$2/built"; fi
+EOF
+chmod +x "$tmp/make/scripts/android-demo-app.sh"
+script=$(app_step "Make the demo APK" | awk '/^        run: \|$/ { on = 1; next } on')
+for builds in true false; do
+  check "the make step says built=$builds when that is so" "built=$builds" \
+    "$(cd "$tmp/make" && BUILDS=$builds RUNNER_TEMP="$tmp/make" GITHUB_STEP_SUMMARY=/dev/null GITHUB_OUTPUT=/dev/stdout bash -e -c "$script")"
+done
+check "the app is made from the folder restored and saved" "$(app_line "$restore" path | sed "s|\${{ runner.temp }}|$tmp/make|") $tmp/make/android" \
+  "$(cat "$tmp/make/called")"
 check "no workflow here saves a Gradle folder" "" "$(grep -E '\.gradle|key: gradle' "$workflow" "$app_workflow" || true)"
 # saved_if STEP: the simulator job's condition for that step, on one line.
 saved_if() {

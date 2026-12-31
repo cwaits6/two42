@@ -104,7 +104,7 @@ No required check is in this list. A pull request does not wait on these, but fi
 | --- | --- |
 | iPhone simulator jobs on macOS (`mobile.yml`) | `mobile/` or the workflow, unless every phone file it changes is Android-only |
 | Android emulator jobs on Linux (`mobile.yml`) | `mobile/`, the workflow or `mobile-android-app.yml` |
-| The app those jobs install (`mobile-android-app.yml`) | the same, on a pull request and on a push to `main` |
+| The app those jobs install (`mobile-android-app.yml`) | on a pull request, the same; on a push to `main`, `mobile/` or `mobile-android-app.yml` |
 | Encryption library for iOS on macOS (`mobile-mls-binaries.yml`) | the Rust crate, `build-ios.sh`, the built files under `ios/Frameworks/`, the checksum scripts, `checksums.txt` or the workflow |
 | ZAP baseline scan (`zap-pr.yml`) | anything the web app is built from; not `mobile/`, `docs-site/`, `docs/` or Markdown files |
 
@@ -133,7 +133,7 @@ The simulator smoke test is not a required check, but fix a failure before the p
 
 It runs:
 
-- On a pull request that changes a file under `mobile/`, `.github/workflows/mobile.yml` or `.github/workflows/mobile-android-app.yml`, on every push: the flow groups the changed paths call for, the same ones the iPhone smoke test runs. Flows of 25 minutes or less run in one job, and more in six.
+- On a pull request that changes a file under `mobile/`, `.github/workflows/mobile.yml` or `.github/workflows/mobile-android-app.yml`, on every push: the flow groups the changed paths call for, the same ones the iPhone smoke test runs. Flows of 25 minutes or less run in one job, and more in up to six.
 - Nightly on `main`, with the full simulator run, and when the Mobile workflow is started by hand: every flow group, in six jobs.
 
 The six jobs take about as long as each other. `mobile/.maestro/run-android.sh` cuts the flows by the seconds in `mobile/.maestro/android-minutes.txt`; a flow with no line there counts as 180 seconds. A pull request that runs every flow and reuses the saved app takes about 30 minutes, not counting time waiting for a runner. One with new native code takes about 15 minutes longer.

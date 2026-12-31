@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks that android-swap-bundle.sh refuses a swap that left no new Hermes
 # bundle in the APK, and that it tells a checkout whose images are the saved
-# APK's from one whose are not. Needs no Android SDK: it only runs the
-# script's --verify, --assets and --same-assets checks on made-up files.
+# APK's from one whose are not, and that a swap puts the new bundle in the APK.
+# Needs no Android SDK: the files are made up, and the swap runs with stand-ins
+# for zipalign and apksigner that copy the APK.
 # Usage: android-swap-bundle.test.sh
 set -euo pipefail
 
@@ -120,6 +121,65 @@ if [ "$said" = "bundle swap: no compiled bundle in $tmp/res" ]; then
   echo "ok: a folder with no compiled bundle is refused"
 else
   echo "FAILED: a folder with no compiled bundle should be refused, but: $said"
+  failures=$((failures + 1))
+fi
+
+# A whole swap. The first stand-in waits, because bash 3.2's -nt compares whole
+# seconds and the swapped APK has to be newer than the start of the swap.
+tools="$tmp/sdk/build-tools/1.0.0"
+mkdir -p "$tools"
+cat >"$tools/zipalign" <<'EOF'
+#!/usr/bin/env bash
+sleep 1.2
+cp "$4" "$5"
+EOF
+cat >"$tools/apksigner" <<'EOF'
+#!/usr/bin/env bash
+while [ "$1" != --out ]; do shift; done
+cp "${SIGN_INSTEAD:-$3}" "$2"
+EOF
+chmod +x "$tools/zipalign" "$tools/apksigner"
+mkdir -p "$tmp/old/assets" "$tmp/new/apk/assets"
+{ hermes_bytes; echo OLD; } >"$tmp/old/assets/index.android.bundle"
+{ hermes_bytes; echo NEW; } >"$tmp/new/apk/assets/index.android.bundle"
+apk old
+cp -R "$tmp/res" "$tmp/new/res"
+
+# swap NAME: swaps $tmp/new into a copy of the old APK in $tmp/swap-NAME; its
+# exit status is in $got and what it said is in $said.
+swap() {
+  mkdir "$tmp/swap-$1"
+  cp "$tmp/old.apk" "$tmp/swap-$1/app-release.apk"
+  cp "$tmp/assets.txt" "$tmp/debug.keystore" "$tmp/swap-$1/"
+  got=0
+  said=$(ANDROID_HOME="$tmp/sdk" "$HERE/android-swap-bundle.sh" "$tmp/swap-$1/app-release.apk" "$tmp/new" 2>&1) || got=$?
+}
+
+swap new-bundle
+if [ "$got" = 0 ] && unzip -p "$tmp/swap-new-bundle/app-release.apk" assets/index.android.bundle |
+  cmp -s - "$tmp/new/apk/assets/index.android.bundle"; then
+  echo "ok: a swap puts the new bundle in the APK"
+else
+  echo "FAILED: a swap should put the new bundle in the APK, but it ended with $got: $said"
+  failures=$((failures + 1))
+fi
+
+export SIGN_INSTEAD="$tmp/old.apk"
+swap old-bundle-left
+unset SIGN_INSTEAD
+if [ "$got" = 1 ] && grep -q 'does not hold the new' <<<"$said"; then
+  echo "ok: a swap that leaves the old bundle is refused"
+else
+  echo "FAILED: a swap that leaves the old bundle should be refused, but it ended with $got: $said"
+  failures=$((failures + 1))
+fi
+
+echo more >"$tmp/new/res/drawable-mdpi/assets_more.png"
+swap other-images
+if [ "$got" = 3 ] && cmp -s "$tmp/old.apk" "$tmp/swap-other-images/app-release.apk"; then
+  echo "ok: a swap with other images ends with 3 and leaves the APK as it was"
+else
+  echo "FAILED: a swap with other images should end with 3 and leave the APK as it was, but it ended with $got: $said"
   failures=$((failures + 1))
 fi
 

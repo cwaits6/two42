@@ -204,9 +204,10 @@ job builds the app (the `xcodebuild` arguments in the workflow), raise
 A macOS job starts only for one of these:
 
 - **A pull request, or a push to `main`, that changes a file under `mobile/`
-  or `.github/workflows/mobile.yml`.** The Linux job "Mobile app changes"
-  lists the changed paths and decides (`APP_PATHS` in the workflow, checked
-  by `scripts/paths-changed.test.sh`). A change to web files alone, or to
+  or `.github/workflows/mobile.yml`.** A push to `main` that changes
+  `.github/workflows/mobile-android-app.yml` counts too. The Linux job
+  "Mobile app changes" lists the changed paths and decides (`APP_PATHS` in the
+  workflow, checked by `scripts/paths-changed.test.sh`). A change to web files alone, or to
   `docs-site/`, starts no macOS job, and the smoke test is skipped, which
   counts as passing. So is a pull request whose phone changes can only reach
   Android (`scripts/iphone-paths.sh`). If the changed paths cannot be listed, or one of them

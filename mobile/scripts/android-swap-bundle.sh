@@ -13,7 +13,7 @@
 # exits 3, changing nothing, when they differ: the caller then builds.
 # The APK is aligned and signed again with the debug key saved beside it
 # (debug.keystore).
-# It exits non-zero unless the APK ends up with a new Hermes bundle; whether
+# It exits non-zero unless the APK ends up with DIR's Hermes bundle; whether
 # the app starts is for the first emulator flow to show.
 # With --verify, it only checks the bundle in APK against MARKER, a file
 # created before the swap began. With --assets, it prints the list for a
@@ -151,4 +151,5 @@ if grep -q ' Stored ' <<<"$(unzip -v "$APK" "$BUNDLE")"; then level=-0; fi
 rm -f "$APK.idsig"
 
 verify "$APK" "$marker"
+unzip -p "$APK" "$BUNDLE" | cmp -s - "$bundled/apk/$BUNDLE" || fail "$APK does not hold the new $BUNDLE"
 echo "bundle swap: new index.android.bundle ($(unzip -p "$APK" "$BUNDLE" | wc -c | tr -d ' ') bytes) in $(($(date +%s) - started)) seconds"
