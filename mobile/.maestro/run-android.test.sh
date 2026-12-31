@@ -262,11 +262,11 @@ check "the workflow counts a pull request's jobs with six at most" 1 \
 check "the parts and their count reach the flow jobs" \
   "parts: \${{ steps.parts.outputs.parts }} part_count: \${{ steps.parts.outputs.part_count }}" \
   "$(job app-changes | grep -E '^      part(s|_count): ' | xargs)"
-# The step's own lines that turn the count into the matrix.
-to_parts=$(job app-changes | awk '/emulator jobs: / { on = 1; next } on && /part_count=/ { exit } on')
+# The step's own lines that turn the count into the matrix and the jobs' total.
+to_parts=$(job app-changes | awk '/emulator jobs: / { on = 1; next } on; on && /part_count=/ { exit }')
 for pair in "1 [0]" "2 [1,2]" "6 [1,2,3,4,5,6]"; do
-  check "a count of ${pair%% *} makes the parts ${pair#* }" "parts=${pair#* }" \
-    "$(count=${pair%% *} GITHUB_OUTPUT=/dev/stdout bash -e -c "$to_parts")"
+  check "a count of ${pair%% *} makes the parts ${pair#* }" "parts=${pair#* } part_count=${pair%% *}" \
+    "$(count=${pair%% *} GITHUB_OUTPUT=/dev/stdout bash -e -c "$to_parts" | xargs)"
 done
 check "a run that is not a pull request's runs every group" 1 \
   "$(job android | awk '/^          else$/ { on = 1 } on' | grep -cF '.maestro/run-android.sh --groups all $PART' || true)"
@@ -325,6 +325,21 @@ check "the app is saved under the key it was looked for by" "\${{ steps.apk.outp
   "$(app_line "Save the APK" key)"
 check "the folder restored" "\${{ runner.temp }}/android-app" "$(app_line "$restore" path)"
 check "the folder saved is the folder restored" "$(app_line "$restore" path)" "$(app_line "Save the APK" path)"
+# The step that names the saved app, run with a stand-in that prints a known key.
+naming="Bundle the JavaScript and name the saved APK it needs"
+mkdir -p "$tmp/name/scripts"
+cat >"$tmp/name/scripts/android-demo-app.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >called
+echo android-app-known
+EOF
+chmod +x "$tmp/name/scripts/android-demo-app.sh"
+script=$(app_step "$naming" | awk '/^        run: \|$/ { on = 1; next } on')
+(cd "$tmp/name" && RUNNER_TEMP="$tmp/name" GITHUB_OUTPUT="$tmp/name/output" bash -e -c "$script" >/dev/null) || true
+check "the saved app is looked for by the key android-demo-app.sh prints" "key=android-app-known" \
+  "$(cat "$tmp/name/output" 2>/dev/null || true)"
+check "that key is made with the bundle the make step uses" "--key $tmp/name/android" "$(cat "$tmp/name/called" 2>/dev/null || true)"
+check "the restore step reads the key from that step" key "$(app_line "$naming" id)"
 # The step itself, run with a stand-in that builds or swaps.
 mkdir -p "$tmp/make/scripts" "$tmp/make/android"
 cat >"$tmp/make/scripts/android-demo-app.sh" <<'EOF'
