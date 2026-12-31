@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Alert, Text, type AlertButton } from "react-native";
 
 import type { Passkey } from "@/auth/passkeys";
+import { ReadError } from "@/data/backend";
 import type { Viewer } from "@/data/types";
 import { backend, session } from "@/services";
+import { pageMemory } from "@/shared/pageMemory";
 
 import SignIn from "../../app/sign-in";
 import UpdatePassword from "../../app/update-password";
@@ -329,11 +331,29 @@ describe("the Passkeys page", () => {
     expect(screen.getByText("You have no passkeys.")).toBeTruthy();
     await shown.unmount();
 
+    const again = await render(<PasskeyList viewer={viewer} />);
+    expect(screen.getByText("You have no passkeys.")).toBeTruthy();
+    expect(screen.queryByText("Couldn’t load your passkeys.")).toBeNull();
+    await again.unmount();
+
+    pageMemory.clear();
     await render(<PasskeyList viewer={viewer} />);
     expect(await screen.findByText("Couldn’t load your passkeys.")).toBeTruthy();
     passkeys.ready.mockResolvedValue({ on: true, can: true });
     await press("Try again");
     expect(await screen.findByText("Apple Passwords")).toBeTruthy();
+  });
+
+  it("takes the kept list away when the server refuses it", async () => {
+    has(PASSKEY);
+    const shown = await render(<PasskeyList viewer={viewer} />);
+    await screen.findByText("Apple Passwords");
+    await shown.unmount();
+
+    passkeys.state.mockRejectedValue(new ReadError("ref", { code: "42501" }));
+    await render(<PasskeyList viewer={viewer} />);
+    expect(await screen.findByText("Couldn’t load your passkeys.")).toBeTruthy();
+    expect(screen.queryByText("Apple Passwords")).toBeNull();
   });
 
   it("still lists and deletes while messages are locked here, warns before adding, and opens them before showing a key", async () => {
