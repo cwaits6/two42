@@ -45,6 +45,8 @@ const FRESH: Record<string, string> = {
   "screens/links/JoinGroup.tsx": "Join a group from a link",
   "screens/links/JoinHousehold.tsx": "Join a household from a link",
   "screens/links/SetupAccount.tsx": "Set up an account from a link",
+  "screens/memberAccount/AdminMemberForm.tsx": "Invite to two42 and Link to account as a church admin",
+  "screens/memberAccount/GroupMemberForm.tsx": "Invite to two42 and Link to account from a group",
   "screens/messages/NewMessage.tsx": "New message",
   "screens/messages/useConversation.ts": "Opens a conversation, which keptConversations.ts keeps",
   "screens/serving/EmailTeamForm.tsx": "Email the team",
