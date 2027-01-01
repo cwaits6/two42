@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
+import { servingAssign, servingCancel, servingChange, servingSignUp } from "./servingWrites";
 
 const TEAM = "b0000000-0000-0000-0000-000000000001";
 const ME = "a0000000-0000-0000-0000-000000000001";
@@ -141,6 +141,64 @@ describe("servingCancel", () => {
     await expect(servingCancel(clientWith("token"), "s1")).resolves.toEqual({
       ok: false,
       message: "Couldn't cancel this serving. Try again.",
+    });
+  });
+});
+
+describe("servingAssign", () => {
+  const open = { teamId: TEAM, date: "2026-11-08" };
+  const taken = { ...open, signupId: "s1" };
+
+  it("posts the team, the date and who serves", async () => {
+    const fetchMock = respond(200, { signup: { id: "s9" } });
+    await expect(servingAssign(clientWith("token"), open, [ME, SPOUSE])).resolves.toEqual({ ok: true, message: "" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/api\/serving\/assignments$/);
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer token");
+    expect(JSON.parse(init?.body as string)).toEqual({ teamId: TEAM, serviceDate: "2026-11-08", profileIds: [ME, SPOUSE] });
+  });
+
+  it("patches the sign-up when changing who is on the date", async () => {
+    const fetchMock = respond(200, { added: 0, removed: 1 });
+    await expect(servingAssign(clientWith("token"), taken, [ME])).resolves.toEqual({ ok: true, message: "" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/api\/serving\/assignments$/);
+    expect(init?.method).toBe("PATCH");
+    expect(JSON.parse(init?.body as string)).toEqual({ signupId: "s1", profileIds: [ME] });
+  });
+
+  it.each([
+    [open, 409, "Someone is already on that date."],
+    [open, 403, "Couldn't add them to the date. You don't have permission to do that."],
+    [open, 400, "Couldn't add them to the date. Try again."],
+    [taken, 403, "Couldn't change who's serving. They signed up themselves, or are no longer on the team."],
+    [taken, 500, "Couldn't change who's serving. Try again."],
+  ])("answers a refusal in the web's words, %#", async (input, status, message) => {
+    respond(status, { error: "An address someone typed" });
+    await expect(servingAssign(clientWith("token"), input, [ME])).resolves.toEqual({ ok: false, message });
+  });
+
+  it("does not take a page that isn't the route's as saved", async () => {
+    respond(200, "<!doctype html><title>Sign in</title>", "text/html");
+    expect((await servingAssign(clientWith("token"), open, [ME])).ok).toBe(false);
+    respond(200, { signup: {} });
+    expect((await servingAssign(clientWith("token"), taken, [ME])).ok).toBe(false);
+  });
+
+  it("asks nothing without a session, and says to check the connection when nothing answers", async () => {
+    const fetchMock = respond(200, {});
+    await expect(servingAssign(clientWith(null), open, [ME])).resolves.toEqual({
+      ok: false,
+      message: "Couldn't add them to the date. Sign in again, then try again.",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    global.fetch = jest.fn(async () => {
+      throw new TypeError("Network request failed");
+    }) as unknown as typeof fetch;
+    await expect(servingAssign(clientWith("token"), open, [ME])).resolves.toEqual({
+      ok: false,
+      message: "Couldn't add them to the date. Check your connection and try again.",
     });
   });
 });

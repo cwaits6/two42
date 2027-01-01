@@ -84,9 +84,9 @@ export type MemberAdmin = {
 
 /**
  * `added` says whether the person is in the group; `errors` can come with it when only a contact detail was refused.
- * `unknown` marks an add that got no answer, which may have landed.
+ * `id` is the new person, once added. `unknown` marks an add that got no answer, which may have landed.
  */
-export type WithoutAccountAdded = { added: boolean; unknown?: true; errors: WithoutAccountErrors | null };
+export type WithoutAccountAdded = { added: boolean; id?: string; unknown?: true; errors: WithoutAccountErrors | null };
 
 /** A refused Member since save; `errors` puts the message under the part of the date to correct. */
 export type MemberSinceSaved = { ok: true } | { ok: false; message: string; errors?: MemberSinceErrors };

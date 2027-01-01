@@ -1,0 +1,172 @@
+# Signs in to the demo build as EMAIL and opens the Serving Team, whose dates people
+# sign up for. A member is on it and is shown no way to put someone on a date. The
+# church admin, who leads that group in the demo, puts a couple on an open date,
+# changes it to one of them, puts on someone in the group who is not on the team, and
+# adds someone new. No row opens the website. The dates move with the day the flow
+# runs, so a date is named by its place in the list: the demo starts with the first
+# and the third taken. ROLE is "member" or "admin"; SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- scrollUntilVisible:
+    element:
+      id: "group-serving"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-serving"
+- extendedWaitUntil:
+    visible:
+      id: "serving-team-b0000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- tapOn:
+    id: "serving-team-b0000000-0000-0000-0000-000000000001"
+- runFlow:
+    when:
+      true: ${ROLE == 'member'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Sign up for .*"
+          timeout: 30000
+      - assertNotVisible: "Add someone to .*"
+      - assertNotVisible: "Change who is serving on .*"
+      - takeScreenshot: ${SHOT}-1-team-as-member
+- runFlow:
+    when:
+      true: ${ROLE != 'member'}
+    commands:
+      # The tab bar floats over the page, so a button at the bottom edge is centered first.
+      - scrollUntilVisible:
+          element:
+            id: "assign-date-1"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-1-team-dates
+      - assertNotVisible: "Put someone on a date.*"
+      - tapOn:
+          id: "assign-date-1"
+      - scrollUntilVisible:
+          element:
+            id: "assign-a0000000-0000-0000-0000-000000000111"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-2-whos-serving
+      # Henry's spouse, Chloe, is on the team too, so choosing him asks about both.
+      - tapOn:
+          id: "assign-a0000000-0000-0000-0000-000000000111"
+      - scrollUntilVisible:
+          element: "Just Chloe"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - assertVisible: "Both or one of them\\?"
+      - takeScreenshot: ${SHOT}-3-both-or-one
+      - tapOn: "Save"
+      # The button has the same place in the list and now changes who is on the date.
+      - extendedWaitUntil:
+          visible:
+            id: "assign-date-1"
+            text: "Change.*"
+          timeout: 30000
+      - assertVisible: "Henry & Chloe Mockingham"
+      - takeScreenshot: ${SHOT}-4-couple-on-date
+      - tapOn:
+          id: "assign-date-1"
+      - scrollUntilVisible:
+          element: "Just Chloe"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn: "Just Chloe"
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          notVisible: "Henry & Chloe Mockingham"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "assign-date-3"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "assign-date-3"
+      - scrollUntilVisible:
+          element:
+            id: "assign-choose-group"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "assign-choose-group"
+      # Grace is in the group and not on this team.
+      - scrollUntilVisible:
+          element:
+            id: "assign-a0000000-0000-0000-0000-000000000109"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "assign-a0000000-0000-0000-0000-000000000109"
+      - extendedWaitUntil:
+          visible: "We add them to Serving Team and put them on this date."
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-5-not-on-the-team
+      - tapOn: "Save"
+      # The list she was chosen from shows her name too, so it is gone before the date is looked at.
+      - extendedWaitUntil:
+          notVisible: "We add them to Serving Team and put them on this date."
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "Grace Testwell"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "assign-date-4"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "assign-date-4"
+      - extendedWaitUntil:
+          visible:
+            id: "assign-add-new"
+          timeout: 30000
+      - tapOn:
+          id: "assign-add-new"
+      - extendedWaitUntil:
+          visible:
+            id: "without-account-first"
+          timeout: 30000
+      - tapOn:
+          id: "without-account-first"
+      - inputText: "Ann"
+      - tapOn:
+          id: "without-account-last"
+      - inputText: "Lee"
+      - takeScreenshot: ${SHOT}-6-add-someone-new
+      - tapOn: "Save"
+      - extendedWaitUntil:
+          visible: "Ann Lee"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-7-on-the-dates
+      - scrollUntilVisible:
+          element:
+            id: "serving-notice"
+          direction: UP
+          timeout: 30000
+      - assertVisible: "Ann Lee is serving on .*"
+      - assertNotVisible: "Put someone on a date.*"
+      - takeScreenshot: ${SHOT}-8-saved

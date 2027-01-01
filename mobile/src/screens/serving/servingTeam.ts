@@ -9,6 +9,8 @@ export type ScheduleEntry = {
   id: string;
   date: string;
   createdBy: string;
+  /** A leader or the team's lead filled the date, so either can change who is on it. */
+  assigned: boolean;
   attendeeIds: string[];
   /** The name others see: "David & Lena Reyes". */
   label: string;
@@ -61,6 +63,7 @@ function toEntry(signup: ServingSignup, userId: string, self: ServingTeamRead["s
     id: signup.id,
     date: signup.service_date,
     createdBy: signup.created_by ?? "",
+    assigned: !!signup.assigned_by,
     attendeeIds: attendees.map((a) => a.id),
     label: signupDisplayName(attendees),
     ownLabel: ownSignupLabel(attendees, userId),

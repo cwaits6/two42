@@ -244,6 +244,7 @@ describe("readServingTeam", () => {
     id: "s1",
     service_date: "2099-01-04",
     created_by: "u1",
+    assigned_by: "u9",
     serving_signup_attendees: [{ profiles: { ...person("u1", "Henry"), family_id: "f1", relationship: "primary" } }, { profiles: null }],
   };
   const answers = (settings: unknown, membership: unknown, team: unknown = TEAM, row: unknown = access()) => ({
@@ -282,12 +283,14 @@ describe("readServingTeam", () => {
         id: "s1",
         service_date: "2099-01-04",
         created_by: "u1",
+        assigned_by: "u9",
         attendees: [{ ...person("u1", "Henry"), family_id: "f1", relationship: "primary" }],
         hidden: 1,
       },
     ]);
     expect(read?.self).toEqual({ family_id: "f1", relationship: "primary" });
     expect(calls.find((c) => c.table === "serving_signups")!.select).toContain("family_id, relationship");
+    expect(calls.find((c) => c.table === "serving_signups")!.select).toContain("assigned_by");
     expect(read?.spouse).toEqual({ id: "u2", name: "Chloe" });
     expect(scopedToOrg(calls)).toBe(true);
     const own = calls.find((c) => c.table === "profiles")!;

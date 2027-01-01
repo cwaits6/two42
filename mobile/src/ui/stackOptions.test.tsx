@@ -50,6 +50,17 @@ describe("useStackOptions", () => {
     }
   });
 
+  it("fixes the back button menu setting on Android, where a change as a screen closes crashes the app", async () => {
+    const os = ReactNative.Platform.OS;
+    ReactNative.Platform.OS = "android";
+    try {
+      const { result } = await renderHook(() => useStackOptions());
+      expect(result.current.headerBackButtonMenuEnabled).toBe(false);
+    } finally {
+      ReactNative.Platform.OS = os;
+    }
+  });
+
   it("is light when the phone reports no setting", async () => {
     phoneSetting.mockReturnValue(null);
     const { result } = await renderHook(() => useStackOptions());
