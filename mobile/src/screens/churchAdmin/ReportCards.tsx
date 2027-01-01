@@ -21,7 +21,7 @@ import {
   TEXT_UNAVAILABLE,
 } from "@/shared/reportListCopy";
 import { themedStyles } from "@/theme/themedStyles";
-import { radius, space } from "@/theme/tokens";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -300,6 +300,7 @@ const useStyles = themedStyles((colors) =>
     photos: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
     photo: {
       height: 220,
+      minWidth: MIN_TARGET,
       maxWidth: "100%",
       borderRadius: radius.sm,
       borderWidth: 1,

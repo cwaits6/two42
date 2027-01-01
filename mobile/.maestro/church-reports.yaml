@@ -288,6 +288,18 @@ appId: app.two42.mobile
     visible: "Replace photo"
     timeout: 30000
 - takeScreenshot: ${SHOT}-15-household-photo
+# Adding and replacing say the same thing, so the page is opened again to drop the first notice.
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "household-f0000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- tapOn:
+    id: "household-f0000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    visible: "Replace photo"
+    timeout: 30000
+- assertNotVisible: "Household photo updated\\."
 - tapOn: "Replace photo"
 - extendedWaitUntil:
     visible: "Household photo updated\\."
