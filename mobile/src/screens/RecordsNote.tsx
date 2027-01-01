@@ -2,7 +2,8 @@ import { StyleSheet, View } from "react-native";
 
 import { recordsLabel } from "@/shared/recordsLabels";
 import type { LabelField, ProfileRecords } from "@/shared/recordsTypes";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
@@ -18,6 +19,7 @@ export function RecordsNote<F extends LabelField>({
   onUseChurchValue: (field: F) => void;
   busy: boolean;
 }) {
+  const colors = useColors();
   const label = recordsLabel(records, field);
   if (!label) return null;
   if (label.kind !== "changed") {

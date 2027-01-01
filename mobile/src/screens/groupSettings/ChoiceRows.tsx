@@ -1,6 +1,6 @@
 import { Icon } from "@/ui/Icon";
 
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Row, RowGroup } from "@/ui/Row";
 
 /** A short choice as rows that check, one chosen at a time. */
@@ -19,6 +19,7 @@ export function ChoiceRows<T extends string>({
   disabled?: boolean;
   testID?: string;
 }) {
+  const colors = useColors();
   return (
     <RowGroup title={title}>
       {options.map((option) => (

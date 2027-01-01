@@ -4,7 +4,7 @@ import * as ReactNative from "react-native";
 import { Text } from "@/ui/Text";
 
 import { palette } from "./palette";
-import { LightPages, useColors } from "./useColors.android";
+import { LightPages, ModePages, useColors } from "./useColors.android";
 
 jest.mock("./useColors", () => jest.requireActual("./useColors.android"));
 
@@ -27,10 +27,14 @@ describe("useColors on Android", () => {
         <Text>Dark</Text>
         <LightPages>
           <Text>Light</Text>
+          <ModePages>
+            <Text>Dark again</Text>
+          </ModePages>
         </LightPages>
       </>,
     );
     expect(screen.getByText("Dark")).toHaveStyle({ color: palette.dark.espresso });
     expect(screen.getByText("Light")).toHaveStyle({ color: palette.light.espresso });
+    expect(screen.getByText("Dark again")).toHaveStyle({ color: palette.dark.espresso });
   });
 });
