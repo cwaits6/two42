@@ -13,7 +13,8 @@ import { LessonPoster } from "@/screens/LessonPoster";
 import { LessonRows } from "@/screens/LessonRow";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -43,6 +44,7 @@ function MostRecent({
   /** Left out for anyone the web offers no Edit. */
   onEdit?: () => void;
 }) {
+  const colors = useColors();
   const { lesson, meta } = latest;
   return (
     <Card style={styles.latest}>
@@ -95,6 +97,7 @@ function MostRecent({
 }
 
 export default function Lessons() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();

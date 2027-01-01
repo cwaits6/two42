@@ -8,7 +8,8 @@ import { backend } from "@/services";
 import { validateSeries, type SeriesDraft } from "@/shared/lessonDraft";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -22,6 +23,7 @@ import { lessonSession } from "./lessonSession";
 import { useAfterLessonsDelete } from "./lessonsPlace";
 
 function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSeriesPage: boolean }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();

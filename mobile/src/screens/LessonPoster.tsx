@@ -4,7 +4,9 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { thumbnailFailed } from "@/shared/lessons";
-import { colors, radius } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 const PLAY = 56;
 
@@ -14,6 +16,8 @@ const PLAY = 56;
  * it does, so it is left out of the accessibility tree.
  */
 export function LessonPoster({ thumbnail, onPress }: { thumbnail: string | null; onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   // Keyed by source so a different picture gets its own attempt.
   const [failed, setFailed] = useState<string | null>(null);
   const shown = thumbnail && failed !== thumbnail ? thumbnail : null;
@@ -48,25 +52,27 @@ export function LessonPoster({ thumbnail, onPress }: { thumbnail: string | null;
   );
 }
 
-const styles = StyleSheet.create({
-  poster: {
-    aspectRatio: 16 / 9,
-    width: "100%",
-    borderRadius: radius.md,
-    borderCurve: "continuous",
-    overflow: "hidden",
-    backgroundColor: colors.clayTint,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  // Clear of the play mark, which sits in the middle.
-  book: { position: "absolute", top: "12%" },
-  play: {
-    width: PLAY,
-    height: PLAY,
-    borderRadius: PLAY / 2,
-    backgroundColor: colors.clay,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    poster: {
+      aspectRatio: 16 / 9,
+      width: "100%",
+      borderRadius: radius.md,
+      borderCurve: "continuous",
+      overflow: "hidden",
+      backgroundColor: colors.clayTint,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    // Clear of the play mark, which sits in the middle.
+    book: { position: "absolute", top: "12%" },
+    play: {
+      width: PLAY,
+      height: PLAY,
+      borderRadius: PLAY / 2,
+      backgroundColor: colors.clay,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+  }),
+);

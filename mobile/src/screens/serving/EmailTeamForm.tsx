@@ -9,7 +9,9 @@ import { ASK_NOTE_HELP, ASK_TEAM, emailReachCopy } from "@/shared/emailTeam";
 import { failureMessage } from "@/shared/errorCopy";
 import { formatServingDate } from "@/shared/servingDates";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
@@ -25,6 +27,8 @@ const ROUTE = "/g/[groupId]/group/serving/email";
  * to each person's phone or by email. A failed send leaves the form open with its text.
  */
 export function EmailTeamForm() {
+  const colors = useColors();
+  const styles = useStyles();
   const { teamId } = useLocalSearchParams<{ teamId: string }>();
   const { viewer, group } = useGroup();
   const router = useRouter();
@@ -140,7 +144,9 @@ export function EmailTeamForm() {
   );
 }
 
-const styles = StyleSheet.create({
-  nobody: { borderRadius: radius.md, padding: space.lg, backgroundColor: colors.sunken },
-  dates: { gap: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    nobody: { borderRadius: radius.md, padding: space.lg, backgroundColor: colors.sunken },
+    dates: { gap: space.xs },
+  }),
+);

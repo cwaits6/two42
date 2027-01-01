@@ -10,7 +10,8 @@ import { BRING_ITEM_MAX } from "@/shared/bringList";
 import { SUPPER_LENGTH_OPTIONS, supperOpen } from "@/shared/supperLabels";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
@@ -87,6 +88,7 @@ function Waiting({ state, reload }: Pick<ReturnType<typeof useSupper>, "state" |
 }
 
 export function Failure({ message }: { message: string | null }) {
+  const colors = useColors();
   return message ? (
     <Text variant="callout" color={colors.danger} accessibilityRole="alert">
       {message}
@@ -128,6 +130,7 @@ function BringListForm({
   rereading: boolean;
   reread: () => void;
 }) {
+  const colors = useColors();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [choices, setChoices] = useState<Choices>({});
@@ -224,6 +227,7 @@ export function BringListScreen({ supperId, rotationId }: { supperId: string; ro
 }
 
 function MoveForm({ card }: { card: SupperTarget }) {
+  const colors = useColors();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [value, setValue] = useState(() => new Date(card.startsAt));
@@ -278,6 +282,7 @@ export function MoveSupperScreen({ supperId, rotationId }: { supperId: string; r
 }
 
 function LengthForm({ card }: { card: SupperTarget }) {
+  const colors = useColors();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [value, setValue] = useState(String(card.lengthMinutes));

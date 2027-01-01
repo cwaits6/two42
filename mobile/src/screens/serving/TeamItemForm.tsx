@@ -6,7 +6,8 @@ import { StyleSheet, View } from "react-native";
 import type { WriteResult } from "@/data/backend";
 import { backend } from "@/services";
 import { TEAM_PAGE_COPY as COPY, linkAddress, linkProblem, titleProblem } from "@/shared/teamPage";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Text } from "@/ui/Text";
@@ -24,6 +25,7 @@ type Chosen = { id: string; name: string; pdf: ArrayBuffer };
 
 /** Adds a link or a PDF, or changes an item's title. An item's address or file never changes. */
 export function TeamItemForm() {
+  const colors = useColors();
   const params = useLocalSearchParams<{ teamId: string; kind: "link" | "pdf" | "title"; itemId?: string; title?: string }>();
   const { teamId, kind } = params;
   const stored = params.title ?? "";

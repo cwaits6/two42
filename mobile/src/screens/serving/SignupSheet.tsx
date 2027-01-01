@@ -6,7 +6,9 @@ import type { ServingWriteResult } from "@/data/servingBackend";
 import { backend } from "@/services";
 import { formatServingDate } from "@/shared/servingDates";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
@@ -139,6 +141,8 @@ function ChangeChoices({
 
 /** The sheet a date's Sign up or Change opens. Its answer goes to the team page beneath it, which reads again. */
 export function SignupSheet() {
+  const colors = useColors();
+  const styles = useStyles();
   const router = useRouter();
   const back = useBackWhileOpen();
   // Taken once: the team page clears nothing, and a second sheet replaces the request before it opens.
@@ -209,7 +213,9 @@ export function SignupSheet() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flexGrow: 0, backgroundColor: colors.paper },
-  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flexGrow: 0, backgroundColor: colors.paper },
+    content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
+  }),
+);

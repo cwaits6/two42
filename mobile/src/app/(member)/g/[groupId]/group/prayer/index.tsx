@@ -14,7 +14,8 @@ import { usePrayerReports } from "@/screens/usePrayerReports";
 import { usePraying } from "@/screens/usePraying";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
@@ -22,7 +23,7 @@ import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
-import { styles as cardStyles } from "@/ui/Card";
+import { useCardStyles } from "@/ui/Card";
 
 type Filter = "all" | "mine" | "answered";
 
@@ -39,6 +40,8 @@ const EMPTY: Record<Filter, string> = {
 };
 
 export default function Prayer() {
+  const colors = useColors();
+  const cardStyles = useCardStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");

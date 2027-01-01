@@ -8,7 +8,9 @@ import type { CreationAction } from "@/shared/groupCreation";
 import { colorOrDefault, groupInitials } from "@/shared/groups";
 import { discoveryRowSubtitle, joinRowState, type DiscoverableGroup } from "@/shared/joining";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { RowGroup } from "@/ui/Row";
@@ -32,6 +34,8 @@ function GroupRow({
   disabled: boolean;
   onJoin: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const action = joinAction(joinRowState(row));
   return (
     <View style={styles.row} testID={`find-group-${row.id}`}>
@@ -80,6 +84,8 @@ export function FindAGroup({
   addHref: (kind: CreationAction["kind"]) => Href;
   closable?: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const viewer = useViewer();
   const { reload: reloadMemberships } = useMember();
   const router = useRouter();
@@ -189,15 +195,17 @@ export function FindAGroup({
   );
 }
 
-const styles = StyleSheet.create({
-  creation: { gap: space.sm },
-  row: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  main: { gap: space.md },
-  text: { ...adaptiveText, gap: 2 },
-  tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    creation: { gap: space.sm },
+    row: {
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    main: { gap: space.md },
+    text: { ...adaptiveText, gap: 2 },
+    tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
+  }),
+);

@@ -10,7 +10,8 @@ import { backend } from "@/services";
 import { openAddress } from "@/shared/openWeb";
 import { ITEMS_MAX, TEAM_PAGE_COPY as COPY, deleteQuestion, movedOrder, notDeleted, notOpened, type TeamPageItem } from "@/shared/teamPage";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -24,6 +25,7 @@ import { LinkedText } from "./LinkedText";
 const ROUTE = "/g/[groupId]/group/serving/[teamId]";
 
 function NotLoaded({ message, onRetry, testID }: { message: string; onRetry: () => void; testID: string }) {
+  const colors = useColors();
   return (
     <Card accessibilityRole="alert" testID={testID}>
       <Text variant="callout" color={colors.muted}>
@@ -50,6 +52,7 @@ export function TeamReading({
   /** Told after a change made here, for the page around it to read again. */
   onChanged?: () => void;
 }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh, updateData } = useLoad(() => backend.teamReading(viewer, teamId), [group.groupId, teamId], ROUTE);

@@ -11,7 +11,8 @@ import { useLessonsBase } from "@/screens/lessons/lessonsPlace";
 import { LessonRows } from "@/screens/LessonRow";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
@@ -20,6 +21,7 @@ import { Text } from "@/ui/Text";
 import { useToolbarIcon } from "@/ui/Icon";
 
 export default function SeriesScreen() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { viewer, group } = useGroup();

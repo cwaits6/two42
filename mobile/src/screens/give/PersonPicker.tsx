@@ -3,7 +3,7 @@ import { Icon } from "@/ui/Icon";
 import { useEffect, useState } from "react";
 
 import { useStore } from "@/shared/store";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -11,10 +11,10 @@ import { Empty } from "@/ui/States";
 
 import { matchingMembers, personPicker } from "./pickPersonStore";
 
-const check = <Icon name="check" size={18} tintColor={colors.clayText} />;
-
 /** Picks who receives a fund, or its second person, from the group's members, with the header's search bar. */
 export function PersonPicker() {
+  const colors = useColors();
+  const check = <Icon name="check" size={18} tintColor={colors.clayText} />;
   const router = useRouter();
   const pick = useStore(personPicker);
   const [query, setQuery] = useState("");

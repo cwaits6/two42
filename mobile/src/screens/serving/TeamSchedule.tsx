@@ -14,7 +14,9 @@ import { TEAM_NOTE_FAILED } from "@/shared/teamNote";
 import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
 import { curly } from "@/screens/calendar/curly";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -38,6 +40,8 @@ import { TeamRosterSection } from "./TeamRosterSection";
 const ROUTE = "/g/[groupId]/group/serving/[teamId]";
 
 function History({ history }: { history: TeamPage["history"] }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   if (history.length === 0) return null;
   return (
@@ -93,6 +97,8 @@ export function TeamSchedule({
   /** Told when the page is not open to the viewer and should leave: with `closes`, or once they cancel their own request, with the words to show where they land. */
   onClosed?: (notice: ServingWriteResult | null) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(
@@ -481,27 +487,29 @@ export function TeamSchedule({
   );
 }
 
-const styles = StyleSheet.create({
-  title: { flexDirection: "row", alignItems: "center", gap: space.md },
-  titleText: { flexShrink: 1 },
-  month: { gap: space.sm },
-  monthTitle: { paddingHorizontal: space.xs },
-  rows: { padding: 0, gap: 0, overflow: "hidden" },
-  row: {
-    minHeight: MIN_TARGET + 20,
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  rowLabel: adaptiveText,
-  rowAction: { gap: space.md },
-  mine: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  other: { flexShrink: 1, textAlign: "right" },
-  remove: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
-  history: { gap: space.md },
-  tools: { gap: space.sm },
-  toolButtons: { gap: space.md },
-  historyToggle: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: space.sm },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    title: { flexDirection: "row", alignItems: "center", gap: space.md },
+    titleText: { flexShrink: 1 },
+    month: { gap: space.sm },
+    monthTitle: { paddingHorizontal: space.xs },
+    rows: { padding: 0, gap: 0, overflow: "hidden" },
+    row: {
+      minHeight: MIN_TARGET + 20,
+      gap: space.md,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    rowLabel: adaptiveText,
+    rowAction: { gap: space.md },
+    mine: { flexDirection: "row", alignItems: "center", gap: space.xs },
+    other: { flexShrink: 1, textAlign: "right" },
+    remove: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
+    history: { gap: space.md },
+    tools: { gap: space.sm },
+    toolButtons: { gap: space.md },
+    historyToggle: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: space.sm },
+  }),
+);

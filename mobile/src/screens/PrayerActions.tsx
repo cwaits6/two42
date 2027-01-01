@@ -4,7 +4,8 @@ import { Icon, useToolbarIcon } from "@/ui/Icon";
 import { Pressable, StyleSheet } from "react-native";
 
 import type { PrayerWallRow } from "@/data/types";
-import { colors, MIN_TARGET } from "@/theme/tokens";
+import { MIN_TARGET } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { canDeleteRequest, canMarkAnswered } from "./prayerRules";
 
@@ -28,6 +29,7 @@ export function PrayerActions({
   onDelete: () => void;
   onReport: () => void;
 }) {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
   const answers = canMarkAnswered(request);
   const deletes = canDeleteRequest(request);

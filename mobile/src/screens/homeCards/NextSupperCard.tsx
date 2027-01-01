@@ -6,7 +6,8 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { REPLY_LABELS, supperWhen } from "@/shared/supperLabels";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Failed } from "@/ui/States";
@@ -19,6 +20,7 @@ const MAX_TIMER = 2 ** 31 - 1;
  * so it fails alone. `refreshing` is Home's own pull to refresh.
  */
 export function NextSupperCard({ refreshing = false }: { refreshing?: boolean }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(() => backend.nextSupper(viewer, group.groupId), [group.groupId], "/g/[groupId]");

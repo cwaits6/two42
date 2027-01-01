@@ -7,7 +7,8 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -51,6 +52,7 @@ function confirm(copy: WithdrawCopy, write: () => Promise<WriteResult>) {
 
 /** The group's Supper club for this member: the sign-up while sign-ups are open, then their table. */
 export function SupperClubScreen() {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.supperClub(viewer, group), [group.groupId], ROUTE);

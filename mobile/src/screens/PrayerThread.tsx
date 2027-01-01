@@ -6,7 +6,7 @@ import type { NewPrayerComment, PrayerComment, PrayerWallRow } from "@/data/type
 import { timeAgo } from "@/shared/prayer";
 import { COMMENT_TEXT_MAX } from "@/shared/prayerComments";
 import { askerLabel, commentWriterLabel } from "@/shared/prayerThread";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
@@ -31,6 +31,7 @@ export function PrayerThread({
   /** Offered on every comment that isn't the viewer's own. */
   onReportComment?: (comment: PrayerComment) => void;
 }) {
+  const colors = useColors();
   if (comments === null) {
     return (
       <Text variant="callout" color={colors.muted}>

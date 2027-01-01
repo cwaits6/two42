@@ -1,7 +1,7 @@
 import { StyleSheet, View } from "react-native";
 
 import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
@@ -22,6 +22,7 @@ export function AskToJoin({
   onAsk: () => void;
   onCancel: () => void;
 }) {
+  const colors = useColors();
   if (waiting) {
     return (
       <Card testID="team-request-sent">

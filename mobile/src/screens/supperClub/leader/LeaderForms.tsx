@@ -8,7 +8,8 @@ import { hostingErrors, NO_ADDRESS, type AddressFields, type HostingErrors } fro
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { localToUTCISO } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
@@ -49,6 +50,7 @@ function Waiting({ state, reload, gone = GONE }: Pick<ReturnType<typeof useRotat
 
 /** Move date with a date, Add date without: the native picker shows and sets the church's clock. */
 export function DateScreen({ rotationId, dateId }: { rotationId: string; dateId?: string }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const back = useBackWhileOpen();
   const { state, reload, read, page } = useRotation(rotationId);
@@ -121,6 +123,7 @@ export function DateScreen({ rotationId, dateId }: { rotationId: string; dateId?
 
 /** Add party: one person, and who they sign up with, from the group's members in no party yet. */
 export function AddPartyScreen({ rotationId }: { rotationId: string }) {
+  const colors = useColors();
   const back = useBackWhileOpen();
   const { state, reload, page } = useRotation(rotationId);
   const [first, setFirst] = useState<string | null>(null);
@@ -201,6 +204,7 @@ export function AddPartyScreen({ rotationId }: { rotationId: string }) {
  * with seats and an address, and a member can't add those after sign-ups close.
  */
 export function HostingDetailsScreen({ rotationId, partyId }: { rotationId: string; partyId: string }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const back = useBackWhileOpen();
   const { state, reload, read } = useRotation(rotationId);

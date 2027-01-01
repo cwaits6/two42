@@ -10,7 +10,8 @@ import { backend } from "@/services";
 import { useStore } from "@/shared/store";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -47,6 +48,7 @@ function confirm(title: string, description: string, action: string, destructive
 
 /** One rotation, for whoever manages the group's Supper club: its dates, sign-ups and what needs attention. */
 export function RotationScreen({ rotationId }: { rotationId: string }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesSupperClub(group);

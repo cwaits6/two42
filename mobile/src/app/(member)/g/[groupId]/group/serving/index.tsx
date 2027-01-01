@@ -10,13 +10,14 @@ import { servingListNotice } from "@/screens/serving/teamNotices";
 import { TeamSchedule } from "@/screens/serving/TeamSchedule";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 export default function Serving() {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesTeams(group);

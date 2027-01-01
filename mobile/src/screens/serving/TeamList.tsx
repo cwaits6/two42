@@ -4,7 +4,9 @@ import { StyleSheet, View } from "react-native";
 
 import { colorOrDefault } from "@/shared/groups";
 import { personInitials } from "@/shared/servingDisplay";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -16,10 +18,13 @@ import { TeamPeople } from "./TeamPeople";
 
 /** A team's color; the group's default when a team was saved without one. */
 export function TeamDot({ color }: { color: string | null }) {
+  const styles = useStyles();
   return <View style={[styles.dot, { backgroundColor: colorOrDefault(color) }]} />;
 }
 
 function TeamLead() {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.badge}>
       <Text variant="caption" color={colors.marigoldText}>
@@ -31,6 +36,8 @@ function TeamLead() {
 
 /** Who is on a team, at one height however many people it has. */
 function RosterSummary({ card }: { card: TeamCard }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { members } = card;
   if (members.length === 0) {
     return (
@@ -65,6 +72,7 @@ function RosterSummary({ card }: { card: TeamCard }) {
 
 /** Every name, for a card that opens nothing: there is no team page to find them on. */
 function ShowAll({ card }: { card: TeamCard }) {
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const label = open ? "Show less" : "Show all";
   return (
@@ -84,6 +92,8 @@ function ShowAll({ card }: { card: TeamCard }) {
 }
 
 function Team({ card, selected, onOpen }: { card: TeamCard; selected: boolean; onOpen: (teamId: string) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const body = (
     <>
       <AdaptiveRow style={styles.head}>
@@ -129,6 +139,8 @@ function Section({
   selected: string | null;
   onOpen: (teamId: string) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   if (cards.length === 0) return null;
   return (
     <View style={styles.section}>
@@ -160,24 +172,26 @@ export function TeamList({
   );
 }
 
-const styles = StyleSheet.create({
-  dot: { width: 16, height: 16, borderRadius: 8 },
-  badge: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.marigold,
-    borderRadius: radius.sm / 2,
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-  },
-  head: { gap: space.md },
-  text: { ...adaptiveText, gap: 2 },
-  title: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-  summary: { gap: 2, marginTop: space.sm },
-  count: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-  avatars: { flexDirection: "row" },
-  avatar: { borderRadius: 16, borderWidth: 2, borderColor: colors.card },
-  overlap: { marginLeft: -10 },
-  showAll: { alignSelf: "flex-start", marginLeft: -space.sm },
-  section: { gap: space.md },
-  sectionTitle: { paddingHorizontal: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    dot: { width: 16, height: 16, borderRadius: 8 },
+    badge: {
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.marigold,
+      borderRadius: radius.sm / 2,
+      paddingHorizontal: space.sm,
+      paddingVertical: 2,
+    },
+    head: { gap: space.md },
+    text: { ...adaptiveText, gap: 2 },
+    title: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+    summary: { gap: 2, marginTop: space.sm },
+    count: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+    avatars: { flexDirection: "row" },
+    avatar: { borderRadius: 16, borderWidth: 2, borderColor: colors.card },
+    overlap: { marginLeft: -10 },
+    showAll: { alignSelf: "flex-start", marginLeft: -space.sm },
+    section: { gap: space.md },
+    sectionTitle: { paddingHorizontal: space.xs },
+  }),
+);

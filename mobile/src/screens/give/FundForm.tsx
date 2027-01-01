@@ -24,7 +24,9 @@ import { todayIn } from "@/shared/servingDates";
 import { METHOD_ORDER, PAYMENT_METHODS, type ResolvedMethod } from "@/shared/givingMethods";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
@@ -90,6 +92,8 @@ function initialMethods(read: FundFormRead): FundMethodInput {
 }
 
 function Form({ read }: { read: FundFormRead }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();
@@ -537,10 +541,12 @@ export function FundForm({ id }: { id?: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  card: { gap: space.lg },
-  section: { gap: space.sm },
-  method: { gap: space.sm },
-  banner: { gap: space.xs, borderRadius: radius.md, padding: space.lg, backgroundColor: colors.clayTint },
-  pending: { flexDirection: "row", alignItems: "center", gap: space.sm },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    card: { gap: space.lg },
+    section: { gap: space.sm },
+    method: { gap: space.sm },
+    banner: { gap: space.xs, borderRadius: radius.md, padding: space.lg, backgroundColor: colors.clayTint },
+    pending: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  }),
+);

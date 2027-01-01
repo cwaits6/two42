@@ -8,7 +8,8 @@ import { backend } from "@/services";
 import type { AddressFields } from "@/shared/hostingFields";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
@@ -41,6 +42,7 @@ import {
 const ROUTE = "/g/[groupId]/group/supper-club/sign-up";
 
 function Failure({ message }: { message: string | null }) {
+  const colors = useColors();
   return message ? (
     <Text variant="callout" color={colors.danger} accessibilityRole="alert">
       {message}
@@ -66,6 +68,7 @@ function FormToolbar({ action, busy, onAction }: { action: string; busy: boolean
 }
 
 function Form({ setup, aboutHosting }: { setup: SignUpSetup; aboutHosting: string | null }) {
+  const colors = useColors();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [form, setForm] = useState<SignUpForm>(() => startForm(setup));
@@ -277,6 +280,7 @@ function Form({ setup, aboutHosting }: { setup: SignUpSetup; aboutHosting: strin
 }
 
 function Waitlist({ read }: { read: SupperClubRead }) {
+  const colors = useColors();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [who, setWho] = useState(ME);

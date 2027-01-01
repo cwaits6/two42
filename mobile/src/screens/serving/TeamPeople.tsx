@@ -2,13 +2,15 @@ import { StyleSheet, View } from "react-native";
 
 import type { ServingRosterMember } from "@/data/servingBackend";
 import { personInitials, personName } from "@/shared/servingDisplay";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Text } from "@/ui/Text";
 
 /** A team's people, one to a row, for someone who only reads the roster. */
 export function TeamPeople({ members }: { members: ServingRosterMember[] }) {
+  const colors = useColors();
   return (
     <View>
       {members.map((m) => {

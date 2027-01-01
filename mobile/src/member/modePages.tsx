@@ -56,10 +56,11 @@ export const GROUP_TAB_PAGES: ReadonlySet<string> = new Set(["index"]);
 type Route = { route: { name: string } };
 
 /** The `screenLayout` of a tab's stack. `own` holds more names, for that stack alone. */
-export const modePageLayoutWith =
-  (own?: ReadonlySet<string>) =>
-  ({ route, children }: Route & { children: ReactElement }) =>
-    MODE_PAGES.has(route.name) || own?.has(route.name) ? <ModePages>{children}</ModePages> : children;
+export function modePageLayoutWith(own?: ReadonlySet<string>) {
+  return function layout({ route, children }: Route & { children: ReactElement }) {
+    return MODE_PAGES.has(route.name) || own?.has(route.name) ? <ModePages>{children}</ModePages> : children;
+  };
+}
 
 export const modePageLayout = modePageLayoutWith();
 

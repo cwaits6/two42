@@ -7,7 +7,9 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import type { ServingCard } from "@/shared/servingCards";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -16,6 +18,8 @@ import { Text } from "@/ui/Text";
 
 /** The ask, or once the viewer is on a date in the window, a plain card without the Clay button. */
 function Ask({ card, onOpen }: { card: ServingCard; onOpen: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   if (card.signedUp) {
     return (
       <Card testID={`home-serving-${card.teamId}`}>
@@ -82,9 +86,11 @@ export function ServingCards({ refreshing = false }: { refreshing?: boolean }) {
   );
 }
 
-const styles = StyleSheet.create({
-  ask: { backgroundColor: colors.panel, borderRadius: radius.lg, padding: space.lg, gap: space.md },
-  askText: { gap: space.xs },
-  signedUp: { justifyContent: "space-between", gap: space.sm },
-  status: { ...adaptiveText, flexDirection: "row", alignItems: "center", gap: space.sm },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    ask: { backgroundColor: colors.panel, borderRadius: radius.lg, padding: space.lg, gap: space.md },
+    askText: { gap: space.xs },
+    signedUp: { justifyContent: "space-between", gap: space.sm },
+    status: { ...adaptiveText, flexDirection: "row", alignItems: "center", gap: space.sm },
+  }),
+);

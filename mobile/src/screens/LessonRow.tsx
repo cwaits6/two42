@@ -1,7 +1,9 @@
 import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
@@ -17,6 +19,8 @@ export function LessonRow({
   selected?: boolean;
   onPress: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -63,17 +67,19 @@ export function LessonRows({
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: MIN_TARGET + 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  pressed: { backgroundColor: colors.panel },
-  text: { flexGrow: 1, flexShrink: 1, gap: 2 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: {
+      minHeight: MIN_TARGET + 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.md,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    pressed: { backgroundColor: colors.panel },
+    text: { flexGrow: 1, flexShrink: 1, gap: 2 },
+  }),
+);

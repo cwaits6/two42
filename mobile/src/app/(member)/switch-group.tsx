@@ -10,11 +10,15 @@ import { activeGroup } from "@/services";
 import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
 import { useStore } from "@/shared/store";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
 export default function SwitchGroup() {
+  const colors = useColors();
+  const styles = useStyles();
   const { groups } = useMember();
   const lastGroup = useStore(activeGroup);
   const all = useStore(activeGroup.allGroups) && offersAllGroups(groups);
@@ -90,8 +94,10 @@ export default function SwitchGroup() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flexGrow: 0, backgroundColor: colors.paper },
-  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
-  tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flexGrow: 0, backgroundColor: colors.paper },
+    content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
+    tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
+  }),
+);

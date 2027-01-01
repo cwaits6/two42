@@ -5,7 +5,8 @@ import type { WriteResult } from "@/data/backend";
 import type { NewPrayerComment, PrayerComment, PrayerWallRow } from "@/data/types";
 import { initials } from "@/shared/names";
 import { prayerAuthorLabel, timeAgo } from "@/shared/prayer";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -37,6 +38,7 @@ export function PrayerDetail({
   /** The request's actions button, when it is shown beside the list rather than on its own page. */
   actions?: ReactNode;
 }) {
+  const colors = useColors();
   const named = !request.is_anonymous && (request.first_name || request.last_name);
   return (
     <View style={styles.stack}>

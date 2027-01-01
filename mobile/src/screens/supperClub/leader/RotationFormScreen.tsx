@@ -19,7 +19,8 @@ import {
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -66,6 +67,7 @@ export function RotationFormScreen(ids: { rotationId?: string; fromId?: string }
 }
 
 function RotationForm({ setup }: { setup: Setup }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();

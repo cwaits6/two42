@@ -7,7 +7,9 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { initials, titledName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Card } from "@/ui/Card";
@@ -20,6 +22,8 @@ import { summaryParagraphs } from "./aboutSummary";
 const ROUTE = "/g/[groupId]/about";
 
 function LeaderCard({ leader }: { leader: AboutLeader }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Card>
       <AdaptiveRow style={styles.leader}>
@@ -40,6 +44,8 @@ function LeaderCard({ leader }: { leader: AboutLeader }) {
 
 /** The group's About page: its summary, when and where it meets, and its Leadership list. Leaders get Edit. */
 export function AboutPage() {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(
@@ -119,9 +125,11 @@ export function AboutPage() {
   );
 }
 
-const styles = StyleSheet.create({
-  summary: { gap: space.md },
-  quote: { borderLeftWidth: 3, borderLeftColor: colors.clayTint, paddingLeft: space.md },
-  leader: { gap: space.md, alignItems: "flex-start" },
-  leaderText: { ...adaptiveText, gap: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    summary: { gap: space.md },
+    quote: { borderLeftWidth: 3, borderLeftColor: colors.clayTint, paddingLeft: space.md },
+    leader: { gap: space.md, alignItems: "flex-start" },
+    leaderText: { ...adaptiveText, gap: space.xs },
+  }),
+);

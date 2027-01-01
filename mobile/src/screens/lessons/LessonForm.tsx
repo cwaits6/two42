@@ -21,7 +21,8 @@ import {
 } from "@/shared/lessonDraft";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
@@ -49,6 +50,7 @@ function AddSeriesFields({
   onClose: () => void;
   disabled: boolean;
 }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const [draft, setDraft] = useState<SeriesDraft>(EMPTY_SERIES);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +111,7 @@ function AddSeriesFields({
 }
 
 function Form({ read, preselected }: { read: LessonFormRead; preselected?: string }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();

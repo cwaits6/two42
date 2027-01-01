@@ -5,7 +5,9 @@ import { Alert, StyleSheet, View } from "react-native";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { REPLY_OPTIONS, type ReplyStatus } from "@/shared/supperLabels";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Segmented } from "@/ui/Segmented";
@@ -16,6 +18,7 @@ import { replyCounts, type SupperCardView } from "./supperPage";
 import { supperSession } from "./supperSession";
 
 function Line({ term, value, selectable, strong }: { term: string; value: string; selectable?: boolean; strong?: boolean }) {
+  const colors = useColors();
   return (
     <View>
       <Text variant="caption" color={colors.muted}>
@@ -29,6 +32,7 @@ function Line({ term, value, selectable, strong }: { term: string; value: string
 }
 
 function List({ title, lines }: { title: string; lines: string[] }) {
+  const styles = useStyles();
   return (
     <View style={styles.list}>
       <Text variant="label">{title}</Text>
@@ -44,6 +48,8 @@ function List({ title, lines }: { title: string; lines: string[] }) {
  * `read` is the page's loaded value; a new one means a read has landed.
  */
 export function SupperCard({ card, read }: { card: SupperCardView; read: object }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   // Shown at once and taken back if the save is refused. The first read to land after a save
@@ -179,16 +185,18 @@ export function SupperCard({ card, read }: { card: SupperCardView; read: object 
   );
 }
 
-const styles = StyleSheet.create({
-  card: { gap: space.md },
-  list: { gap: space.xs },
-  host: {
-    gap: space.sm,
-    padding: space.md,
-    borderRadius: radius.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-    backgroundColor: colors.panel,
-  },
-  actions: { gap: space.sm },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    card: { gap: space.md },
+    list: { gap: space.xs },
+    host: {
+      gap: space.sm,
+      padding: space.md,
+      borderRadius: radius.sm,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      backgroundColor: colors.panel,
+    },
+    actions: { gap: space.sm },
+  }),
+);

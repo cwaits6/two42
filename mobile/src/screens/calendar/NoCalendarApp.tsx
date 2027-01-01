@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, StyleSheet, View } from "react-native";
 
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
@@ -12,6 +13,7 @@ import { copyCalendarLink, shareCalendarLink, type LinkSource } from "./calendar
  * `key` with a new link, so "Link copied" never stands for one the clipboard doesn't hold.
  */
 export function NoCalendarApp({ link, source, disabled = false }: { link: string; source: LinkSource; disabled?: boolean }) {
+  const colors = useColors();
   const [result, setResult] = useState<"copied" | "failed" | null>(null);
   const shown = useRef(true);
   useEffect(() => {

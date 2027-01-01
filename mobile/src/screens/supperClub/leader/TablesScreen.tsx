@@ -29,7 +29,9 @@ import {
 } from "@/shared/supperShuffle";
 import { hostPicks } from "@/shared/tablesEditor";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -59,6 +61,8 @@ const ROUTE = "/g/[groupId]/group/supper-club/rotation/[rotationId]/tables";
 
 /** The rotation's tables, for whoever manages the Supper club: shuffle, change, publish, and the published suppers. */
 export function TablesScreen({ rotationId }: { rotationId: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesSupperClub(group);
@@ -147,6 +151,8 @@ function confirm(title: string, description: string, action: string, run: () => 
 }
 
 function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const wide = useWide();
@@ -361,6 +367,8 @@ function TableCard({
   say: (kind: "success" | "error", text: string) => void;
   addHosting: (partyId: string) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { format, names, cantHost, pastPairs, rotation } = setup;
   const dateLabel = new Map(setup.dates.map((d) => [d.value, d.label]));
   const seats = tableSeats(t, byId, held);
@@ -523,18 +531,20 @@ function TableCard({
   );
 }
 
-const styles = StyleSheet.create({
-  section: { gap: space.md },
-  actions: { gap: space.md },
-  columns: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
-  card: { gap: space.md },
-  half: { flexBasis: "48%", flexGrow: 1 },
-  cantHost: {
-    gap: space.sm,
-    padding: space.md,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerTint,
-  },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    section: { gap: space.md },
+    actions: { gap: space.md },
+    columns: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
+    card: { gap: space.md },
+    half: { flexBasis: "48%", flexGrow: 1 },
+    cantHost: {
+      gap: space.sm,
+      padding: space.md,
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      backgroundColor: colors.dangerTint,
+    },
+  }),
+);

@@ -11,7 +11,9 @@ import { formatSendHour, SEND_HOUR_OPTIONS } from "@/shared/servingReminders";
 import { DAY_OPTIONS, EXTRA_WEEKS_OPTIONS, SCHEDULE_OPTIONS } from "@/shared/servingSettingsForm";
 import { TEAM_REQUEST_COPY, requestSettingHelp } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
@@ -109,6 +111,8 @@ function SettingsFields({
   /** Whether people can ask to join, and the help for this team; null hides the switch. */
   requests: { open: boolean; help: string } | null;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer } = useGroup();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const router = useRouter();
@@ -388,18 +392,20 @@ function SettingsFields({
   );
 }
 
-const styles = StyleSheet.create({
-  group: { gap: space.md },
-  labelRow: { gap: space.md, minHeight: MIN_TARGET },
-  days: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  day: {
-    minHeight: MIN_TARGET,
-    minWidth: MIN_TARGET,
-    paddingHorizontal: space.md,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.pill,
-    backgroundColor: colors.sunken,
-  },
-  dayOn: { backgroundColor: colors.espresso },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    group: { gap: space.md },
+    labelRow: { gap: space.md, minHeight: MIN_TARGET },
+    days: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    day: {
+      minHeight: MIN_TARGET,
+      minWidth: MIN_TARGET,
+      paddingHorizontal: space.md,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      backgroundColor: colors.sunken,
+    },
+    dayOn: { backgroundColor: colors.espresso },
+  }),
+);

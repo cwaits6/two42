@@ -4,7 +4,8 @@ import { StyleSheet, View } from "react-native";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -19,6 +20,7 @@ const ROUTE = "/g/[groupId]/group/serving/[teamId]";
  * roster comes from the Serving page's own read, the one a member may make.
  */
 export function TeamPeopleSection({ teamId, reread = 0 }: { teamId: string; reread?: number }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const { state, reload, refresh } = useLoad(() => backend.servingTeams(viewer, group), [group.groupId], ROUTE);
   const pulled = useRef(reread);

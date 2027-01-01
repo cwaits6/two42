@@ -12,7 +12,9 @@ import { backend } from "@/services";
 import { membersText } from "@/shared/deleteTeamCopy";
 import { TEAM_REQUEST_COPY, requestSettingHelp } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -107,6 +109,8 @@ function TeamFields({
   /** The help under "People can ask to join"; null for a team not added yet, which has no such switch. */
   requestsHelp: string | null;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { group } = useGroup();
   const router = useRouter();
   const [initial, setInitial] = useState(() => teamForm(team));
@@ -311,19 +315,21 @@ function TeamFields({
   );
 }
 
-const styles = StyleSheet.create({
-  group: { gap: space.md },
-  colorRow: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
-  picker: { flex: 1 },
-  iconHead: { gap: 2 },
-  icons: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  icon: {
-    width: MIN_TARGET + 4,
-    height: MIN_TARGET + 4,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.md,
-    backgroundColor: colors.sunken,
-  },
-  iconChosen: { backgroundColor: colors.espresso },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    group: { gap: space.md },
+    colorRow: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
+    picker: { flex: 1 },
+    iconHead: { gap: 2 },
+    icons: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    icon: {
+      width: MIN_TARGET + 4,
+      height: MIN_TARGET + 4,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.md,
+      backgroundColor: colors.sunken,
+    },
+    iconChosen: { backgroundColor: colors.espresso },
+  }),
+);

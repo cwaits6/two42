@@ -3,7 +3,9 @@ import DatePicker from "@/ui/DatePicker";
 import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
@@ -37,6 +39,8 @@ export function MoreButton({
   disabled?: boolean;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -53,6 +57,8 @@ export function MoreButton({
 
 /** A warning the leader should act on, set apart in the danger tint. */
 export function Warning({ children }: { children: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.warning} accessibilityRole="alert">
       <Text color={colors.espresso}>{children}</Text>
@@ -84,6 +90,8 @@ export function DayField({
   onChange: (value: string) => void;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.field}>
       <AdaptiveRow style={styles.picker}>
@@ -133,6 +141,7 @@ export function TimeField({
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
+  const styles = useStyles();
   return (
     <AdaptiveRow style={styles.picker}>
       <Text variant="bodyStrong" style={adaptiveText}>
@@ -151,17 +160,19 @@ export function TimeField({
   );
 }
 
-const styles = StyleSheet.create({
-  more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
-  pressed: { opacity: 0.6 },
-  disabled: { opacity: 0.4 },
-  warning: {
-    borderRadius: radius.sm,
-    padding: space.md,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerTint,
-  },
-  field: { gap: space.xs },
-  picker: { alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
+    pressed: { opacity: 0.6 },
+    disabled: { opacity: 0.4 },
+    warning: {
+      borderRadius: radius.sm,
+      padding: space.md,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      backgroundColor: colors.dangerTint,
+    },
+    field: { gap: space.xs },
+    picker: { alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
+  }),
+);

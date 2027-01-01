@@ -6,7 +6,7 @@ import type { WriteResult } from "@/data/backend";
 import { publishServingChange } from "@/member/servingChanges";
 import { curly } from "@/screens/calendar/curly";
 import { TEAM_PAGE_COPY as COPY } from "@/shared/teamPage";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
@@ -36,6 +36,7 @@ export function TeamPageForm({
   failed: string;
   children: (busy: boolean) => ReactNode;
 }) {
+  const colors = useColors();
   const router = useRouter();
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
