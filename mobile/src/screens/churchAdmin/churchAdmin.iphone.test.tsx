@@ -51,6 +51,11 @@ beforeEach(() => {
   answerReads();
 });
 
+/** The native bar draws each title. The snapshot leaves functions out, so it can't show a page that gives the bar a title of its own. */
+const expectNativeTitle = () => {
+  for (const bar of screen.queryAllByTestId("screen-options")) expect(bar.props.options).not.toHaveProperty("headerTitle");
+};
+
 // The Android work draws these pages from the same files. The snapshot was taken before it, so a
 // difference here is a change to the iPhone's pages. Update it only for a change meant for the iPhone.
 describe("the iPhone's church admin pages", () => {
@@ -58,8 +63,21 @@ describe("the iPhone's church admin pages", () => {
     mockParams = params;
     reads?.();
     await drawn(page());
+    expectNativeTitle();
     await then?.();
+    expectNativeTitle();
     expect(drawnNow()).toMatchSnapshot();
+  });
+
+  it.each([
+    ["edit household", "Edit household"],
+    ["edit someone in a household", "Edit"],
+  ])("leaves the title to the native bar while %s loads", async (name, title) => {
+    const [, { page, params = {} }] = ADMIN_PAGES.find(([each]) => each === name)!;
+    mockParams = params;
+    jest.mocked(backend.adminHousehold).mockImplementation(() => new Promise<never>(() => {}));
+    await drawn(page());
+    expect(screen.getByTestId("screen-options").props.options).toEqual({ title });
   });
 
   it("draws the question about several people a household lists", async () => {
