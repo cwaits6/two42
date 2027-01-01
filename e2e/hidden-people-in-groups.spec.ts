@@ -193,6 +193,8 @@ test.describe("a leader who is not a church admin", () => {
     await expect(page.getByRole("region", { name: "Team members" }).getByText(chloe.name)).toBeVisible();
 
     await page.goto(`/g/${GROUP_B}/settings/teams`);
+    // Early in January her serving date is in last year, outside the default range.
+    await main.getByRole("button", { name: "All time" }).click();
     await expect(main.getByRole("table").getByRole("cell", { name: chloe.name })).toBeVisible();
     await main.getByRole("button", { name: "Members of Greeters" }).click();
     await expect(page.getByRole("dialog").getByRole("button", { name: `Remove ${chloe.name} from Greeters` })).toBeVisible();
