@@ -55,6 +55,16 @@ export function askMessages(viewer: Viewer, read: (viewer: Viewer) => Promise<bo
   );
 }
 
+/**
+ * Takes a church admin's own saved change as the answer, so their Messages tab follows it at once.
+ * A read already on its way may have started before the save, so it is dropped.
+ */
+export function messagesSettingSaved(viewer: Viewer, on: boolean): void {
+  reads += 1;
+  messagesAnswer.set({ viewerId: viewer.userId, on, phase: "answered" });
+  save(viewer.userId, on);
+}
+
 /** Whether this person's church had Messages off when this phone was last told. Read at once, for the first frame. */
 export function rememberedOff(viewerId: string): boolean {
   try {

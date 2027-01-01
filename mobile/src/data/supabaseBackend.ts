@@ -30,6 +30,7 @@ import { readListSpots, readSpots } from "./eventSpots";
 import { readEveryDate, readEveryDateSaved, saveEveryDate } from "./everyDate";
 import { createSupabaseChurchHouseholds } from "./churchAdminHouseholds";
 import { createSupabaseChurchAdmin } from "./churchAdminSupabase";
+import { createSupabaseChurchReports } from "./churchReports";
 import { createSupabaseChurchSettings } from "./churchSettingsSupabase";
 import { createSupabaseGroupSettings } from "./groupSettingsSupabase";
 import { createSupabasePeople } from "./peopleSupabase";
@@ -109,6 +110,7 @@ import { createSupabaseMemberAccounts } from "./memberAccounts";
 import { createPhonePasskeys, createSupabaseMessages } from "./messages/supabase";
 import { createNativeSafety } from "./messages/safetyNative";
 import { createSupabaseContentReports } from "./contentReports";
+import { createSupabaseRoleChanges } from "./roleChanges";
 import { createSupabaseWebSignIn } from "@/auth/webSignIn";
 import { PROFILE_COLUMNS } from "./profileColumns";
 import { addOwnHousehold, findHouseholds, finishSetup, joinMayBeStored } from "./setupWrites";
@@ -1101,6 +1103,8 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseChurchAdmin(client),
     ...createSupabaseChurchHouseholds(client),
     ...createSupabaseChurchSettings(client),
+    ...createSupabaseChurchReports(client),
+    ...createSupabaseRoleChanges(client),
     ...messages,
     ...createNativeSafety(client),
     ...createSupabaseContentReports(client),

@@ -25,20 +25,27 @@ export function demoStoredPhoto(personId: string): string | null {
   return `https://demo.invalid/storage/v1/object/public/avatars/${DEMO_ORG}/profiles/${personId}/avatar.jpg`;
 }
 
+/** What a church admin did to a household's photo: picked one, or removed it. */
+export type DemoHouseholdPhotos = ReadonlyMap<string, "picked" | null>;
+
 /** The stored photo value a demo household's row carries, in the shape the app stores real ones. */
-export function demoStoredHouseholdPhoto(householdId: string): string | null {
-  if (householdId !== HOUSEHOLD_WITH_PHOTO) return null;
-  return `https://demo.invalid/storage/v1/object/public/avatars/${DEMO_ORG}/families/${householdId}/photo.jpg`;
+export function demoStoredHouseholdPhoto(householdId: string, changed?: DemoHouseholdPhotos): string | null {
+  const has = changed?.has(householdId) ? changed.get(householdId) !== null : householdId === HOUSEHOLD_WITH_PHOTO;
+  return has ? `https://demo.invalid/storage/v1/object/public/avatars/${DEMO_ORG}/families/${householdId}/photo.jpg` : null;
 }
 
 /** A bundled picture for each stored demo photo value, in place of a signed link. */
-export function demoPhotoLinks(stored: string[]): Map<string, string> {
+export function demoPhotoLinks(stored: string[], changed?: DemoHouseholdPhotos): Map<string, string> {
   const links = new Map<string, string>();
   for (const value of stored) {
     const id = /\/profiles\/([^/]+)\/avatar\.jpg$/.exec(value)?.[1];
-    const household = /\/families\/[^/]+\/photo\.jpg$/.test(value);
+    const household = /\/families\/([^/]+)\/photo\.jpg$/.exec(value)?.[1];
     if (!id && !household) continue;
-    const picture = id ? PICTURES[(id.charCodeAt(id.length - 1) || 0) % PICTURES.length] : HOUSEHOLD_PICTURE;
+    const picture = id
+      ? PICTURES[(id.charCodeAt(id.length - 1) || 0) % PICTURES.length]
+      : household && changed?.get(household) === "picked"
+        ? MESSAGE_PHOTO
+        : HOUSEHOLD_PICTURE;
     const uri = Image.resolveAssetSource(picture)?.uri;
     if (uri) links.set(value, uri);
   }

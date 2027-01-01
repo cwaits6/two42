@@ -66,6 +66,20 @@ export async function pickPhoto(): Promise<PickedPhoto | null> {
   return { uri: saved.uri, width: saved.width, height: saved.height };
 }
 
+// The limits of the web's uploadImage() for a household's photo.
+const HOUSEHOLD_EDGE = 1000;
+const HOUSEHOLD_MAX_BYTES = 512 * 1024;
+
+/** A household's photo the church admin chooses from their library, whole, as a JPEG; null when they cancel. */
+export async function pickHouseholdJpeg(): Promise<ArrayBuffer | null> {
+  const photo = await pickPhoto();
+  if (!photo) return null;
+  const scale = Math.min(1, HOUSEHOLD_EDGE / Math.max(photo.width, photo.height));
+  const size = { width: Math.max(1, Math.round(photo.width * scale)), height: Math.max(1, Math.round(photo.height * scale)) };
+  const whole = { sx: 0, sy: 0, width: photo.width, height: photo.height };
+  return (await cropToJpeg(photo, whole, size, HOUSEHOLD_MAX_BYTES)).jpeg;
+}
+
 /** The part of a picked photo in `area`, as a JPEG of `size` and at most `maxBytes`. */
 export async function cropToJpeg(photo: PickedPhoto, area: SourceArea, size: Frame, maxBytes: number): Promise<CroppedPhoto> {
   // Whole pixels inside the photo: a rounding error past its edge fails the crop.

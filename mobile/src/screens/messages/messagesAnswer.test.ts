@@ -3,7 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import type { Viewer } from "@/data/types";
 import { logWarn } from "@/log";
 
-import { askMessages, forgetMessagesAnswer, messagesAnswer, rememberedOff, resetMessagesAnswer } from "./messagesAnswer";
+import { askMessages, forgetMessagesAnswer, messagesAnswer, messagesSettingSaved, rememberedOff, resetMessagesAnswer } from "./messagesAnswer";
 
 const mockItems = new Map<string, string>();
 
@@ -98,6 +98,33 @@ describe("the kept Messages answer", () => {
     fail(new Error("offline"));
     await settle();
     expect(messagesAnswer.get()).toBeNull();
+  });
+
+  it("takes a church admin's own save at once, and keeps it as a read does", async () => {
+    askMessages(ann, async () => true);
+    await settle();
+    messagesSettingSaved(ann, false);
+    expect(messagesAnswer.get()).toEqual({ viewerId: "ann", on: false, phase: "answered" });
+    await settle();
+    expect(rememberedOff("ann")).toBe(true);
+    messagesSettingSaved(ann, true);
+    await settle();
+    expect(rememberedOff("ann")).toBe(false);
+  });
+
+  it("isn't undone by a read that was on its way when the save landed, answered or failed", async () => {
+    for (const late of ["answer", "fail"] as const) {
+      let finish: () => void = () => {};
+      askMessages(
+        ann,
+        () => new Promise((resolve, reject) => (finish = () => (late === "answer" ? resolve(true) : reject(new Error("offline"))))),
+        true,
+      );
+      messagesSettingSaved(ann, false);
+      finish();
+      await settle();
+      expect(messagesAnswer.get()).toEqual({ viewerId: "ann", on: false, phase: "answered" });
+    }
   });
 
   it("removes a save still being written at sign-out", async () => {

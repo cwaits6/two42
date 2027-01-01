@@ -31,9 +31,18 @@ import {
   translationAbout,
 } from "./photoZoom";
 
-export type ViewerPhoto = {
-  /** The stored value from the row; the viewer signs it the way every other photo is signed. */
-  stored: string;
+export type ViewerPhoto = (
+  | {
+      /** The stored value from the row; the viewer signs it the way every other photo is signed. */
+      stored: string;
+      link?: undefined;
+    }
+  | {
+      /** A signed link of its own, for a photo the phone must not keep: it is shown without caching. */
+      link: string;
+      stored?: undefined;
+    }
+) & {
   /** What the photo shows, read by VoiceOver, e.g. "Photo of Henry Mockingham". VoiceOver skips a photo without one. */
   label?: string | null;
 };
@@ -42,7 +51,8 @@ const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /** One photo that zooms with a pinch or a double tap, moves while zoomed, and closes on a drag down. */
 function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: () => void }) {
-  const link = usePhotoLink(photo.stored);
+  const signed = usePhotoLink(photo.stored);
+  const link = photo.link ?? signed;
   const { width, height } = useWindowDimensions();
   const scale = useSharedValue(MIN_SCALE);
   const x = useSharedValue(0);
@@ -139,7 +149,8 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
               <Image
                 testID="photo-viewer-photo"
                 source={{ uri: link }}
-                recyclingKey={photo.stored}
+                recyclingKey={photo.stored ?? photo.link}
+                cachePolicy={photo.link ? "none" : undefined}
                 contentFit="contain"
                 onLoad={(e) => natural.set({ width: e.source.width, height: e.source.height })}
                 accessible={!!photo.label}
@@ -201,7 +212,7 @@ function Viewer({ photos, startIndex, onClose }: { photos: ViewerPhoto[]; startI
       <View style={styles.fill} accessibilityViewIsModal onAccessibilityEscape={onClose} testID="photo-viewer">
         <StatusBar style="light" />
         {/* Keyed so each photo starts at rest, not at the last one's zoom, also when another takes its place in the list. */}
-        <ZoomablePhoto key={`${index}:${photos[index].stored}`} photo={photos[index]} onDismiss={onClose} />
+        <ZoomablePhoto key={`${index}:${photos[index].stored ?? photos[index].link}`} photo={photos[index]} onDismiss={onClose} />
         <View style={[styles.top, { top: insets.top + space.sm, right: insets.right + space.lg }]}>
           <Control icon="close" label="Close" onPress={onClose} testID="photo-viewer-close" />
         </View>

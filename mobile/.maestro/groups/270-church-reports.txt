@@ -1,0 +1,6 @@
+# The last of Church admin, which only the church admin sees: Reports, Role
+# changes, Church settings' Invite links and Messages, and a household's photo.
+# The largest runs show each page at the largest text size, in light and in dark.
+pr|church-reports|church-reports.yaml|admin
+largest|church-reports-largest-text|church-reports-largest-text.yaml|admin
+largest|church-reports-largest-text-dark-mode|church-reports-largest-text-dark.yaml|admin

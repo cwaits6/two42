@@ -24,7 +24,9 @@ import type { AboutPerson, GroupAbout } from "./about";
 import type { GroupAdded, GroupFinding, GroupRequested, JoinResult, LeaderChoice, NewGroup } from "./groupFinding";
 import type { ChurchAdminBackend } from "./churchAdminBackend";
 import type { ChurchHouseholdsBackend } from "./churchHouseholdsBackend";
+import type { ChurchReportsBackend } from "./churchReports";
 import type { ChurchSettingsBackend } from "./churchSettingsBackend";
+import type { RoleChangesBackend } from "./roleChanges";
 import type { AnswerForm } from "./eventDetails";
 import type { AnswerNoticesBackend } from "./answerNotices";
 import type { HostMessagesBackend } from "./hostMessages";
@@ -307,4 +309,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & TeamPageBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventTellBackend & CoverPhotoBackend & CancelledEventsBackend & EventHostsBackend & AnswerNoticesBackend & HostMessagesBackend & AttendeeListBackend & EventItemsBackend & EventLocationsBackend & GettingThereBackend & LinkBackend & PeopleBackend & MemberAccountsBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & TeamPageBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventTellBackend & CoverPhotoBackend & CancelledEventsBackend & EventHostsBackend & AnswerNoticesBackend & HostMessagesBackend & AttendeeListBackend & EventItemsBackend & EventLocationsBackend & GettingThereBackend & LinkBackend & PeopleBackend & MemberAccountsBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & ChurchReportsBackend & RoleChangesBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;

@@ -10,6 +10,7 @@ import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
 import { fetchAll } from "@/shared/fetchAll";
 import { parseGroupCreationPolicy, type GroupCreationPolicy } from "@/shared/groupCreation";
 import { BULK_INVITE_TOO_MANY } from "@/shared/inviteLimits";
+import { parseInviteLinkPolicy, type InviteLinkPolicy } from "@/shared/invites";
 import { isPrayerRetentionMonths, type PrayerRetention } from "@/shared/prayerRetention";
 import type { UsagePeriod, UsageTotal } from "@/shared/usage";
 
@@ -56,7 +57,7 @@ export async function readChurchSettings(client: SupabaseClient, viewer: Viewer)
   const [org, giving] = await Promise.all([
     client
       .from("organizations")
-      .select("directory_visibility, group_discovery, group_creation_policy, timezone, prayer_request_retention_months")
+      .select("directory_visibility, group_discovery, group_creation_policy, invite_link_policy, timezone, prayer_request_retention_months, messages_enabled")
       .eq("id", viewer.orgId)
       .maybeSingle(),
     client.from("site_settings").select("value").eq("org_id", viewer.orgId).eq("key", "giving_manage_mode").maybeSingle(),
@@ -68,6 +69,7 @@ export async function readChurchSettings(client: SupabaseClient, viewer: Viewer)
     stewardsCanManage: null,
     timeZone: null,
     prayerRetention: null,
+    messagesOn: null,
     failed,
   };
 
@@ -75,15 +77,22 @@ export async function readChurchSettings(client: SupabaseClient, viewer: Viewer)
     directory_visibility: string | null;
     group_discovery: boolean | null;
     group_creation_policy: string | null;
+    invite_link_policy: string | null;
     timezone: string;
     prayer_request_retention_months: number | null;
+    messages_enabled: boolean | null;
   } | null;
   if (org.error || !row) {
     const reference = logError("Church settings read failed", org.error ?? undefined, { route: SETTINGS, step: "organizations" });
-    failed.directory = failed.groups = failed.timeZone = failed.prayer = reference;
+    failed.directory = failed.groups = failed.timeZone = failed.prayer = failed.messages = reference;
   } else {
     settings.directoryOrgWide = row.directory_visibility === "org";
-    settings.groups = { discoveryOn: row.group_discovery === true, policy: parseGroupCreationPolicy(row.group_creation_policy) };
+    settings.groups = {
+      discoveryOn: row.group_discovery === true,
+      policy: parseGroupCreationPolicy(row.group_creation_policy),
+      inviteLinks: parseInviteLinkPolicy(row.invite_link_policy),
+    };
+    settings.messagesOn = row.messages_enabled === true;
     settings.timeZone = row.timezone;
     const months = row.prayer_request_retention_months;
     if (months === null) settings.prayerRetention = "off";
@@ -130,6 +139,12 @@ export const saveGroupDiscovery = (client: SupabaseClient, viewer: Viewer, on: b
 
 export const saveGroupCreationPolicy = (client: SupabaseClient, viewer: Viewer, policy: GroupCreationPolicy) =>
   saveOrganization(client, viewer, "group_creation_policy", policy, "save who can add groups");
+
+export const saveInviteLinkPolicy = (client: SupabaseClient, viewer: Viewer, policy: InviteLinkPolicy) =>
+  saveOrganization(client, viewer, "invite_link_policy", policy, "save the invite link setting");
+
+export const saveMessagesEnabled = (client: SupabaseClient, viewer: Viewer, on: boolean) =>
+  saveOrganization(client, viewer, "messages_enabled", on, "update the setting");
 
 export const saveTimeZone = (client: SupabaseClient, viewer: Viewer, zone: string) =>
   saveOrganization(client, viewer, "timezone", zone, "save the time zone");
@@ -234,9 +249,11 @@ export function createSupabaseChurchSettings(client: SupabaseClient): ChurchSett
     saveDirectoryVisibility: (viewer, orgWide) => saveDirectoryVisibility(client, viewer, orgWide),
     saveGroupDiscovery: (viewer, on) => saveGroupDiscovery(client, viewer, on),
     saveGroupCreationPolicy: (viewer, policy) => saveGroupCreationPolicy(client, viewer, policy),
+    saveInviteLinkPolicy: (viewer, policy) => saveInviteLinkPolicy(client, viewer, policy),
     saveStewardsCanManage: (viewer, on) => saveStewardsCanManage(client, viewer, on),
     saveTimeZone: (viewer, zone) => saveTimeZone(client, viewer, zone),
     savePrayerRetention: (viewer, retention) => savePrayerRetention(client, viewer, retention),
+    saveMessagesEnabled: (viewer, on) => saveMessagesEnabled(client, viewer, on),
     churchUsage: (viewer, days) => readChurchUsage(client, viewer, days),
     churchMemberEmails: () => readChurchMemberEmails(client),
     inviteBulk: (emails) => inviteBulk(client, emails),

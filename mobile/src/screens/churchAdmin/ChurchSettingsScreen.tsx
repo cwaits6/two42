@@ -7,9 +7,12 @@ import type { Viewer } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
 import { ChoiceRows } from "@/screens/groupSettings/ChoiceRows";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
+import { messagesSettingSaved } from "@/screens/messages/messagesAnswer";
 import { backend } from "@/services";
 import { POLICY_COPY, POLICY_OPTIONS } from "@/shared/groupCreationCopy";
 import type { GroupCreationPolicy } from "@/shared/groupCreation";
+import { POLICY_COPY as INVITE_COPY, POLICY_OPTIONS as INVITE_OPTIONS } from "@/shared/inviteLinkPolicyCopy";
+import type { InviteLinkPolicy } from "@/shared/invites";
 import {
   PRAYER_RETENTION_OPTIONS,
   PRAYER_RETENTION_PERIODS,
@@ -82,6 +85,13 @@ function GroupSettings({ viewer, onNotice, reads, groups }: NoticeProps & { grou
     onNotice,
     reads,
   });
+  const inviteLinks = useSettingSave<InviteLinkPolicy>(groups.inviteLinks, {
+    write: (next) => backend.saveInviteLinkPolicy(viewer, next),
+    saved: (next) => INVITE_COPY[next].saved,
+    action: "save the invite link setting",
+    onNotice,
+    reads,
+  });
   return (
     <>
       <Card>
@@ -104,6 +114,17 @@ function GroupSettings({ viewer, onNotice, reads, groups }: NoticeProps & { grou
       />
       <Text variant="callout" color={colors.muted}>
         {POLICY_COPY[policy.value].description}
+      </Text>
+      <ChoiceRows
+        title="Invite links"
+        options={INVITE_OPTIONS}
+        value={inviteLinks.value}
+        disabled={inviteLinks.saving}
+        onChange={(next) => void inviteLinks.save(next)}
+        testID="settings-invite-links"
+      />
+      <Text variant="callout" color={colors.muted}>
+        {INVITE_COPY[inviteLinks.value].description}
       </Text>
     </>
   );
@@ -174,6 +195,32 @@ function PrayerSetting({ viewer, onNotice, reads, retention }: NoticeProps & { r
   );
 }
 
+function MessagesSetting({ viewer, onNotice, reads, on }: NoticeProps & { on: boolean }) {
+  const { value, saving, save } = useSettingSave(on, {
+    write: async (next) => {
+      const result = await backend.saveMessagesEnabled(viewer, next);
+      if (result.ok) messagesSettingSaved(viewer, next);
+      return result;
+    },
+    saved: (next) => (next ? "Messages are now on." : "Messages are now off."),
+    action: "update the setting",
+    onNotice,
+    reads,
+  });
+  return (
+    <Card>
+      <SwitchRow
+        label="Messages"
+        detail="Lets members send direct messages and use chats in the phone app. When off, nobody can send a message."
+        value={value}
+        disabled={saving}
+        onChange={(next) => void save(next)}
+        testID="settings-messages"
+      />
+    </Card>
+  );
+}
+
 function Settings({
   data,
   onNotice,
@@ -205,6 +252,11 @@ function Settings({
         ) : (
           <GroupSettings viewer={viewer} onNotice={onNotice} reads={reads} groups={data.groups} />
         )}
+      </Section>
+      <Section title="Roles">
+        <RowGroup>
+          <Row label="Role changes" onPress={() => router.push("/profile/admin/role-changes" as Href)} testID="settings-role-changes" />
+        </RowGroup>
       </Section>
       <Section title="Giving">
         {data.stewardsCanManage === null ? (
@@ -238,6 +290,13 @@ function Settings({
           failed("prayer", "the prayer request setting")
         ) : (
           <PrayerSetting viewer={viewer} onNotice={onNotice} reads={reads} retention={data.prayerRetention} />
+        )}
+      </Section>
+      <Section title="Messages">
+        {data.messagesOn === null ? (
+          failed("messages", "the messages setting")
+        ) : (
+          <MessagesSetting viewer={viewer} onNotice={onNotice} reads={reads} on={data.messagesOn} />
         )}
       </Section>
     </>

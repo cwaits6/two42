@@ -11,7 +11,7 @@ const ONE = { stored: "https://project.supabase.co/storage/v1/object/public/avat
 const TWO = { stored: "https://project.supabase.co/storage/v1/object/public/avatars/o/families/f/photo.jpg", label: "Photo of Mockingham household" };
 
 describe("PhotoViewer", () => {
-  beforeEach(() => link.mockImplementation((stored) => (stored ? `signed:${stored}` : null)));
+  beforeEach(() => link.mockReset().mockImplementation((stored) => (stored ? `signed:${stored}` : null)));
 
   it("renders nothing while it is not visible", async () => {
     await render(<PhotoViewer photos={[ONE]} visible={false} onClose={jest.fn()} />);
@@ -23,6 +23,14 @@ describe("PhotoViewer", () => {
     await render(<PhotoViewer photos={[ONE]} visible onClose={jest.fn()} />);
     expect(link).toHaveBeenLastCalledWith(ONE.stored);
     expect(screen.getByLabelText("Photo of Henry Mockingham").props.source).toEqual([{ uri: `signed:${ONE.stored}` }]);
+  });
+
+  it("shows a photo that has its own link without caching it or asking for a stored one", async () => {
+    await render(<PhotoViewer photos={[{ link: "https://signed/0", label: "Photo 1" }]} visible onClose={jest.fn()} />);
+    const photo = screen.getByLabelText("Photo 1");
+    expect(photo.props.source).toEqual([{ uri: "https://signed/0" }]);
+    expect(photo.props.cachePolicy).toBe("none");
+    expect(link.mock.calls.every(([stored]) => stored === undefined)).toBe(true);
   });
 
   it("closes from a labeled Close button at least 44 points across", async () => {

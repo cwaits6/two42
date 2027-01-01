@@ -1,11 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
+import { failureMessage } from "@/shared/errorCopy";
 import { SIGNED_URL_TTL_SECONDS, groupPathsByBucket, orgObjectPath, relObjectPath } from "@/shared/storagePaths";
 
 import type { WriteResult } from "./backend";
+import type { HouseholdPhotoSaved } from "./churchHouseholdsBackend";
 
 const ROUTE = "/profile/edit";
+const HOUSEHOLD_ROUTE = "/profile/admin/households/[id]";
 
 /** Signed links for stored photo values, by the stored value; a value that did not sign is absent. */
 export type SignPhotos = (stored: string[]) => Promise<Map<string, string>>;
@@ -166,17 +169,21 @@ const REMOVE_FAILED = "Couldn't remove the photo. Try again.";
 const AVATARS = "avatars";
 
 /**
- * The member's own photo key, `<org>/profiles/<id>/avatar.jpg`. The org is
- * resolved per call, as the web app's uploadImage() does, so a key is never
- * built for a church the member has since left; null when it can't be.
+ * The signed-in member's church. Resolved per call, as the web app's
+ * uploadImage() does, so a key is never built for a church the member has
+ * since left; null when it can't be.
  */
-async function ownPhotoKey(client: SupabaseClient, userId: string): Promise<string | null> {
+async function requestOrg(client: SupabaseClient, route: string): Promise<string | null> {
   const { data, error } = await client.rpc("app_request_org_id");
-  if (error || typeof data !== "string" || !data) {
-    logError("Photo church lookup failed", error ?? { code: "no_org" }, { route: ROUTE, step: "app_request_org_id" });
-    return null;
-  }
-  return `${orgObjectPath(data, relObjectPath("profiles", userId, "avatar"))}.jpg`;
+  if (!error && typeof data === "string" && data) return data;
+  logError("Photo church lookup failed", error ?? { code: "no_org" }, { route, step: "app_request_org_id" });
+  return null;
+}
+
+/** The member's own photo key, `<org>/profiles/<id>/avatar.jpg`; null when the church can't be resolved. */
+async function ownPhotoKey(client: SupabaseClient, userId: string): Promise<string | null> {
+  const org = await requestOrg(client, ROUTE);
+  return org && `${orgObjectPath(org, relObjectPath("profiles", userId, "avatar"))}.jpg`;
 }
 
 async function setOwnPhoto(client: SupabaseClient, userId: string, stored: string | null): Promise<boolean> {
@@ -220,4 +227,61 @@ export async function removeOwnPhoto(client: SupabaseClient, userId: string): Pr
   // Already gone, or stored under an older key: the profile no longer points at it either way.
   if ((data?.length ?? 0) === 0) logWarn("Photo delete removed nothing", undefined, { route: ROUTE, step: AVATARS });
   return { ok: true };
+}
+
+const UPLOAD_HOUSEHOLD_FAILED = failureMessage("upload the household photo");
+const REMOVE_HOUSEHOLD_FAILED = failureMessage("remove the household photo");
+
+/** The key the web's Households page uses: `<org>/families/<id>/photo.jpg`. */
+const householdPhotoKey = (org: string, householdId: string) => `${orgObjectPath(org, relObjectPath("families", householdId, "photo"))}.jpg`;
+
+async function setHouseholdPhoto(client: SupabaseClient, org: string, householdId: string, stored: string | null): Promise<boolean> {
+  const { data, error } = await client
+    .from("family_units")
+    .update({ photo_url: stored })
+    .eq("org_id", org)
+    .eq("id", householdId)
+    .select("id");
+  // A refused update matches no rows and reports no error.
+  if (!error && data && data.length > 0) return true;
+  logError("Household photo save failed", error ?? { code: "no_rows" }, { route: HOUSEHOLD_ROUTE, step: "family_units" });
+  return false;
+}
+
+/** Uploads a JPEG as a household's photo, as a church admin, and points the household at it. */
+export async function uploadHouseholdPhoto(client: SupabaseClient, householdId: string, jpeg: ArrayBuffer): Promise<HouseholdPhotoSaved> {
+  const org = await requestOrg(client, HOUSEHOLD_ROUTE);
+  if (!org) return { ok: false, message: UPLOAD_HOUSEHOLD_FAILED };
+  const key = householdPhotoKey(org, householdId);
+  const bucket = client.storage.from(AVATARS);
+  const { error } = await bucket.upload(key, jpeg, { contentType: "image/jpeg", upsert: true, cacheControl: "3600" });
+  if (error) {
+    logError("Household photo upload failed", error, { route: HOUSEHOLD_ROUTE, step: AVATARS });
+    return { ok: false, message: UPLOAD_HOUSEHOLD_FAILED };
+  }
+  const stored = bucket.getPublicUrl(key).data.publicUrl;
+  // The image is already replaced at its key, so a failed update still changes what is shown.
+  return (await setHouseholdPhoto(client, org, householdId, stored))
+    ? { ok: true, stored }
+    : { ok: false, message: UPLOAD_HOUSEHOLD_FAILED, changed: true };
+}
+
+/**
+ * Deletes a household's photo, then clears it from the household, in the web
+ * page's order: cleared first, a failed delete would take away the button
+ * needed to try again. Deleting a missing image is no error, so trying again
+ * is safe.
+ */
+export async function removeHouseholdPhoto(client: SupabaseClient, householdId: string): Promise<WriteResult> {
+  const org = await requestOrg(client, HOUSEHOLD_ROUTE);
+  if (!org) return { ok: false, message: REMOVE_HOUSEHOLD_FAILED };
+  const { data, error } = await client.storage.from(AVATARS).remove([householdPhotoKey(org, householdId)]);
+  if (error) {
+    logError("Household photo delete failed", error, { route: HOUSEHOLD_ROUTE, step: AVATARS });
+    return { ok: false, message: REMOVE_HOUSEHOLD_FAILED };
+  }
+  if ((data?.length ?? 0) === 0) logWarn("Household photo delete removed nothing", undefined, { route: HOUSEHOLD_ROUTE, step: AVATARS });
+  return (await setHouseholdPhoto(client, org, householdId, null))
+    ? { ok: true }
+    : { ok: false, message: REMOVE_HOUSEHOLD_FAILED, changed: true };
 }

@@ -180,6 +180,10 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/timeZones.ts": "components/admin/TimezoneSettings.tsx",
   "shared/usage.ts": "lib/analytics/usage.ts",
   "shared/usageKinds.ts": "lib/analytics/recordUsage.ts",
+  "shared/roleChanges.ts": "lib/admin/roleChanges.ts",
+  "shared/reportCopy.ts": "lib/reports/copy.ts",
+  "shared/reportListCopy.ts": "lib/reports/listCopy.ts",
+  "shared/inviteLinkPolicyCopy.ts": "components/admin/InviteLinkSettings.tsx",
 };
 
 // A new copy needs a row in one of the two lists above and nothing else: every pull request starts

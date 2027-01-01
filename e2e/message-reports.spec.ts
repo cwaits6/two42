@@ -210,6 +210,26 @@ test("a member can't open Reports", async ({ browser, baseURL }) => {
   await context.close();
 });
 
+// The phone app's Reports page reads this route.
+test("the reports route answers a church admin alone, with the page's own report", async ({ browser, baseURL }) => {
+  for (const persona of ["oneGroup", "leadsB"] as const) {
+    const { context, page } = await openAs(browser, baseURL!, persona);
+    const refused = await page.request.get("/api/admin/reports");
+    expect(refused.status(), persona).toBe(403);
+    expect(await refused.text(), persona).not.toContain(REPORTED_TEXT);
+    await context.close();
+  }
+  const { context, page } = await openAs(browser, baseURL!, "admin");
+  const answer = await page.request.get("/api/admin/reports");
+  expect(answer.status()).toBe(200);
+  expect(answer.headers()["cache-control"]).toContain("no-store");
+  const body = await answer.json();
+  const report = body.reports.find((r: { id: string }) => r.id === reportId);
+  expect(report).toMatchObject({ reported_text: REPORTED_TEXT, note: "Not kind", photo_count: 1, earlier: [{ body: EARLIER_TEXT }] });
+  expect(body.photos[reportId]).toHaveLength(1);
+  await context.close();
+});
+
 test("a church admin dismisses a report and it leaves the list", async ({ browser, baseURL }) => {
   const { context, page } = await openAs(browser, baseURL!, "admin");
   await page.goto("/admin/reports");

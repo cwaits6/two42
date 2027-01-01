@@ -1,0 +1,17 @@
+# From one of Church admin's own pages, goes back to the menu and closes it with
+# Done. steps/back-to-tab.yaml would close the menu too on Android, where the
+# menu has a back button of its own.
+appId: app.two42.mobile
+---
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-settings"
+    timeout: 30000
+- tapOn: "Done"
+- runFlow: wait-for-tab.yaml

@@ -3,6 +3,7 @@ import { Alert, type AlertButton } from "react-native";
 
 import type { ChurchSettings } from "@/data/churchSettingsBackend";
 import type { Viewer } from "@/data/types";
+import { messagesSettingSaved } from "@/screens/messages/messagesAnswer";
 import { backend } from "@/services";
 
 import { ChurchSettingsScreen } from "./ChurchSettingsScreen";
@@ -46,6 +47,7 @@ jest.mock("expo-router", () => {
   };
 });
 jest.mock("@/member/MemberContext", () => ({ useViewer: () => mockViewer, useMember: () => ({ viewer: mockViewer, groups: [], reload: mockReloadMember, refreshing: false }) }));
+jest.mock("@/screens/messages/messagesAnswer", () => ({ messagesSettingSaved: jest.fn() }));
 jest.mock("./csvFile", () => ({ pickCsvFile: jest.fn() }));
 jest.mock("@/services", () => ({
   backend: {
@@ -54,6 +56,8 @@ jest.mock("@/services", () => ({
     saveGroupDiscovery: jest.fn(),
     saveGroupCreationPolicy: jest.fn(),
     saveStewardsCanManage: jest.fn(),
+    saveInviteLinkPolicy: jest.fn(),
+    saveMessagesEnabled: jest.fn(),
     saveTimeZone: jest.fn(),
     savePrayerRetention: jest.fn(),
     churchUsage: jest.fn(),
@@ -70,10 +74,11 @@ const alert = jest.spyOn(Alert, "alert");
 
 const settings = (over: Partial<ChurchSettings> = {}): ChurchSettings => ({
   directoryOrgWide: false,
-  groups: { discoveryOn: true, policy: "approval" },
+  groups: { discoveryOn: true, policy: "approval", inviteLinks: "join" },
   stewardsCanManage: true,
   timeZone: "America/Chicago",
   prayerRetention: "off",
+  messagesOn: true,
   failed: {},
   ...over,
 });
@@ -122,7 +127,8 @@ describe("Church settings", () => {
     b.churchSettings.mockResolvedValue(settings({ prayerRetention: 12 }));
     await render(<ChurchSettingsScreen />);
     expect(await screen.findByText("Directory")).toBeTruthy();
-    for (const heading of ["Groups", "Giving", "Events", "Prayer requests"]) expect(screen.getByText(heading)).toBeTruthy();
+    const headings = screen.getAllByRole("header").map((heading) => heading.props.children);
+    expect(headings).toEqual(["Directory", "Groups", "Roles", "Giving", "Events", "Prayer requests", "Messages"]);
     expect(screen.getByLabelText("Time zone, Central Time (Chicago)")).toBeTruthy();
     expect(screen.getByText("A member asks for a group. A church admin approves it.")).toBeTruthy();
     expect(screen.getByLabelText("Delete after 1 year").props.accessibilityState.selected).toBe(true);
@@ -150,13 +156,57 @@ describe("Church settings", () => {
 
   it("saves who can add groups and shows that choice's description", async () => {
     // The read after the save finds the choice saved.
-    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValue(settings({ groups: { discoveryOn: true, policy: "admins" } }));
+    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValue(settings({ groups: { discoveryOn: true, policy: "admins", inviteLinks: "join" } }));
     b.saveGroupCreationPolicy.mockResolvedValue({ ok: true });
     await render(<ChurchSettingsScreen />);
     await fireEvent.press(await screen.findByLabelText("Church admins only"));
     expect(b.saveGroupCreationPolicy).toHaveBeenCalledWith(admin, "admins");
     expect(await screen.findByText("Only church admins add groups.")).toBeTruthy();
     expect(screen.getByText("Only church admins can add groups now.")).toBeTruthy();
+  });
+
+  it("saves what invite links do, in the web's words", async () => {
+    b.churchSettings
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValue(settings({ groups: { discoveryOn: true, policy: "approval", inviteLinks: "ask_admin" } }));
+    b.saveInviteLinkPolicy.mockResolvedValue({ ok: true });
+    await render(<ChurchSettingsScreen />);
+    expect((await screen.findByLabelText("Join right away")).props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByLabelText("Ask a church admin first"));
+    expect(b.saveInviteLinkPolicy).toHaveBeenCalledWith(admin, "ask_admin");
+    expect(await screen.findByText("People who open an invite link now wait for a church admin.")).toBeTruthy();
+    expect(screen.getByText("Someone new who opens an invite link waits in Requests until a church admin approves them.")).toBeTruthy();
+  });
+
+  it("opens Role changes in the app", async () => {
+    b.churchSettings.mockResolvedValue(settings());
+    await render(<ChurchSettingsScreen />);
+    await fireEvent.press(await screen.findByLabelText("Role changes"));
+    expect(mockPush).toHaveBeenCalledWith("/profile/admin/role-changes");
+  });
+
+  it("turns Messages off without asking, and tells the Messages tab once it is saved", async () => {
+    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValue(settings({ messagesOn: false }));
+    let finish: (result: { ok: true }) => void = () => {};
+    b.saveMessagesEnabled.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await render(<ChurchSettingsScreen />);
+    await fireEvent(await screen.findByLabelText("Messages"), "valueChange", false);
+    expect(alert).not.toHaveBeenCalled();
+    expect(messagesSettingSaved).not.toHaveBeenCalled();
+    await act(async () => finish({ ok: true }));
+    expect(b.saveMessagesEnabled).toHaveBeenCalledWith(admin, false);
+    expect(messagesSettingSaved).toHaveBeenCalledWith(admin, false);
+    expect(await screen.findByText("Messages are now off.")).toBeTruthy();
+  });
+
+  it("leaves the Messages tab alone when the save is refused", async () => {
+    b.churchSettings.mockResolvedValue(settings({ messagesOn: false }));
+    b.saveMessagesEnabled.mockResolvedValue({ ok: false, message: "Couldn't update the setting. Try again." });
+    await render(<ChurchSettingsScreen />);
+    await fireEvent(await screen.findByLabelText("Messages"), "valueChange", true);
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn't update the setting. Try again."));
+    expect(messagesSettingSaved).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Messages").props.value).toBe(false);
   });
 
   it("asks before a prayer request period, in the web's words, and saves only when agreed", async () => {

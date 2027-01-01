@@ -12,27 +12,34 @@ import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/states/EmptyState";
 import { failureMessage } from "@/lib/errorCopy";
 import type { OpenReport, RemovedReport } from "@/lib/messages/reports";
-import { displayName, hasName, type NameParts } from "@/lib/names";
-import { deleteLabel, KIND_LABEL, wherePosted, type ReportKind } from "@/lib/reports/copy";
+import { deleteLabel, KIND_LABEL } from "@/lib/reports/copy";
 import type { DeletedContentReport, OpenContentReport } from "@/lib/reports/contentReports";
-
-export function reportedAt(createdAt: string, timeZone: string): string {
-  return new Date(createdAt).toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone,
-  });
-}
-
-/** A person on a report, or `missing` once their account is deleted. */
-function personName(person: NameParts | null, missing: string): string {
-  return person && hasName(person) ? displayName(person) : missing;
-}
-
-const NO_SENDER = "someone no longer in Messages";
+import {
+  ALREADY_CLOSED,
+  ALREADY_DELETED,
+  confirmCopy,
+  contentWhere,
+  contentWriter,
+  DELETE_ACTION,
+  DELETE_MESSAGE_LABEL,
+  DELETED_TOAST,
+  DISMISSED_TOAST,
+  EARLIER_PHOTO,
+  MESSAGE_CONFIRM,
+  MESSAGE_DELETED_TOAST,
+  messagePhotoLabel,
+  messageReportedByLine,
+  missingPhotosLine,
+  NO_OPEN_REPORTS,
+  NO_SENDER,
+  personName,
+  profilePhotoLabel,
+  removedPhotos,
+  removedSubtitle,
+  reportedByLine,
+  resolvedByLine,
+  TEXT_UNAVAILABLE,
+} from "@/lib/reports/listCopy";
 
 interface ReportListProps {
   reports: OpenReport[];
@@ -49,67 +56,17 @@ interface ReportListProps {
   contentPhotos?: Record<string, string>;
 }
 
-/** "Reported by Ana Okafor · Dec 17, 2026, 10:00 AM" */
-function reportedByLine(reporter: OpenContentReport["reporter"], createdAt: string, timeZone: string): string {
-  return `Reported by ${personName(reporter, "a deleted account")} · ${reportedAt(createdAt, timeZone)}`;
-}
-
-function contentWhere(report: Pick<OpenContentReport, "kind" | "group_name" | "parent_title">): string {
-  return wherePosted(report.kind, { groupName: report.group_name, parentTitle: report.parent_title });
-}
-
-/** Who wrote it, as the copy card shows them; a profile's card is the person themselves. */
-function contentWriter(report: Pick<OpenContentReport, "kind" | "author" | "anonymous">): string | null {
-  if (report.kind === "profile") return null;
-  if (report.anonymous) return "Anonymous";
-  return personName(report.author, "A deleted account");
-}
-
-const DELETED_TOAST: Record<ReportKind, string> = {
-  prayer_request: "Request deleted.",
-  prayer_comment: "Comment deleted.",
-  announcement_comment: "Comment deleted.",
-  profile: "Photo deleted.",
-};
-
-const DELETE_ACTION: Record<ReportKind, string> = {
-  prayer_request: "delete the request",
-  prayer_comment: "delete the comment",
-  announcement_comment: "delete the comment",
-  profile: "delete the photo",
-};
-
-function confirmCopy(report: OpenContentReport): { title: string; description: string } {
-  switch (report.kind) {
-    case "prayer_request":
-      return {
-        title: "Delete this prayer request?",
-        description: "It’s deleted with its comments, for everyone who could see it. This can’t be undone.",
-      };
-    case "profile":
-      return {
-        title: "Delete this photo?",
-        description: `${report.text ? `${report.text}’s photo` : "The photo"} is deleted from the directory. The name stays. This can’t be undone.`,
-      };
-    default:
-      return {
-        title: "Delete this comment?",
-        description: "It’s deleted for everyone who could see it. This can’t be undone.",
-      };
-  }
-}
-
 function ContentCopy({ report, photo }: { report: OpenContentReport | DeletedContentReport; photo?: string }) {
   return (
     <ReportedCopy writer={contentWriter(report)} text={report.text} testId="content-copy">
-      {report.text === null && <p className="text-base text-muted-foreground">The text isn’t available.</p>}
+      {report.text === null && <p className="text-base text-muted-foreground">{TEXT_UNAVAILABLE}</p>}
       {photo && (
         <a href={photo} target="_blank" rel="noreferrer">
           {/* A signed link that expires: the image optimizer would cache a copy past it. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={photo}
-            alt={report.text ? `${report.text}’s photo when it was reported` : "The photo when it was reported"}
+            alt={profilePhotoLabel(report.text)}
             className="max-h-72 w-auto max-w-full rounded-md border border-border"
           />
         </a>
@@ -142,7 +99,7 @@ function ReportPhotos({ urls, count }: { urls: string[]; count: number }) {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={url}
-                  alt={`Photo ${index + 1} of ${count} in the reported message`}
+                  alt={messagePhotoLabel(index, count)}
                   className="max-h-72 w-auto max-w-full rounded-md border border-border"
                 />
               </a>
@@ -151,9 +108,7 @@ function ReportPhotos({ urls, count }: { urls: string[]; count: number }) {
         </ul>
       )}
       {missing > 0 && (
-        <p className="text-base text-muted-foreground">
-          {missing === 1 ? "1 photo isn't available." : `${missing} photos aren't available.`}
-        </p>
+        <p className="text-base text-muted-foreground">{missingPhotosLine(missing)}</p>
       )}
     </div>
   );
@@ -169,7 +124,7 @@ function EarlierMessages({ messages }: { messages: OpenReport["earlier"] }) {
           <li key={message.position} className="rounded-md border border-border px-4 py-3" data-testid="earlier-message">
             <p className="text-base font-semibold">{personName(message.sender, NO_SENDER)}</p>
             {message.body && <p className="whitespace-pre-wrap break-words text-lg">{message.body}</p>}
-            {message.has_photo && <p className="text-base text-muted-foreground">Photo, not sent with the report</p>}
+            {message.has_photo && <p className="text-base text-muted-foreground">{EARLIER_PHOTO}</p>}
           </li>
         ))}
       </ol>
@@ -202,7 +157,7 @@ export function ReportList({
         return;
       }
       setClosed((ids) => new Set(ids).add(id));
-      toast.success("Report dismissed.");
+      toast.success(DISMISSED_TOAST);
       router.refresh();
     } catch {
       toast.error(failureMessage("dismiss the report", "network"));
@@ -220,7 +175,7 @@ export function ReportList({
       if (response.status === 404) {
         setClosed((ids) => new Set(ids).add(id));
         setConfirming(null);
-        toast.info("That report was already closed.");
+        toast.info(ALREADY_CLOSED);
         router.refresh();
         return;
       }
@@ -230,7 +185,7 @@ export function ReportList({
       }
       setClosed((ids) => new Set(ids).add(id));
       setConfirming(null);
-      toast.success("Message deleted.");
+      toast.success(MESSAGE_DELETED_TOAST);
       // Other reports on the same message close with it; the refresh drops them.
       router.refresh();
     } catch {
@@ -247,7 +202,7 @@ export function ReportList({
       if (response.status === 404) {
         setClosed((ids) => new Set(ids).add(report.id));
         setConfirmingContent(null);
-        toast.info("That report was already closed.");
+        toast.info(ALREADY_CLOSED);
         router.refresh();
         return;
       }
@@ -258,7 +213,7 @@ export function ReportList({
       const body = (await response.json().catch(() => null)) as { deleted?: boolean } | null;
       setClosed((ids) => new Set(ids).add(report.id));
       setConfirmingContent(null);
-      if (body?.deleted === false) toast.info("It was already deleted. The report is closed.");
+      if (body?.deleted === false) toast.info(ALREADY_DELETED);
       else toast.success(DELETED_TOAST[report.kind]);
       // Other reports on the same post close with it; the refresh drops them.
       router.refresh();
@@ -283,7 +238,7 @@ export function ReportList({
   return (
     <div className="space-y-8">
       {open.length === 0 ? (
-        <EmptyState icon={Flag} message="No open reports." />
+        <EmptyState icon={Flag} message={NO_OPEN_REPORTS} />
       ) : (
         <ul className="space-y-4" aria-label="Open reports">
           {open.map((item) => {
@@ -347,7 +302,7 @@ export function ReportList({
                     <Badge variant="outline">{KIND_LABEL.message}</Badge>
                     <p className="text-xl font-semibold">From {personName(report.sender, NO_SENDER)}</p>
                     <p className="text-base text-muted-foreground">
-                      Reported by {personName(report.reporter, "a deleted account")} on {reportedAt(report.created_at, timeZone)}
+                      {messageReportedByLine(report.reporter, report.created_at, timeZone)}
                     </p>
                   </div>
                   <EarlierMessages messages={report.earlier} />
@@ -379,7 +334,7 @@ export function ReportList({
                         onClick={() => setConfirming(report)}
                       >
                         <Trash2 className="mr-1 h-5 w-5" aria-hidden="true" />
-                        Delete message
+                        {DELETE_MESSAGE_LABEL}
                       </Button>
                     )}
                     <Button
@@ -408,9 +363,7 @@ export function ReportList({
               Removed
             </h2>
             <p className="text-base text-muted-foreground">
-              {deletedContent.length > 0
-                ? "Messages, posts, comments and photos deleted in the last 30 days."
-                : "Messages deleted in the last 30 days."}
+              {removedSubtitle(deletedContent.length > 0)}
             </p>
           </div>
           <ul className="space-y-4" aria-label="Removed messages">
@@ -427,7 +380,7 @@ export function ReportList({
                         </div>
                         <ContentCopy report={report} />
                         <p className="text-base text-muted-foreground" data-testid="removed-by">
-                          Deleted by {personName(report.resolver, "a deleted account")} on {reportedAt(report.resolved_at, timeZone)}
+                          {resolvedByLine("Deleted", report.resolver, report.resolved_at, timeZone)}
                         </p>
                       </CardContent>
                     </Card>
@@ -445,10 +398,10 @@ export function ReportList({
                         {report.reported_text}
                       </blockquote>
                     ) : (
-                      <p className="text-lg">{report.photo_count === 1 ? "A photo" : "Photos"}</p>
+                      <p className="text-lg">{removedPhotos(report.photo_count)}</p>
                     )}
                     <p className="text-base text-muted-foreground" data-testid="removed-by">
-                      Removed by {personName(report.resolver, "a deleted account")} on {reportedAt(report.resolved_at, timeZone)}
+                      {resolvedByLine("Removed", report.resolver, report.resolved_at, timeZone)}
                     </p>
                   </CardContent>
                 </Card>
@@ -464,13 +417,9 @@ export function ReportList({
         onOpenChange={(next) => {
           if (!next) setConfirming(null);
         }}
-        title="Delete this message?"
-        description={
-          <>
-            Everyone in the conversation sees “Removed by the church” in its place. This can’t be undone.
-          </>
-        }
-        confirmLabel="Delete message"
+        title={MESSAGE_CONFIRM.title}
+        description={MESSAGE_CONFIRM.description}
+        confirmLabel={DELETE_MESSAGE_LABEL}
         pendingLabel="Deleting…"
         onConfirm={async () => {
           if (confirming) await remove(confirming.id);

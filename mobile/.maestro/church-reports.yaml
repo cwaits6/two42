@@ -1,0 +1,309 @@
+# Signs in to the demo build as EMAIL, the church admin, and works through the last of Church
+# admin. Reports: a message's report with its note, earlier messages and photos, one photo full
+# screen, Delete message through its question, Dismiss, and what was removed. Church settings:
+# Invite links, Role changes with Show more, and Messages turned off and on, where the Messages
+# tab it started from goes and comes back with the app open. A household: a photo added, replaced
+# and removed. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+# The Messages tab is the open one when Messages is turned off below.
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "backup-offer"
+    timeout: 60000
+- tapOn:
+    id: "backup-not-now"
+    # The page takes no taps for its first moment.
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    notVisible:
+      id: "backup-offer"
+    timeout: 30000
+- runFlow: steps/wait-for-tab.yaml
+- runFlow: steps/church-reports-menu.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-reports"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-1-church-admin
+- tapOn:
+    id: "admin-reports"
+- extendedWaitUntil:
+    visible: "From Owen Testwell"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-reports
+- scrollUntilVisible:
+    element:
+      id: "report-photo-5e000000-0000-0000-0000-000000000001-1"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "report-photo-5e000000-0000-0000-0000-000000000001-1"
+- extendedWaitUntil:
+    visible:
+      id: "photo-viewer-close"
+    timeout: 30000
+- assertVisible:
+    id: "photo-viewer-photo"
+- takeScreenshot: ${SHOT}-3-photo
+- tapOn:
+    id: "photo-viewer-close"
+- extendedWaitUntil:
+    notVisible:
+      id: "photo-viewer-close"
+    timeout: 30000
+# The demo's second photo never arrived.
+- scrollUntilVisible:
+    element:
+      text: "1 photo isn't available\\."
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- scrollUntilVisible:
+    element:
+      id: "report-dismiss-5e000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-4-message-report-end
+- tapOn:
+    id: "report-delete-5e000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    visible: "Delete this message\\?"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-5-delete-confirm
+# The report's own button is also read "Delete message", so take the alert's.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Delete message"
+          below: ".*in its place.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "android:id/button1"
+          text: "Delete message"
+- extendedWaitUntil:
+    notVisible:
+      id: "report-delete-5e000000-0000-0000-0000-000000000001"
+    timeout: 30000
+# The notice is at the top of the page.
+- scrollUntilVisible:
+    element:
+      text: "Message deleted\\."
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-6-message-deleted
+- scrollUntilVisible:
+    element:
+      id: "report-dismiss-5e000000-0000-0000-0000-000000000002"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "report-dismiss-5e000000-0000-0000-0000-000000000002"
+- extendedWaitUntil:
+    notVisible:
+      id: "report-dismiss-5e000000-0000-0000-0000-000000000002"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Report dismissed\\."
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+# The profile's report is the last one open.
+- scrollUntilVisible:
+    element:
+      id: "report-delete-5e000000-0000-0000-0000-000000000005"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-7-profile-report
+# The deleted message is listed under Removed now.
+- scrollUntilVisible:
+    element:
+      text: "Sell your spot for the retreat.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-8-removed
+- runFlow: steps/back.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-settings"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "admin-settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings-directory"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "settings-invite-links-ask_admin"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "settings-invite-links-ask_admin"
+- extendedWaitUntil:
+    visible: "Someone new who opens an invite link waits in Requests until a church admin approves them\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-9-invite-links
+- scrollUntilVisible:
+    element:
+      id: "settings-role-changes"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "settings-role-changes"
+- extendedWaitUntil:
+    visible: "Ethan Placeholder became a leader of Group A\\. By Local Admin on .*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-10-role-changes
+- scrollUntilVisible:
+    element:
+      id: "role-changes-more"
+    direction: DOWN
+    speed: 80
+    timeout: 90000
+    visibilityPercentage: 100
+- tapOn:
+    id: "role-changes-more"
+- extendedWaitUntil:
+    notVisible:
+      id: "role-changes-more"
+    timeout: 30000
+- assertVisible:
+    id: "role-change"
+- takeScreenshot: ${SHOT}-11-role-changes-more
+- runFlow: steps/back.yaml
+- scrollUntilVisible:
+    element:
+      id: "settings-messages"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-messages"
+- scrollUntilVisible:
+    element:
+      text: "Messages are now off\\."
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-12-messages-off
+- runFlow: steps/church-reports-close-menu.yaml
+# The open tab was Messages, so the app goes to Home.
+- assertNotVisible:
+    id: "tab-messages"
+- takeScreenshot: ${SHOT}-13-no-messages-tab
+- runFlow: steps/church-reports-menu.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-settings"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "admin-settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings-directory"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "settings-messages"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-messages"
+- scrollUntilVisible:
+    element:
+      text: "Messages are now on\\."
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- runFlow: steps/church-reports-close-menu.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-messages
+- extendedWaitUntil:
+    visible:
+      id: "messages-row-.*"
+    timeout: 60000
+- takeScreenshot: ${SHOT}-14-messages-tab-back
+# The Sampletons have no photo in the demo.
+- runFlow: steps/church-reports-menu.yaml
+- tapOn:
+    id: "admin-households"
+- extendedWaitUntil:
+    visible: "\\d+ households"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "household-f0000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-f0000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    visible:
+      id: "household-photo-choose"
+    timeout: 30000
+- tapOn: "Add photo"
+- extendedWaitUntil:
+    visible: "Household photo updated\\."
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Replace photo"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-15-household-photo
+- tapOn: "Replace photo"
+- extendedWaitUntil:
+    visible: "Household photo updated\\."
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "household-photo-remove"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- extendedWaitUntil:
+    visible:
+      id: "household-photo-remove"
+      enabled: true
+    timeout: 30000
+- tapOn:
+    id: "household-photo-remove"
+- extendedWaitUntil:
+    visible: "Add photo"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-16-household-photo-removed

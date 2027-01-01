@@ -10,6 +10,9 @@ sources:
   - "lib/messages/reportEmail.ts"
   - "lib/reports/**"
   - "app/api/reports/**"
+  - "mobile/src/screens/churchAdmin/Reports.tsx"
+  - "mobile/src/screens/churchAdmin/ReportCards.tsx"
+  - "mobile/src/data/churchReports.ts"
   - "supabase/migrations/20261231060000_content_reports_and_blocking.sql"
 contentSources:
   - glob: "lib/email/resend.ts"
@@ -18,7 +21,7 @@ contentSources:
 
 **Reports** is a church admin page. It lists what members reported, newest first: messages in [Messages](/docs/use/messages), [prayer requests and their comments](/docs/use/prayer#report-a-request-or-comment), [comments on announcements](/docs/use/announcements#report-a-comment), and a person's profile in the [directory](/docs/use/directory#report-or-block-someone). Open it from **Church admin**, below **Requests**. See [Church admin pages](/docs/administer/church-admin).
 
-Each report has a tag saying what kind it is: **Prayer request**, **Prayer comment**, **Announcement comment**, **Profile** or **Message**. Reports stay on the web; the iPhone app has no Reports page.
+Each report has a tag saying what kind it is: **Prayer request**, **Prayer comment**, **Announcement comment**, **Profile** or **Message**. You can read and close reports on the web or in the iPhone app; see [In the iPhone app](#in-the-iphone-app).
 
 ## What a report on a post or profile shows
 
@@ -86,7 +89,14 @@ A member who reports the same message again doesn't send a second report or a se
 
 The report stays, shown as reported by "a deleted account". The photos and the earlier messages sent with it are deleted.
 
+## In the iPhone app
+
+The two42 iPhone app is in testing with a closed group through TestFlight. Open **Church admin** from the profile menu, then **Reports**, below **Requests**. Only church admins can open it.
+
+It shows the same reports as the web, newest first, with the same details, photos, notes and earlier messages, and **Removed** below them. **Delete message**, **Delete request**, **Delete comment** and **Delete photo** ask first, in the same words as the web, and **Dismiss** doesn't ask. A report you close in the app is closed on the web too, and the other way round. Pull down to check for new reports. Tap a photo to see it full screen.
+
+The app needs a connection to show reports. It reads them from two42 each time you open the page and keeps none of them, and none of their photos, on the phone after you leave it.
+
 ## Coming later
 
-- Reporting a message and blocking a person are not in the iPhone app yet. See [Safety in Messages](/docs/use/safety).
 - A group's leaders can see reports on messages in their group's chat, but not on this page, and they can't delete a message. Reports from a team's or an event's chat go to church admins only.

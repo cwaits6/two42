@@ -10,6 +10,8 @@ sources:
   - "lib/groups/permissionSources.ts"
   - "lib/admin/roleChanges.ts"
   - "app/admin/settings/role-changes/**"
+  - "mobile/src/screens/churchAdmin/RoleChanges.tsx"
+  - "mobile/src/data/roleChanges.ts"
   - "mobile/src/screens/groupSettings/Permissions.tsx"
   - "mobile/src/screens/groupSettings/PermissionsEditor.tsx"
   - "mobile/src/screens/groupSettings/PermissionChoices.tsx"
@@ -169,6 +171,8 @@ two42 keeps a record of who was given what. A church admin reads it; nobody else
 1. Open **Church admin**, then **Church settings**.
 2. Under **Roles**, choose **Role changes**.
 
+It is in the same place on the web and in the iPhone app, and shows the same list.
+
 The list is newest first, 50 at a time, with **Show more** for older ones. Each line says what changed, who did it and when, in the church's time zone, such as "Sam Ortiz became a leader of Young Families." with "By Dana Lee on Dec 10, 2026, 3:04 PM" under it. It records each time someone:
 
 - became or stopped being a leader of a group, including when a group is added with them as its leader
@@ -199,7 +203,7 @@ The record is kept by the database on every change, however it was made: on the 
 
 Some lines say "Not recorded who did this". That means nobody was signed in when the change was made, or the person who made it has since had their account deleted.
 
-The list starts on the day the church got this version, with nothing from before it. It doesn't record changes to who is a church admin or a team lead. Deleting a group removes its lines, and deleting a person's account removes the lines about them. **Role changes** is on the web only.
+The list starts on the day the church got this version, with nothing from before it. It doesn't record changes to who is a church admin or a team lead. Deleting a group removes its lines, and deleting a person's account removes the lines about them.
 
 ## Team leads
 

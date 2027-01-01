@@ -13,6 +13,8 @@ import {
   saveDirectoryVisibility,
   saveGroupCreationPolicy,
   saveGroupDiscovery,
+  saveInviteLinkPolicy,
+  saveMessagesEnabled,
   savePrayerRetention,
   saveStewardsCanManage,
   saveTimeZone,
@@ -28,6 +30,8 @@ const ORG_ROW = {
   directory_visibility: "org",
   group_discovery: true,
   group_creation_policy: "admins",
+  invite_link_policy: "ask_admin",
+  messages_enabled: true,
   timezone: "America/Chicago",
   prayer_request_retention_months: 12,
 };
@@ -51,10 +55,11 @@ describe("readChurchSettings", () => {
     const { client, statements } = pagingClient((s) => (s.table === "organizations" ? ok(ORG_ROW) : ok({ value: "admins" })));
     await expect(readChurchSettings(client, viewer)).resolves.toEqual({
       directoryOrgWide: true,
-      groups: { discoveryOn: true, policy: "admins" },
+      groups: { discoveryOn: true, policy: "admins", inviteLinks: "ask_admin" },
       stewardsCanManage: false,
       timeZone: "America/Chicago",
       prayerRetention: 12,
+      messagesOn: true,
       failed: {},
     });
     const [org, giving] = statements;
@@ -76,8 +81,8 @@ describe("readChurchSettings", () => {
   it("fails each section on its own read, never guessing a value", async () => {
     const { client } = pagingClient((s) => (s.table === "organizations" ? failed() : ok({ value: "stewards" })));
     const read = await readChurchSettings(client, viewer);
-    expect(read).toMatchObject({ directoryOrgWide: null, groups: null, timeZone: null, prayerRetention: null, stewardsCanManage: true });
-    expect(Object.keys(read.failed).sort()).toEqual(["directory", "groups", "prayer", "timeZone"]);
+    expect(read).toMatchObject({ directoryOrgWide: null, groups: null, timeZone: null, prayerRetention: null, messagesOn: null, stewardsCanManage: true });
+    expect(Object.keys(read.failed).sort()).toEqual(["directory", "groups", "messages", "prayer", "timeZone"]);
 
     const giving = pagingClient((s) => (s.table === "organizations" ? ok(ORG_ROW) : failed()));
     const second = await readChurchSettings(giving.client, viewer);
@@ -100,6 +105,8 @@ describe("saving a setting", () => {
     ["directory off", (c) => saveDirectoryVisibility(c, viewer, false), "organizations", { directory_visibility: "shared_groups" }, "Couldn't change who can see the directory. Try again."],
     ["discovery", (c) => saveGroupDiscovery(c, viewer, false), "organizations", { group_discovery: false }, "Couldn't update the setting. Try again."],
     ["who adds groups", (c) => saveGroupCreationPolicy(c, viewer, "open"), "organizations", { group_creation_policy: "open" }, "Couldn't save who can add groups. Try again."],
+    ["invite links", (c) => saveInviteLinkPolicy(c, viewer, "ask_admin"), "organizations", { invite_link_policy: "ask_admin" }, "Couldn't save the invite link setting. Try again."],
+    ["messages", (c) => saveMessagesEnabled(c, viewer, false), "organizations", { messages_enabled: false }, "Couldn't update the setting. Try again."],
     ["time zone", (c) => saveTimeZone(c, viewer, "Europe/London"), "organizations", { timezone: "Europe/London" }, "Couldn't save the time zone. Try again."],
     ["prayer period", (c) => savePrayerRetention(c, viewer, 6), "organizations", { prayer_request_retention_months: 6 }, "Couldn't save the prayer request setting. Try again."],
     ["prayer kept", (c) => savePrayerRetention(c, viewer, "off"), "organizations", { prayer_request_retention_months: null }, "Couldn't save the prayer request setting. Try again."],

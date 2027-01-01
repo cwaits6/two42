@@ -109,7 +109,9 @@ import { createDemoSupper, seedDemoSupper } from "./supperClub";
 import { createDemoSupperLeader } from "./supperLeader";
 import { createDemoAnnouncementResponses } from "./announcementResponses";
 import { createDemoLinks } from "./links";
-import { createDemoMessages } from "./messages";
+import { createDemoMessages, demoMessages } from "./messages";
+import { createDemoChurchReports } from "./churchReports";
+import { createDemoRoleChanges } from "./roleChanges";
 import { createDemoSafety } from "./messagesSafety";
 import { createDemoPasskeys } from "./passkeys";
 import { createDemoContentReports } from "./contentReports";
@@ -871,6 +873,8 @@ export function createDemoBackend(): Backend {
   const claims = new Map<string, string>();
   const setupFinished = new Set<string>();
   const addedHouseholds = new Map<string, string>();
+  /** Household photos a church admin picked or removed. */
+  const householdPhotos = new Map<string, "picked" | null>();
   /** Households a church admin deleted. */
   const deletedHouseholds = new Set<string>();
   const anniversaries = new Map<string, { month: number | null; day: number | null; year: number | null }>();
@@ -1486,8 +1490,10 @@ export function createDemoBackend(): Backend {
     },
     DEMO_ADMIN_ID,
   );
+  const isAdmin = () => !!state.session && me().id === DEMO_ADMIN_ID;
   // Joined means an account that signs in; someone a leader added without one has an address but hasn't joined.
   const churchSettings = createDemoChurchSettings({
+    messages: demoMessages,
     memberEmails: () => [
       ...everyone().filter(signsIn).map(emailOf),
       ...churchAdmin.ownAccounts().map((id) => churchAdmin.ownAccount(id)?.email ?? null),
@@ -1919,7 +1925,7 @@ export function createDemoBackend(): Backend {
                 ...found,
                 ...householdEdits.get(id),
               };
-              return { id, family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year };
+              return { id, family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year, photo_url: demoStoredHouseholdPhoto(id, householdPhotos) };
             }),
         membersIn: (householdId) => membersIn(householdId).map((id) => ({ id, ...named(id) })),
         listedIn: (householdId) =>
@@ -1949,6 +1955,7 @@ export function createDemoBackend(): Backend {
           if (addedHouseholds.has(id)) addedHouseholds.set(id, payload.family_name ?? "");
         },
         remove: removeHousehold,
+        setPhoto: (id, photo) => demoStoredHouseholdPhoto(id, householdPhotos.set(id, photo)),
         addPerson(householdId, person) {
           addedPeople.push({
             householdId,
@@ -1972,9 +1979,11 @@ export function createDemoBackend(): Backend {
         },
         removePerson: (personId) => removedPeople.add(personId),
       },
-      () => !!state.session && me().id === DEMO_ADMIN_ID,
+      isAdmin,
     ),
     ...churchSettings,
+    ...createDemoChurchReports({ isAdmin, photo: () => demoMessagePhoto()?.uri ?? null }),
+    ...createDemoRoleChanges(),
     ...account,
     auth,
     passkeys,
@@ -2361,7 +2370,7 @@ export function createDemoBackend(): Backend {
       return DEMO_HOUSEHOLDS.filter((h) => ids.has(h.id) && !deletedHouseholds.has(h.id)).map((h) => ({
         ...h,
         address_line2: null,
-        photo_url: demoStoredHouseholdPhoto(h.id),
+        photo_url: demoStoredHouseholdPhoto(h.id, householdPhotos),
         phone_profile_id: null,
         ...householdEdits.get(h.id),
         people: peopleIn(h.id),
@@ -2389,7 +2398,7 @@ export function createDemoBackend(): Backend {
       const details = {
         ...own,
         address_line2: null,
-        photo_url: demoStoredHouseholdPhoto(own.id),
+        photo_url: demoStoredHouseholdPhoto(own.id, householdPhotos),
         phone_profile_id: null,
         anniversary_month: anniversary?.month ?? null,
         anniversary_day: anniversary?.day ?? null,
@@ -2485,7 +2494,7 @@ export function createDemoBackend(): Backend {
           return {
             ...h,
             address_line2: null,
-            photo_url: demoStoredHouseholdPhoto(h.id),
+            photo_url: demoStoredHouseholdPhoto(h.id, householdPhotos),
             phone_profile_id: null,
             anniversary_month: anniversary?.month ?? null,
             anniversary_day: anniversary?.day ?? null,
@@ -2576,7 +2585,7 @@ export function createDemoBackend(): Backend {
       ).sort((a, b) => Number(!a.viewer_role) - Number(!b.viewer_role) || a.name.localeCompare(b.name));
     },
 
-    photoLinks: async (stored) => new Map([...demoPhotoLinks(stored), ...coverPhoto.links(stored)]),
+    photoLinks: async (stored) => new Map([...demoPhotoLinks(stored, householdPhotos), ...coverPhoto.links(stored)]),
 
     async uploadOwnPhoto(viewer) {
       const stored = `https://demo.invalid/storage/v1/object/public/avatars/${ORG}/profiles/${viewer.userId}/avatar.jpg`;
@@ -2627,7 +2636,7 @@ export function createDemoBackend(): Backend {
         printedOn: printedDate(churchDay(new Date(), ZONE)),
       });
       const links = withPhotos
-        ? demoPhotoLinks(list.entries.flatMap((e) => [e.householdPhoto, ...e.people.map((p) => p.photo)]).filter((v): v is string => !!v))
+        ? demoPhotoLinks(list.entries.flatMap((e) => [e.householdPhoto, ...e.people.map((p) => p.photo)]).filter((v): v is string => !!v), householdPhotos)
         : new Map<string, string>();
       for (const entry of list.entries) {
         entry.householdPhoto = (entry.householdPhoto && links.get(entry.householdPhoto)) || null;

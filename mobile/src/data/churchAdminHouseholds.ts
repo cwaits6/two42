@@ -21,13 +21,14 @@ import type {
   ListedPersonSaved,
 } from "./churchHouseholdsBackend";
 import { callWeb, field, text, type WebAnswer } from "./householdWrites";
+import { removeHouseholdPhoto, uploadHouseholdPhoto } from "./photos";
 import type { Viewer } from "./types";
 
 const HOUSEHOLDS = "/profile/admin/households";
 const HOUSEHOLD = "/profile/admin/households/[id]";
 
 const HOUSEHOLD_COLUMNS =
-  "id, family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year";
+  "id, family_name, address_line1, address_line2, city, state, postal_code, phone_home, phone_profile_id, anniversary_month, anniversary_day, anniversary_year, photo_url";
 const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, claimed_profile_id, listed_as_adult";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
@@ -222,6 +223,8 @@ export function createSupabaseChurchHouseholds(client: SupabaseClient): ChurchHo
     adminHousehold: (viewer, householdId) => readAdminHousehold(client, viewer, householdId),
     saveAdminHousehold: (viewer, householdId, payload) => saveAdminHousehold(client, viewer, householdId, payload),
     deleteAdminHousehold: (viewer, householdId) => deleteAdminHousehold(client, viewer, householdId),
+    uploadHouseholdPhoto: (householdId, jpeg) => uploadHouseholdPhoto(client, householdId, jpeg),
+    removeHouseholdPhoto: (householdId) => removeHouseholdPhoto(client, householdId),
     addListedPerson: (householdId, person) => addListedPerson(client, householdId, person),
     saveListedPerson: (personId, person) => saveListedPerson(client, personId, person),
     removeListedPerson: (person) => removeListedPerson(client, person),

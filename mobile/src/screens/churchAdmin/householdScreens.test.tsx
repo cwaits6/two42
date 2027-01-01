@@ -2,9 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { ActionSheetIOS, Alert, type AlertButton } from "react-native";
 
 import type { ChurchHousehold, ChurchHouseholdDetail, ListedPerson } from "@/data/churchHouseholdsBackend";
+import { photoLinks } from "@/data/photoLinks";
 import type { Viewer } from "@/data/types";
+import { pickHouseholdJpeg } from "@/screens/pickPhoto";
 import { backend } from "@/services";
-import { openWeb } from "@/shared/openWeb";
 
 import { Household } from "./Household";
 import { HouseholdForm } from "./HouseholdForm";
@@ -47,7 +48,8 @@ jest.mock("@/member/MemberContext", () => ({
   useViewer: () => mockViewer,
   useMember: () => ({ viewer: mockViewer, groups: [], reload: jest.fn() }),
 }));
-jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn(async () => {}) }));
+jest.mock("@/data/photoLinks", () => ({ photoLinks: { forget: jest.fn() }, usePhotoLink: (stored?: string | null) => (stored ? `signed:${stored}` : null) }));
+jest.mock("@/screens/pickPhoto", () => ({ pickHouseholdJpeg: jest.fn() }));
 jest.mock("@/services", () => ({
   backend: {
     adminHouseholds: jest.fn(),
@@ -57,6 +59,8 @@ jest.mock("@/services", () => ({
     addListedPerson: jest.fn(),
     saveListedPerson: jest.fn(),
     removeListedPerson: jest.fn(),
+    uploadHouseholdPhoto: jest.fn(),
+    removeHouseholdPhoto: jest.fn(),
     hasOpenInvite: jest.fn(),
   },
 }));
@@ -79,6 +83,7 @@ const household = (overrides: Partial<ChurchHousehold> = {}): ChurchHousehold =>
   anniversary_month: null,
   anniversary_day: null,
   anniversary_year: null,
+  photo_url: null,
   members: [{ id: "p1", first_name: "Ann", last_name: "Lee", preferred_name: null, suffix: null }],
   ...overrides,
 });
@@ -177,15 +182,13 @@ describe("A household", () => {
     );
   });
 
-  it("shows its members, the people listed without an account, and the photo on the web", async () => {
+  it("shows its members and the people listed without an account", async () => {
     b.adminHousehold.mockResolvedValue(detail());
     await render(<Household householdId="h1" />);
     await fireEvent.press(await screen.findByLabelText("Ann Lee"));
     expect(mockPush).toHaveBeenCalledWith("/profile/admin/members/p1");
     expect(screen.getByLabelText("Sam Lee, Spouse · March 14")).toBeTruthy();
     expect(screen.queryByText("LISTED WITH AN ACCOUNT")).toBeNull();
-    await fireEvent.press(screen.getByLabelText("Household photo, On the web"));
-    expect(openWeb).toHaveBeenCalledWith("/admin/families");
     await fireEvent.press(screen.getByText("Edit household"));
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/profile/admin/households/form", params: { id: "h1" } });
   });
@@ -386,5 +389,81 @@ describe("household rules", () => {
     expect(listedPersonInput({ ...form, first_name: "", birth_day: "40" }, null)).toEqual({
       errors: expect.objectContaining({ first_name: "Enter a first name.", birth_day: expect.any(String) }),
     });
+  });
+});
+
+describe("a household's photo", () => {
+  const jpeg = new ArrayBuffer(4);
+  const withPhoto = (photo_url: string | null) => detail({ household: household({ photo_url }) });
+  const pick = jest.mocked(pickHouseholdJpeg);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockViewer = admin;
+  });
+
+  it("is added from the phone's library, and shows once it is saved", async () => {
+    b.adminHousehold.mockResolvedValueOnce(withPhoto(null)).mockResolvedValue(withPhoto("photo"));
+    pick.mockResolvedValue(jpeg);
+    b.uploadHouseholdPhoto.mockResolvedValue({ ok: true, stored: "photo" });
+    await render(<Household householdId="h1" />);
+    expect(await screen.findByText("Shown on the household's directory card in place of individual avatars.")).toBeTruthy();
+    expect(screen.queryByText("Remove photo")).toBeNull();
+    await fireEvent.press(screen.getByText("Add photo"));
+    expect(b.uploadHouseholdPhoto).toHaveBeenCalledWith("h1", jpeg);
+    expect(await screen.findByText("Household photo updated.")).toBeTruthy();
+    // A failed signing held from when there was no photo would hide the new one.
+    expect(photoLinks.forget).toHaveBeenCalledWith("photo");
+    expect(await screen.findByText("Replace photo")).toBeTruthy();
+    expect(screen.getByTestId("household-photo", { includeHiddenElements: true }).props.source).toEqual([{ uri: "signed:photo" }]);
+  });
+
+  it("is removed without a question, as on the web", async () => {
+    b.adminHousehold.mockResolvedValueOnce(withPhoto("photo")).mockResolvedValue(withPhoto(null));
+    b.removeHouseholdPhoto.mockResolvedValue({ ok: true });
+    const alert = answerAlerts("Cancel");
+    alert.mockClear();
+    await render(<Household householdId="h1" />);
+    await fireEvent.press(await screen.findByText("Remove photo"));
+    expect(alert).not.toHaveBeenCalled();
+    expect(b.removeHouseholdPhoto).toHaveBeenCalledWith("h1");
+    expect(await screen.findByText("Household photo removed.")).toBeTruthy();
+    expect(photoLinks.forget).toHaveBeenCalledWith("photo");
+    expect(await screen.findByText("Add photo")).toBeTruthy();
+  });
+
+  it("changes nothing when no photo is picked", async () => {
+    b.adminHousehold.mockResolvedValue(withPhoto("photo"));
+    pick.mockResolvedValue(null);
+    await render(<Household householdId="h1" />);
+    await fireEvent.press(await screen.findByText("Replace photo"));
+    await waitFor(() => expect(screen.getByLabelText("Replace photo")).toBeEnabled());
+    expect(b.uploadHouseholdPhoto).not.toHaveBeenCalled();
+    expect(b.adminHousehold).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds both buttons while a photo uploads", async () => {
+    b.adminHousehold.mockResolvedValue(withPhoto("photo"));
+    pick.mockResolvedValue(jpeg);
+    b.uploadHouseholdPhoto.mockReturnValue(new Promise(() => {}));
+    await render(<Household householdId="h1" />);
+    await fireEvent.press(await screen.findByText("Replace photo"));
+    expect(screen.getByLabelText("Uploading…")).toBeDisabled();
+    expect(screen.getByLabelText("Remove photo")).toBeDisabled();
+  });
+
+  it("says why it failed, and reads again only when something changed", async () => {
+    b.adminHousehold.mockResolvedValue(withPhoto("photo"));
+    pick.mockRejectedValueOnce(new Error("unreadable"));
+    await render(<Household householdId="h1" />);
+    await fireEvent.press(await screen.findByText("Replace photo"));
+    expect(await screen.findByText("Couldn't upload the household photo. Try again.")).toBeTruthy();
+    expect(b.adminHousehold).toHaveBeenCalledTimes(1);
+
+    b.removeHouseholdPhoto.mockResolvedValue({ ok: false, message: "Couldn't remove the household photo. Try again.", changed: true });
+    await fireEvent.press(screen.getByText("Remove photo"));
+    expect(await screen.findByText("Couldn't remove the household photo. Try again.")).toBeTruthy();
+    expect(b.adminHousehold).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Remove photo")).toBeTruthy();
   });
 });
