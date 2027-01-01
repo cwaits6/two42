@@ -1,4 +1,4 @@
-import { act, cleanup, render } from "@testing-library/react-native";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactElement } from "react";
 
 import Directory from "@/app/(member)/g/[groupId]/directory/index";
@@ -154,3 +154,41 @@ const read = (name: keyof Backend) => jest.spyOn(backend, name as never) as unkn
 export const waiting = (name: keyof Backend) => read(name).mockImplementation(() => new Promise(() => {}));
 export const failing = (name: keyof Backend) => read(name).mockImplementation(async () => Promise.reject(new ReadError("ABCD2345")));
 export const answering = (name: keyof Backend, answer: unknown) => read(name).mockResolvedValue(answer);
+
+const settle = () => act(async () => {});
+
+/** The member's own entry, with a birthday they can hide. */
+export function openOwnBirthday() {
+  answering("liveDirectory", {
+    mode: "live",
+    unavailable: false,
+    people: { [SELF]: { birthday: { state: "shown", value: { month: 4, day: 4 } } } },
+    households: {},
+    children: {},
+    canHide: { person: SELF, household: null },
+  });
+  return open("own entry");
+}
+
+/** Directory taps the server refuses, each of which only a message can tell the member. */
+export const REFUSED_TAPS: [what: string, message: string, tap: (message: string) => Promise<unknown>][] = [
+  ["hiding a birthday", "Couldn't hide that. Try again.", async (message) => {
+    await openOwnBirthday();
+    answering("setLiveHidden", { ok: false, message });
+    await fireEvent.press(screen.getByLabelText("Don't show: birthday"));
+    await settle();
+    expect(backend.setLiveHidden).toHaveBeenCalledWith("birthday", true);
+  }],
+  ["joining a group", "Couldn't join the group. Try again.", async (message) => {
+    answering("directoryGroups", [
+      { id: "g-open", name: "Sample Open Group", description: null, is_private: false, join_policy: "open", member_count: 3, viewer_role: null, request_status: null },
+    ]);
+    answering("joinGroup", { ok: false, message });
+    await open("Directory");
+    await fireEvent.press(screen.getByTestId("directory-view-groups"));
+    await settle();
+    await fireEvent.press(screen.getByText("Sample Open Group"));
+    await settle();
+    expect(backend.joinGroup).toHaveBeenCalledWith("g-open");
+  }],
+];

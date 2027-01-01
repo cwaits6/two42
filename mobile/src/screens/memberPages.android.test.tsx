@@ -11,7 +11,7 @@ import { PASSKEY_COPY } from "./passkeys/passkeyCopy";
 import { pickSquareJpeg } from "./pickPhoto";
 import { REPORT_THANKS } from "./ReportContent";
 import { drawnNow } from "./firstRunPages.testkit";
-import { SELF, shell } from "./memberPages.mocks";
+import { shell } from "./memberPages.mocks";
 import {
   answering,
   CHILD_LOSS,
@@ -23,6 +23,8 @@ import {
   open,
   opened,
   openListedAdult,
+  openOwnBirthday,
+  REFUSED_TAPS,
   resetPages,
   signInMember,
   viewer,
@@ -316,6 +318,11 @@ describe("a message", () => {
     expect(toggle().props.on ?? toggle().props.value).toBe(before);
   });
 
+  it.each(REFUSED_TAPS)("says %s failed, and closes on Back", async (_what, message, tap) => {
+    await tap(message);
+    expect(alert.mock.calls).toEqual([[message, undefined, undefined, { cancelable: true }]]);
+  });
+
   it("leaves the finished report whether it is closed with OK or with Back", async () => {
     spyOn("reportContent");
     await open("Report");
@@ -341,6 +348,23 @@ describe("a message", () => {
     await act(async () => options!.onDismiss!());
     expect(session.forgetHere).toHaveBeenCalledTimes(1);
   });
+});
+
+it("locks every notification switch while a change is being saved", async () => {
+  let answer: (result: object) => void = () => {};
+  const saved = spyOn("saveNoticeChoice").mockImplementation(() => new Promise((done) => (answer = done)));
+  await open("Notifications");
+  const switches = () => screen.container.queryAll((view) => /switch/i.test(view.type));
+  const locked = () => switches().map((view) => view.props.disabled ?? view.props.enabled === false);
+  const count = switches().length;
+  expect(count).toBeGreaterThan(12);
+  expect(locked()).toEqual(Array(count).fill(false));
+  await fireEvent(screen.getByTestId("notice-push_new_events"), "valueChange", false);
+  await settle();
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(locked()).toEqual(Array(count).fill(true));
+  await act(async () => answer({ ok: true }));
+  expect(locked()).toEqual(Array(count).fill(false));
 });
 
 describe("a message too long for a dialog's title at the largest text on a small phone", () => {
@@ -609,17 +633,7 @@ describe("the largest text on a small phone", () => {
       await open("Add a member");
       await searchForRiley();
     }],
-    ["the member's own entry", "Birthday — April 4", "Don't show: birthday", () => {
-      answering("liveDirectory", {
-        mode: "live",
-        unavailable: false,
-        people: { [SELF]: { birthday: { state: "shown", value: { month: 4, day: 4 } } } },
-        households: {},
-        children: {},
-        canHide: { person: SELF, household: null },
-      });
-      return open("own entry");
-    }],
+    ["the member's own entry", "Birthday — April 4", "Don't show: birthday", openOwnBirthday],
   ])("puts the button under the words in %s", async (_where, words, button, draw) => {
     await draw();
     const text = above(screen.getByText(words))[0];
