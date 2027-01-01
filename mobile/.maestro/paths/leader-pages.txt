@@ -1,0 +1,4 @@
+# The leader pages' own screens have rows in run-devices.sh, which are read
+# first and give the groups of their areas. This is the list of the pages that
+# follow dark mode on Android.
+leader-pages|mobile/src/member/modePages*

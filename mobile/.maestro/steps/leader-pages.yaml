@@ -1,0 +1,491 @@
+# Walks the leader pages of Home, Group settings, Directory, About and
+# Announcements as a group's leader, and takes a screenshot of each. It saves
+# nothing. Every row and button is scrolled into view first, since at the
+# largest text size little fits on a screen. Label members, its Labels sheet
+# and Team permissions are in label-and-team-permissions-pages.yaml, and a team
+# on Teams too, since this leader's group has none. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- scrollUntilVisible:
+    element:
+      id: "todo-join"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-01-home-to-do
+- tapOn:
+    id: "todo-join"
+- scrollUntilVisible:
+    element:
+      text: "Approve .*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-02-requests
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "group-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings-details"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-03-group-settings
+- tapOn:
+    id: "settings-details"
+- scrollUntilVisible:
+    element:
+      id: "details-description"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-04-details
+# The iPhone's color well is the system's; Android's colors are on the page.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element: "Purple"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-04a-details-colors
+- scrollUntilVisible:
+    element:
+      id: "details-reminder-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-05-details-reminder
+- scrollUntilVisible:
+    element:
+      id: "details-group-chat"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-06-details-switches
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "settings-privacy"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-privacy"
+- scrollUntilVisible:
+    element:
+      id: "join-policy-open"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-07-privacy
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "settings-invites"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-invites"
+- extendedWaitUntil:
+    visible: "Add link"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-08-invite-links
+- tapOn: "Add link"
+- scrollUntilVisible:
+    element:
+      id: "invite-expiry-7d"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-09-add-invite-link
+- scrollUntilVisible:
+    element:
+      id: "invite-ask-first"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-10-add-invite-link-end
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "invite-ask-first"
+    timeout: 30000
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "settings-teams"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-teams"
+- extendedWaitUntil:
+    visible: "Greeters, setup and other serving teams in .*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-11-teams
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "settings-labels"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-labels"
+- scrollUntilVisible:
+    element:
+      id: "label-menu-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-12-labels
+- tapOn: "Add label"
+- scrollUntilVisible:
+    element:
+      id: "label-name"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-13-add-label
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element: "Purple"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-13a-add-label-colors
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "label-name"
+    timeout: 30000
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "settings-permissions"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-permissions"
+- scrollUntilVisible:
+    element:
+      id: "permissions-a0000000-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-14-permissions
+- tapOn:
+    id: "permissions-a0000000-.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Permissions for .*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-15-edit-permissions
+- scrollUntilVisible:
+    element:
+      id: "role-Welcomer"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-16-roles
+- scrollUntilVisible:
+    element:
+      id: "permission-members"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-17-each-permission
+- scrollUntilVisible:
+    element:
+      id: "permissions-save"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-18-save-permissions
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible: "Give permissions"
+    timeout: 30000
+- tapOn: "Give permissions"
+- scrollUntilVisible:
+    element:
+      id: "permission-person-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-19-give-permissions
+- runFlow: back.yaml
+- runFlow: back.yaml
+- runFlow:
+    file: ../open-tab.yaml
+    env:
+      TAB: tab-directory
+- extendedWaitUntil:
+    visible: "Add member"
+    timeout: 60000
+- tapOn: "Add member"
+- scrollUntilVisible:
+    element:
+      id: "add-without-account"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-20-add-member
+- tapOn:
+    id: "add-without-account"
+- scrollUntilVisible:
+    element:
+      id: "without-account-first"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-21-add-without-account
+- scrollUntilVisible:
+    element:
+      id: "without-account-phone"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-22-add-without-account-end
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "without-account-phone"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "add-without-account"
+    timeout: 30000
+- tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "add-without-account"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Hannah Loremsworth.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: "Hannah Loremsworth.*"
+- scrollUntilVisible:
+    element:
+      id: "member-menu"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "member-menu"
+- extendedWaitUntil:
+    visible: "Edit member"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-23-member-actions
+- tapOn: "Edit member"
+- scrollUntilVisible:
+    element:
+      id: "member-role-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-24-edit-member
+- scrollUntilVisible:
+    element:
+      id: "member-since-year"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-25-edit-member-since
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "member-since-year"
+    timeout: 30000
+- runFlow: back.yaml
+- runFlow:
+    file: ../open-tab.yaml
+    env:
+      TAB: tab-group
+# Group is still scrolled down to Group settings, under both rows.
+- scrollUntilVisible:
+    element:
+      text: "About"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "About"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 30000
+- tapOn: "Edit"
+- scrollUntilVisible:
+    element:
+      id: "about-summary"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-26-edit-about
+- scrollUntilVisible:
+    element:
+      id: "about-leader-menu-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-27-edit-about-leaders
+- scrollUntilVisible:
+    element:
+      text: "Add member"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Add member"
+- scrollUntilVisible:
+    element:
+      id: "about-add-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-28-about-add-member
+- tapOn:
+    id: "about-add-.*"
+    index: 0
+- scrollUntilVisible:
+    element:
+      id: "about-leader-title"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-29-about-title-and-bio
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      text: "You have unsaved changes."
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-30-edit-about-changed
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Leave without saving\\?"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-31-leave-without-saving
+- tapOn: "Leave without saving"
+- extendedWaitUntil:
+    notVisible: "You have unsaved changes."
+    timeout: 30000
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      text: "Announcements"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Announcements"
+- scrollUntilVisible:
+    element:
+      text: ".*Parking lot repaving next week.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 40
+- tapOn: ".*Parking lot repaving next week.*"
+- scrollUntilVisible:
+    element:
+      text: "React with another emoji"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-32-responses
+- scrollUntilVisible:
+    element:
+      id: "announcement-comment-delete"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-33-responses-comment
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "announcements-drafts"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-34-announcements
+- tapOn:
+    id: "announcements-drafts"
+- scrollUntilVisible:
+    element:
+      id: "draft-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-35-drafts-and-scheduled
+# This leader's one unpublished announcement is scheduled, so its form opens with the date and time.
+- tapOn:
+    id: "draft-.*"
+    index: 0
+- scrollUntilVisible:
+    element:
+      id: "announcement-title"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-36-edit-announcement
+- scrollUntilVisible:
+    element:
+      text: "When to publish"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-37-edit-announcement-when
+- scrollUntilVisible:
+    element:
+      id: "announcement-publish-on"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-38-edit-announcement-date
+- scrollUntilVisible:
+    element:
+      id: "announcement-delete"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-39-edit-announcement-end
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "announcement-delete"
+    timeout: 30000
+- runFlow: back.yaml
+# A new announcement opens with the keyboard up, and its title and Cancel clear of it.
+- extendedWaitUntil:
+    visible: "Add announcement"
+    timeout: 30000
+- tapOn: "Add announcement"
+- extendedWaitUntil:
+    visible:
+      id: "announcement-title"
+    timeout: 30000
+- runFlow: keyboard-open.yaml
+- takeScreenshot: ${SHOT}-40-add-announcement
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "announcement-title"
+    timeout: 30000

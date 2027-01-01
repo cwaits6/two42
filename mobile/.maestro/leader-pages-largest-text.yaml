@@ -1,0 +1,13 @@
+# Signs in to the demo build as EMAIL, a group's leader, and takes a screenshot
+# of each leader page of Home, Group settings, Directory, About and
+# Announcements in light mode. Its group runs it at the largest text size, where
+# nothing on them may be cut off. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: steps/leader-pages.yaml
+    env:
+      SHOT: ${SHOT}
