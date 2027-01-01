@@ -5,12 +5,13 @@ import { StyleSheet, View } from "react-native";
 import type { WriteResult } from "@/data/backend";
 import type { UserRole } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
+import { ChoiceRows } from "@/screens/groupSettings/ChoiceRows";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
+import { AccountActions } from "@/screens/memberAccount/AccountActions";
 import { backend } from "@/services";
 import { ROLE_LABELS, roleLockReason } from "@/shared/memberRoles";
 import { STATUS_LABELS } from "@/shared/memberRows";
 import { displayName } from "@/shared/names";
-import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -21,12 +22,23 @@ import { Text } from "@/ui/Text";
 
 import { deleteMemberHref } from "./DeleteAccountReview";
 import { chooseRole, confirmRoleChange } from "./memberActions";
-import {  } from "@/ui/Icon";
+import { memberAccountChanges, memberAccountNotice } from "./memberNotice";
 
 export const MEMBER_ROUTE = "/profile/admin/members/[id]";
 
 export const memberHref = (id: string) => `/profile/admin/members/${id}` as Href;
 export const editMemberHref = (id: string) => `/profile/admin/members/edit/${id}` as Href;
+
+/** Reads again each time the page is back in front, after a page above it closed. */
+function useRefreshOnReturn(refresh: () => void) {
+  const shown = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (shown.current) refresh();
+      shown.current = true;
+    }, [refresh]),
+  );
+}
 
 /**
  * One person as a church admin sees them: their role, changed only after the web's question, a
@@ -38,17 +50,17 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
   const { state, reload, refresh } = useLoad(() => backend.churchMember(viewer, memberId), [memberId, reread], MEMBER_ROUTE);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
-  // Edit member saves on its own page, which this one is beneath.
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
-  const shown = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current) again.current();
-      shown.current = true;
-    }, []),
+  useRefreshOnReturn(refresh);
+  // Told rather than read on focus: Android's Back can bring this page to the front before the send ends.
+  useEffect(
+    () =>
+      memberAccountChanges.subscribe(() => {
+        const message = memberAccountNotice.take(memberId);
+        if (!message) return;
+        setNotice({ ok: true, message });
+        refresh();
+      }),
+    [memberId, refresh],
   );
 
   if (state.status === "loading") return <Loading rows={2} label="Loading this member" />;
@@ -58,6 +70,12 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
   const name = displayName(member.profile);
   const lockReason = roleLockReason(member.profile.id, viewer.userId, member.adminCount);
   const status = member.role === "pending" ? STATUS_LABELS.pending : member.hasLogin ? null : STATUS_LABELS.noAccount;
+
+  /** Opens a page above this one. A failed send there leaves no message, and the last one would read as its answer. */
+  function open(href: Href) {
+    setNotice(null);
+    router.push(href);
+  }
 
   function change(to: UserRole) {
     if (!member) return;
@@ -128,17 +146,10 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
           <Text variant="body" color={colors.muted}>
             A leader added this member. They cannot sign in, so they have no church role here.
           </Text>
-          <RowGroup>
-            <Row
-              icon="personAdd"
-              label="Invite to two42 or link an account"
-              detail="On the web"
-              onPress={() => void openWeb(`/admin/members/${memberId}`).then(() => refresh())}
-            />
-          </RowGroup>
+          <AccountOptions memberId={memberId} reread={reread} onOpen={open} />
         </Card>
       )}
-      <Button kind="secondary" label="Edit member" onPress={() => router.push(editMemberHref(memberId))} testID="member-edit" />
+      <Button kind="secondary" label="Edit member" onPress={() => open(editMemberHref(memberId))} testID="member-edit" />
       {member.profile.id !== viewer.userId ? (
         <Button
           kind="danger"
@@ -148,6 +159,41 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
         />
       ) : null}
     </View>
+  );
+}
+
+/** Invite to two42 and Link to account, with the group their email names when the member is in several. */
+function AccountOptions({ memberId, reread, onOpen }: { memberId: string; reread: number; onOpen: (href: Href) => void }) {
+  const viewer = useViewer();
+  const { state, reload, refresh } = useLoad(() => backend.memberGroups(viewer, memberId), [memberId, reread], MEMBER_ROUTE);
+  useRefreshOnReturn(refresh);
+  const [chosen, setChosen] = useState<string | null>(null);
+  if (state.status === "loading") return <Loading rows={1} label="Loading this member’s groups" />;
+  if (state.status === "failed") return <Failed what="this member’s groups" reference={state.reference} onRetry={reload} />;
+  const groups = state.data;
+  const group = groups.find((g) => g.id === chosen) ?? groups[0];
+  if (!group) {
+    return (
+      <Text variant="body" color={colors.muted}>
+        Add them to a group to invite them to two42 or link them to an account.
+      </Text>
+    );
+  }
+  const open = (form: "invite" | "link") =>
+    onOpen({ pathname: `/profile/admin/members/${form}/${memberId}`, params: { group: group.id } } as Href);
+  return (
+    <>
+      {groups.length > 1 ? (
+        <ChoiceRows
+          title="Group named in the email"
+          options={groups.map((g) => ({ value: g.id, label: g.name }))}
+          value={group.id}
+          onChange={setChosen}
+          testID="member-account-group"
+        />
+      ) : null}
+      <AccountActions onInvite={() => open("invite")} onLink={() => open("link")} />
+    </>
   );
 }
 

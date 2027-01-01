@@ -105,6 +105,7 @@ import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
+import { createSupabaseMemberAccounts } from "./memberAccounts";
 import { createPhonePasskeys, createSupabaseMessages } from "./messages/supabase";
 import { createNativeSafety } from "./messages/safetyNative";
 import { createSupabaseContentReports } from "./contentReports";
@@ -1091,6 +1092,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseGettingThere(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
+    ...createSupabaseMemberAccounts(client),
     ...createSupabaseGroupSettings(client),
     ...createSupabaseLessonWrites(client),
     ...createSupabaseFundWrites(client),
