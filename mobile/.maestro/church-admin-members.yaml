@@ -101,6 +101,9 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Recents|Browse|Shared"
           timeout: 30000
+      # A swipe while Files is still opening doesn't close it.
+      - waitForAnimationToEnd:
+          timeout: 10000
       - takeScreenshot: ${SHOT}-3b-document-picker
       - swipe:
           direction: DOWN

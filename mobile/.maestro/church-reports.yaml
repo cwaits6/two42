@@ -83,7 +83,8 @@ appId: app.two42.mobile
     visible: "Delete this message\\?"
     timeout: 10000
 - takeScreenshot: ${SHOT}-5-delete-confirm
-# The report's own button is also read "Delete message", so take the alert's.
+# The report's own button is also read "Delete message" and can be below the
+# alert, so take the one between the alert's text and its Cancel.
 - runFlow:
     when:
       platform: iOS
@@ -91,6 +92,7 @@ appId: app.two42.mobile
       - tapOn:
           text: "Delete message"
           below: ".*in its place.*"
+          above: "Cancel"
 - runFlow:
     when:
       platform: Android
