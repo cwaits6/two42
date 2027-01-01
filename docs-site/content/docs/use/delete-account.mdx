@@ -76,3 +76,7 @@ A church admin can delete another person's account, including someone still wait
 ## In the iPhone app
 
 The two42 iPhone app is in testing with a closed group through TestFlight. Open the profile menu, then **Settings**, and select **Delete my account**. The page, **Delete your account?**, has the same **What goes** and **What stays** lists. **Delete my account** at the end asks once more, "You can't undo this.", then deletes the account and signs the app out. It also deletes your messages from that phone. On another phone you used, they are deleted the next time the app runs there with a connection. That phone holds the only key, so two42 can't delete them from it before then. See [When you sign out](/docs/use/messages#when-you-sign-out). If the delete fails, the app says why and you stay signed in. A church's only church admin sees no delete button. See [iPhone app](/docs/run/iphone-app#the-profile-menu).
+
+## In the Android app
+
+The two42 Android app is not out yet. When it is, **Delete my account** is in the same place, under **Your data** in **Settings**, with the same **What goes** and **What stays** lists. **Delete my account** at the end asks once more in a sheet from the bottom of the screen, with the red **Delete my account** first and **Cancel** last. The phone's Back closes the sheet and deletes nothing. While your account is being deleted, Back waits until that has finished. If a message follows, closing it with **OK** or with Back signs the app out.

@@ -963,7 +963,9 @@ typed in is scrolled into view. A page that is not a `Screen`, with a few words
 in the middle, takes `src/ui/PageBody.android.tsx`, which scrolls when large
 text needs it. At the top of a page with a word button on the left, such as
 **Cancel**, the title is `src/ui/BarTitle.tsx`: the router's own would grow with
-the phone's text and be cut off between the buttons. A file is shared with `src/ui/shareFile.android.ts`, because
+the phone's text and be cut off between the buttons. `pageTitle()` in
+`src/ui/pageTitle.ts` gives a page with a back button the same title, and a form
+with a word button on each side puts `src/ui/FormTitle.tsx` first in its `Screen`. A file is shared with `src/ui/shareFile.android.ts`, because
 React Native's own share sheet leaves a file out on Android.
 The system Back closes an open sheet, menu or dialog first, then goes back one
 screen; from another tab's first screen it goes to Home, and from Home's it
@@ -978,6 +980,22 @@ reached the app on the emulator and left the app from any screen.
 | Top bar of a tab | `src/screens/TabHeader.android.tsx` |
 | Floating Add button | `src/ui/AddFab.android.tsx`, placed by a `Platform.OS === "android"` branch beside each iPhone Add |
 | Material color roles | `src/ui/material.ts`; `composeColors` there gives them to a Jetpack Compose control |
+
+A page follows Light and Dark once it, and every control on it, draws with
+`useColors()`. The pages still held light are named in `LIGHT_ON_ANDROID` in
+`src/app/(member)/_layout.tsx` and, for the profile menu, in
+`src/app/(member)/profile/_layout.tsx`. The group's tabs are on the first list
+as a whole, and `DIRECTORY_TAB_PAGES` in `src/member/modePages.tsx` names the
+Directory pages that follow the mode all the same.
+
+A question before something is deleted or removed goes through
+`src/screens/askToRemove.ts`: the iPhone's alert, and on Android an
+`actionSheet`, because Android's alert can't draw a red button. A question or
+message that removes nothing goes through `showDialog`
+(`src/screens/churchAdmin/dialog.ts`) or, when it is one sentence,
+`src/screens/showMessage.ts`. Android's Back closes no alert that is opened
+another way. `useHoldBack(busy)` holds Back while a request runs, on a page where
+the iPhone holds its swipe.
 
 The Group tab lists its rows itself, so a page added to it is added to
 `groupPages.ts` too.
