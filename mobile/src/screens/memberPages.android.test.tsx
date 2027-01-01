@@ -26,6 +26,7 @@ import {
   openOwnBirthday,
   REFUSED_TAPS,
   resetPages,
+  SAVED_MESSAGES,
   signInMember,
   viewer,
   waiting,
@@ -321,6 +322,15 @@ describe("a message", () => {
   it.each(REFUSED_TAPS)("says %s failed, and closes on Back", async (_what, message, tap) => {
     await tap(message);
     expect(alert.mock.calls).toEqual([[message, undefined, undefined, { cancelable: true }]]);
+  });
+
+  it.each(SAVED_MESSAGES)("says %s, and closes on Back", async (_what, message, save) => {
+    await save();
+    expect(alert).toHaveBeenCalledTimes(1);
+    const [title, body, buttons, options] = alert.mock.lastCall!;
+    // A message too long for Android's title goes under the app's name.
+    expect([title, body]).toEqual(body === undefined ? [message, undefined] : ["two42", message]);
+    expect([buttons, options]).toEqual([undefined, { cancelable: true }]);
   });
 
   it("leaves the finished report whether it is closed with OK or with Back", async () => {

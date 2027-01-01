@@ -192,3 +192,51 @@ export const REFUSED_TAPS: [what: string, message: string, tap: (message: string
     expect(backend.joinGroup).toHaveBeenCalledWith("g-open");
   }],
 ];
+
+const BIRTHDAY_KEPT = "The household still lists this birthday. A church admin can remove it.";
+const CHURCH_VALUE_BACK = "Your church's value is back.";
+
+/** Opens the page with one detail changed in two42, and puts the church's value back. */
+async function putBack(name: string, records: "ownProfileRecords" | "ownHouseholdRecords", values: object) {
+  answering(records, { settings: {}, values, noticeDue: false });
+  await open(name);
+  await fireEvent.press(screen.getByText("Use your church's value"));
+  await settle();
+}
+
+/** What a member is told once a save has gone through, which nothing else on the page says. */
+export const SAVED_MESSAGES: [what: string, message: string, save: () => Promise<unknown>][] = [
+  ["the household keeps a birthday its member cleared", `Profile saved. ${BIRTHDAY_KEPT}`, async () => {
+    answering("clearClaimedBirthday", { ok: true, kept: true });
+    answering("saveProfile", { ok: true });
+    await open("Edit profile");
+    expect(screen.getByLabelText("Month").props.value).toBe("4");
+    for (const part of ["Month", "Day", "Year"]) await fireEvent.changeText(screen.getByLabelText(part), "");
+    await fireEvent.press(screen.getByText("Save profile"));
+    await settle();
+    expect(backend.clearClaimedBirthday).toHaveBeenCalledTimes(1);
+    expect(backend.saveProfile).toHaveBeenCalledWith(viewer(), expect.objectContaining({ birth_month: null, birth_day: null }));
+  }],
+  ["the household keeps a birthday the church's records hold only the year of", `${CHURCH_VALUE_BACK} ${BIRTHDAY_KEPT}`, async () => {
+    answering("clearClaimedBirthday", { ok: true, kept: true });
+    answering("saveProfile", { ok: true });
+    const yearOnly = { birth_month: null, birth_day: null, birth_year: 1980 };
+    await putBack("Edit profile", "ownProfileRecords", { birthday: { state: "edited", churchValue: yearOnly } });
+    expect(backend.saveProfile).toHaveBeenCalledWith(viewer(), yearOnly);
+  }],
+  ["the church's value is back on a profile", CHURCH_VALUE_BACK, async () => {
+    answering("saveProfile", { ok: true });
+    await putBack("Edit profile", "ownProfileRecords", { suffix: { state: "edited", churchValue: { suffix: "Jr." } } });
+  }],
+  ["the church's value is back on a household", CHURCH_VALUE_BACK, async () => {
+    answering("saveHousehold", { ok: true });
+    await putBack("Edit household", "ownHouseholdRecords", { phone_home: { state: "edited", churchValue: { phone_home: "5555550100" } } });
+  }],
+  ["a household member's relationship is saved", "Relationship saved.", async () => {
+    answering("setMemberRelationship", { ok: true });
+    await open("household member");
+    await fireEvent.press(screen.getByText("Sibling"));
+    await settle();
+    expect(backend.setMemberRelationship).toHaveBeenCalledWith(viewer(), CHLOE, "sibling");
+  }],
+];
