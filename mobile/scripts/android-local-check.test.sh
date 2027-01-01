@@ -2,10 +2,10 @@
 # Checks what npm run android:check and npm run ios:check do before they build
 # anything: an unknown group, a missing tool and a turn someone else holds
 # each stop them. Then what android:check runs, says and ends with after its
-# build, that stopping it stops the build or the flows, and that ios:check
-# fails when its flows do. Uses stand-ins for the Android SDK, the JDK and the
-# Mac's own tools and a lock file of its own, so it builds nothing and starts
-# no device.
+# build, that stopping it stops the build or the flows, that ios:check fails
+# when its flows do, and that it installs the pods in a UTF-8 locale. Uses
+# stand-ins for the Android SDK, the JDK and the Mac's own tools and a lock
+# file of its own, so it builds nothing and starts no device.
 # Usage: android-local-check.test.sh
 set -euo pipefail
 
@@ -199,7 +199,7 @@ mkdir -p "$tmp/bin" "$tmp/app/node_modules/.bin" "$tmp/cache/two42-ios-check/1-X
 printf '%s\n' '#!/usr/bin/env bash' 'echo "Build version X1"' >"$tmp/bin/xcodebuild"
 printf '%s\n' '#!/usr/bin/env bash' "echo '{\"devices\":{}}'" >"$tmp/bin/xcrun"
 printf '%s\n' '#!/usr/bin/env bash' 'cp -R "$1" "$2"' >"$tmp/bin/ditto"
-printf '%s\n' '#!/usr/bin/env bash' "echo '{\"hash\":\"abc\"}'" >"$tmp/app/node_modules/.bin/fingerprint"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "{\"hash\":\"${NATIVE:-abc}\"}"' >"$tmp/app/node_modules/.bin/fingerprint"
 printf '%s\n' '#!/usr/bin/env bash' >"$tmp/app/scripts/ios-swap-bundle.sh"
 : >"$tmp/cache/two42-ios-check/1-X1-abc/two42.app/two42"
 : >"$tmp/cache/two42-ios-check/1-X1-abc/two42.app/Info.plist"
@@ -216,6 +216,20 @@ FLOWS=0 PATH="$tmp/bin:$PATH" run ios-local-check.sh tabs
 check "ios:check passes when its flows pass" "0 result: passed" "$(ios_result)"
 FLOWS=1 PATH="$tmp/bin:$PATH" run ios-local-check.sh tabs
 check "ios:check fails when its flows fail" "1 result: failed; Maestro's output is in build/ios-check/run" "$(ios_result)"
+
+# With no saved app it generates the iOS project, which installs the pods. The
+# stand-in npx records the locale it was given and stops the check there.
+printf '%s\n' '#!/usr/bin/env bash' "echo \"\${LC_ALL-unset} \${LC_CTYPE-unset} \${LANG-unset}\" >'$tmp/locale'" 'exit 1' >"$tmp/bin/npx"
+chmod +x "$tmp/bin/npx"
+pods_locale() {
+  rm -f "$tmp/locale"
+  NATIVE=new PATH="$tmp/bin:$PATH" run ios-local-check.sh tabs
+  cat "$tmp/locale" 2>/dev/null || echo "no pods"
+}
+check "the pods are installed in UTF-8 when the shell has no locale" "unset unset en_US.UTF-8" \
+  "$(unset LC_ALL LC_CTYPE LANG; pods_locale)"
+check "the pods are installed in UTF-8 when the shell's locale is not" "unset unset en_US.UTF-8" \
+  "$(export LC_ALL=C LC_CTYPE=C LANG=C; pods_locale)"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failed"

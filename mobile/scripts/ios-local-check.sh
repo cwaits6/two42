@@ -133,6 +133,10 @@ if [ -x "$saved/two42.app/two42" ] && [ -f "$saved/two42.app/Info.plist" ]; then
 else
   path="full native build (no simulator app is saved for this native fingerprint)"
   echo "build path: $path"
+  # CocoaPods crashes unless the locale is UTF-8, and a shell started without a
+  # terminal has none. LC_ALL and LC_CTYPE would each override LANG.
+  unset LC_ALL LC_CTYPE
+  export LANG=en_US.UTF-8
   npx expo prebuild --platform ios --clean
   node scripts/check-native-patches.js
   step "generate the iOS project"
