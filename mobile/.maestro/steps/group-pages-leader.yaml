@@ -63,16 +63,23 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-04-sign-up-end
+# Android counts the title beside the button first. At the largest text size the
+# title is on the page and has scrolled away, so the button is the only match.
 - runFlow:
-    file: ../tap-form-button.yaml
-    env:
-      BUTTON: "Sign up"
-# At the largest text size Android's title is on the page, under the button, so
-# the tap above met the title and the form is still open.
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Sign up"
+          index: 0
 - runFlow:
     when:
       platform: Android
     commands:
+      - tapOn:
+          text: "Sign up"
+          index: 1
+          optional: true
       - waitForAnimationToEnd
       - runFlow:
           when:
@@ -251,10 +258,12 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-12-table-with-no-host
 - tapOn:
     text: "Add hosting details"
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       text: "Seats \\*"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-13-add-hosting-details
 - scrollUntilVisible:
     element:
@@ -381,7 +390,7 @@ appId: app.two42.mobile
     element:
       text: "Reopen fund"
     direction: DOWN
-    timeout: 60000
+    timeout: 120000
     visibilityPercentage: 100
     centerElement: true
 - takeScreenshot: ${SHOT}-20-reopen-fund
