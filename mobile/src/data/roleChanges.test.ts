@@ -17,9 +17,12 @@ const row = (id: string, over: object = {}) => ({
   ...over,
 });
 const person = (id: string, first_name: string, last_name: string) => ({ id, first_name, last_name, preferred_name: null, suffix: null });
+const group = { id: "g1", name: "Young Families" };
+// The stand-in client returns whole rows whatever was asked for, so a column left out of a read shows only here.
+const columnsAsked = (query: unknown[][]) => query.filter(([call]) => call === "select").map(([, columns]) => String(columns).split(", ").sort());
 const names = {
   profiles: ok([person("sam", "Sam", "Ortiz"), person("dana", "Dana", "Lee")]),
-  groups: ok([{ id: "g1", name: "Young Families" }]),
+  groups: ok([group]),
 };
 
 describe("readRoleChanges", () => {
@@ -42,6 +45,9 @@ describe("readRoleChanges", () => {
       next: null,
     });
     for (const table of ["role_changes", "profiles", "groups"]) expect(queries[table][0]).toContainEqual(["eq", "org_id", "o1"]);
+    expect(columnsAsked(queries.role_changes[0])).toEqual([Object.keys(row("3")).sort()]);
+    expect(columnsAsked(queries.profiles[0])).toEqual([Object.keys(person("sam", "Sam", "Ortiz")).sort()]);
+    expect(columnsAsked(queries.groups[0])).toEqual([Object.keys(group).sort()]);
     expect(queries.role_changes[0]).not.toContainEqual(expect.arrayContaining(["or"]));
   });
 
