@@ -17,11 +17,12 @@ import { LabelsList } from "./LabelsList";
 import { PersonMemberActions } from "./MemberMenu";
 import { Permissions } from "./Permissions";
 import { Privacy } from "./Privacy";
-import { memberAdded } from "./peopleChanges";
+import { memberAdded, memberChanged, rosterChanged } from "./peopleChanges";
 import { RequestsList } from "./RequestsList";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
 let mockParams: Record<string, string> = {};
 let mockGroups: GroupMembership[] = [];
 
@@ -43,7 +44,7 @@ jest.mock("expo-router", () => {
   return {
     Stack: { Screen: () => null, Toolbar, SearchBar: () => null },
     Redirect: () => null,
-    useRouter: () => ({ push: mockPush, back: mockBack }),
+    useRouter: () => ({ push: mockPush, back: mockBack, replace: mockReplace }),
     useLocalSearchParams: () => mockParams,
     useFocusEffect: () => {},
     useIsFocused: () => true,
@@ -79,6 +80,7 @@ jest.mock("@/services", () => ({
     groupLabels: jest.fn(),
     deleteLabel: jest.fn(),
     memberAdmin: jest.fn(),
+    convertibleMembers: jest.fn(),
     directory: jest.fn(),
     addGroupMember: jest.fn(),
     addMemberWithoutAccount: jest.fn(),
@@ -128,6 +130,7 @@ beforeEach(() => {
   mockWidth = null;
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
   b.groupDates.mockResolvedValue({});
+  b.convertibleMembers.mockResolvedValue([]);
 });
 
 const confirm = (button: string) => {
@@ -304,6 +307,24 @@ describe("a person's member actions", () => {
     expect(await screen.findByText("Removed Ann Lee from Group A.")).toBeTruthy();
   });
 
+  it("shows only what changed for this person, and not once Edit member is opened again", async () => {
+    b.memberAdmin.mockResolvedValue(admin("member"));
+    jest.spyOn(ActionSheetIOS, "showActionSheetWithOptions").mockImplementation((_, pick) => pick(0));
+    await withGroup(<PersonMemberActions person={person} groupId="g1" orgName="Sample Organization" />);
+    await screen.findByLabelText("Member actions");
+    await act(async () => memberChanged("p9", "Invite sent to someone else."));
+    await act(async () => rosterChanged());
+    expect(screen.queryByText("Invite sent to someone else.")).toBeNull();
+    await act(async () => memberChanged("p2", "Invite sent to ann@example.test."));
+    expect(screen.getByText("Invite sent to ann@example.test.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Member actions"));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/g/g1/directory/edit-member/p2", params: { group: "g1" } });
+    expect(screen.queryByText("Invite sent to ann@example.test.")).toBeNull();
+    // A send that fails has the group read again and leaves no message.
+    await act(async () => rosterChanged());
+    expect(screen.queryByText("Invite sent to ann@example.test.")).toBeNull();
+  });
+
   it("shows a member nothing", async () => {
     await withGroup(<PersonMemberActions person={person} groupId="g1" orgName="Sample Organization" />, plain);
     expect(b.memberAdmin).not.toHaveBeenCalled();
@@ -388,6 +409,102 @@ describe("Edit member", () => {
     await fireEvent.press(screen.getByText("Save"));
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
     expect(b.setMemberLabels).toHaveBeenLastCalledWith(viewer, "g1", "m2", [], ["l2"]);
+  });
+});
+
+describe("Edit member's account actions", () => {
+  const OTHER_GROUPS = "Only a church admin can do this for someone in more than one group.";
+  const manager: GroupMembership = { ...plain, permissions: ["members"] };
+  const off = (id: string) => screen.getByTestId(id).props.accessibilityState.disabled;
+
+  /** `edited` is the group Edit member is for, when it isn't the open one. */
+  async function open(group = leader, noAccount = true, edited = group) {
+    mockParams = { personId: "p2", group: edited.groupId };
+    b.memberAdmin.mockResolvedValue({
+      memberships: [{ id: "m2", profileId: "p2", role: "member" }],
+      labels: [{ id: "l1", name: "Men", color: null }],
+      applied: {},
+      noAccount: noAccount ? ["p2"] : [],
+    });
+    b.directory.mockResolvedValue({ people: [person], orgName: "Sample Organization" } as never);
+    b.groupDates.mockResolvedValue({ p2: { since: null, origin: null, changedBy: null, joined: null } });
+    mockGroups = [...new Set([group, edited])];
+    await render(<GroupContext.Provider value={{ viewer, group }}><EditMember /></GroupContext.Provider>);
+    await screen.findByLabelText("Men");
+  }
+
+  it("opens each form in the app, in this page's place", async () => {
+    b.convertibleMembers.mockResolvedValue(["p2"]);
+    await open();
+    await fireEvent.press(await screen.findByTestId("member-account-invite"));
+    expect(mockReplace).toHaveBeenLastCalledWith({ pathname: "/g/g1/directory/invite-member/p2", params: { group: "g1" } });
+    await fireEvent.press(screen.getByTestId("member-account-link"));
+    expect(mockReplace).toHaveBeenLastCalledWith({ pathname: "/g/g1/directory/link-account/p2", params: { group: "g1" } });
+    expect(screen.queryByText("On the web")).toBeNull();
+    expect(openWeb).not.toHaveBeenCalled();
+  });
+
+  it("opens each form for the group being edited, not the one that is open", async () => {
+    b.convertibleMembers.mockResolvedValue(["p2"]);
+    const other: GroupMembership = { ...leader, groupId: "g2", name: "Group B" };
+    await open(leader, true, other);
+    await fireEvent.press(await screen.findByTestId("member-account-invite"));
+    expect(mockReplace).toHaveBeenLastCalledWith({ pathname: "/g/g1/directory/invite-member/p2", params: { group: "g2" } });
+    await fireEvent.press(screen.getByTestId("member-account-link"));
+    expect(mockReplace).toHaveBeenLastCalledWith({ pathname: "/g/g1/directory/link-account/p2", params: { group: "g2" } });
+  });
+
+  it("offers Link to account to a leader alone", async () => {
+    b.convertibleMembers.mockResolvedValue(["p2"]);
+    await open(manager);
+    expect(await screen.findByTestId("member-account-invite")).toBeTruthy();
+    expect(screen.queryByTestId("member-account-link")).toBeNull();
+    expect(screen.getByText("Invite them to set up an account. They keep their groups, teams and serving dates.")).toBeTruthy();
+  });
+
+  it("says why when the member is in a group the viewer doesn't manage", async () => {
+    await open(manager);
+    expect(await screen.findByText(OTHER_GROUPS)).toBeTruthy();
+    expect(screen.queryByTestId("member-account-invite")).toBeNull();
+  });
+
+  it("shows neither, and the rest of the form, when that can't be read", async () => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    b.convertibleMembers.mockRejectedValue(new Error("boom"));
+    await open();
+    expect(screen.queryByText(OTHER_GROUPS)).toBeNull();
+    expect(screen.queryByTestId("member-account-invite")).toBeNull();
+    expect(screen.getByLabelText("First name *")).toBeTruthy();
+  });
+
+  it("asks nothing for someone with an account", async () => {
+    await open(leader, false);
+    expect(b.convertibleMembers).not.toHaveBeenCalled();
+    expect(screen.queryByText("two42 account")).toBeNull();
+  });
+
+  it("waits while the page has unsaved changes, and for each kind of change", async () => {
+    b.convertibleMembers.mockResolvedValue(["p2"]);
+    await open();
+    await screen.findByTestId("member-account-invite");
+    const expectOff = (is: boolean) => {
+      expect(off("member-account-invite")).toBe(is);
+      expect(off("member-account-link")).toBe(is);
+      expect(!!screen.queryByText("Save your changes first.")).toBe(is);
+    };
+    expectOff(false);
+    await fireEvent.changeText(screen.getByLabelText("First name *"), "Anna");
+    expectOff(true);
+    await fireEvent.changeText(screen.getByLabelText("First name *"), "Ann");
+    expectOff(false);
+    await fireEvent.press(screen.getByLabelText("Men"));
+    expectOff(true);
+    await fireEvent.press(screen.getByLabelText("Men"));
+    expectOff(false);
+    await fireEvent.changeText(screen.getByLabelText("Year"), "20");
+    expectOff(true);
+    await fireEvent.changeText(screen.getByLabelText("Year"), "");
+    expectOff(false);
   });
 });
 

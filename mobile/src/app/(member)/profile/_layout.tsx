@@ -18,6 +18,8 @@ export default function ProfileStack() {
       <Stack.Screen name="add-group" options={{ presentation: "modal" }} />
       <Stack.Screen name="feedback" options={{ presentation: "modal" }} />
       <Stack.Screen name="admin/invite" options={{ presentation: "modal" }} />
+      <Stack.Screen name="admin/members/invite/[id]" options={{ presentation: "modal" }} />
+      <Stack.Screen name="admin/members/link/[id]" options={{ presentation: "modal" }} />
       <Stack.Screen name="admin/households/form" options={{ presentation: "modal" }} />
       <Stack.Screen name="admin/households/person" options={{ presentation: "modal" }} />
       <Stack.Screen name="admin/groups/add" options={{ presentation: "modal" }} />

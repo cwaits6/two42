@@ -19,7 +19,7 @@ import { Text } from "@/ui/Text";
 
 import { memberActions } from "./memberActions";
 import { Notice, type NoticeMessage } from "./Notice";
-import { memberChanged, rosterChanged, rosterChanges } from "./peopleChanges";
+import { memberChanged, memberChangedMessage, rosterChanges } from "./peopleChanges";
 
 /** The group a Directory entry was opened for, when the viewer manages its members. */
 export function managedGroup(groups: GroupMembership[], groupId: string | null | undefined): GroupMembership | null {
@@ -44,11 +44,11 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
   useEffect(
     () =>
       rosterChanges.subscribe(() => {
-        const message = memberChanged.take();
+        const message = memberChangedMessage(person.id);
         if (message) setNotice({ ok: true, message });
         refresh();
       }),
-    [refresh],
+    [refresh, person.id],
   );
   const admin = state.status === "ready" ? state.data : null;
   const membership = admin?.memberships.find((m) => m.profileId === person.id);
@@ -77,8 +77,7 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
             setNotice({ ok: false, message: result.message });
             return;
           }
-          memberChanged.leave(`Removed ${name} from ${managed.name}.`);
-          rosterChanged();
+          memberChanged(person.id, `Removed ${name} from ${managed.name}.`);
         },
       },
     ]);
@@ -86,6 +85,8 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
 
   function edit() {
     if (!managed) return;
+    // A send that fails from there leaves no message, and this one would read as its answer.
+    setNotice(null);
     router.push({
       pathname: `/g/${active.groupId}/directory/edit-member/${person.id}`,
       params: { group: managed.groupId },

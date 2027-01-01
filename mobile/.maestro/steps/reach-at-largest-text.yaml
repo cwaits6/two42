@@ -1,0 +1,17 @@
+# Brings the control whose testID is ID to the middle of the screen, on a run
+# at the largest text size only: there a form is taller than the screen, and
+# the open keyboard can cover what a smaller size shows. SHOT is the run's
+# label, which says "largest-text" for such a run.
+appId: app.two42.mobile
+---
+- runFlow:
+    when:
+      true: ${SHOT.includes('largest-text')}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: ${ID}
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true

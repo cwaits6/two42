@@ -366,7 +366,7 @@ export default function Directory() {
               openPerson ? (
                 <DetailPane>
                   {view === "members" ? (
-                    <PersonMemberActions person={openPerson} groupId={scopedGroupId} orgName={directory.orgName} />
+                    <PersonMemberActions key={openPerson.id} person={openPerson} groupId={scopedGroupId} orgName={directory.orgName} />
                   ) : null}
                   <PersonDetail
                     person={openPerson}

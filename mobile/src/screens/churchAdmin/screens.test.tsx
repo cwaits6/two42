@@ -14,11 +14,13 @@ import { EditMember } from "./EditMember";
 import { InvitePerson } from "./InvitePerson";
 import { MemberDetail } from "./MemberDetail";
 import { Members } from "./Members";
+import { memberAccountNotice } from "./memberNotice";
 import { Requests } from "./Requests";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockViewer: Viewer;
+const mockFocusEffects = new Set<() => void>();
 let mockScreenOptions: { headerSearchBarOptions?: { onChangeText: (e: { nativeEvent: { text: string } }) => void } } = {};
 
 jest.mock("expo-router", () => {
@@ -47,7 +49,13 @@ jest.mock("expo-router", () => {
     },
     Redirect: ({ href }: { href: string }) => <Text>{`Redirect to ${href}`}</Text>,
     useRouter: () => ({ push: mockPush, back: mockBack }),
-    useFocusEffect: () => {},
+    useFocusEffect: (effect: () => void) => {
+      const { useEffect } = jest.requireActual("react");
+      useEffect(() => {
+        mockFocusEffects.add(effect);
+        return () => mockFocusEffects.delete(effect);
+      }, [effect]);
+    },
     useIsFocused: () => true,
   };
 });
@@ -69,6 +77,7 @@ jest.mock("@/services", () => ({
     reviewJoinRequest: jest.fn(),
     churchPeople: jest.fn(),
     churchMember: jest.fn(),
+    memberGroups: jest.fn(),
     churchHouseholds: jest.fn(),
     householdsWithPrimary: jest.fn(),
     setChurchRole: jest.fn(),
@@ -117,6 +126,9 @@ const people = (): ChurchPeople => ({
   ],
   invited: [{ id: "i1", name: "Quinn Invitedson", email: "quinn@example.test" }],
 });
+
+/** Brings the page to the front, which first happens as it opens. */
+const focusPage = () => act(async () => mockFocusEffects.forEach((effect) => effect()));
 
 /** Answers each menu by picking the choice with one of these labels. */
 const pickFrom = (...labels: string[]) =>
@@ -408,13 +420,82 @@ describe("a member's page", () => {
     expect(await screen.findByText("Couldn't change this role. A church needs at least one church admin.")).toBeTruthy();
   });
 
-  it("explains a member without an account and sends their account actions to the web", async () => {
-    b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
-    await render(<MemberDetail memberId="p1" />);
-    expect(await screen.findByText("A leader added this member. They cannot sign in, so they have no church role here.")).toBeTruthy();
-    expect(screen.queryByTestId("member-role")).toBeNull();
-    await fireEvent.press(screen.getByLabelText("Invite to two42 or link an account, On the web"));
-    expect(openWeb).toHaveBeenCalledWith("/admin/members/p1");
+  describe("for a member without an account", () => {
+    beforeEach(() => {
+      b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
+      b.memberGroups.mockResolvedValue([{ id: "g1", name: "Group A" }]);
+    });
+
+    it("explains why they have no role and opens each form in the app", async () => {
+      await render(<MemberDetail memberId="p1" />);
+      expect(await screen.findByText("A leader added this member. They cannot sign in, so they have no church role here.")).toBeTruthy();
+      expect(screen.queryByTestId("member-role")).toBeNull();
+      await fireEvent.press(await screen.findByLabelText("Invite to two42"));
+      expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/profile/admin/members/invite/p1", params: { group: "g1" } });
+      await fireEvent.press(screen.getByLabelText("Link to account"));
+      expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/profile/admin/members/link/p1", params: { group: "g1" } });
+      expect(screen.queryByText("Group named in the email".toUpperCase())).toBeNull();
+      expect(screen.queryByText("On the web")).toBeNull();
+      expect(openWeb).not.toHaveBeenCalled();
+    });
+
+    it("asks which group the email names when they are in several", async () => {
+      b.memberGroups.mockResolvedValue([{ id: "g1", name: "Group A" }, { id: "g2", name: "Group B" }]);
+      await render(<MemberDetail memberId="p1" />);
+      await fireEvent.press(await screen.findByTestId("member-account-group-g2"));
+      await fireEvent.press(screen.getByLabelText("Invite to two42"));
+      expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/profile/admin/members/invite/p1", params: { group: "g2" } });
+    });
+
+    it("asks for a group first when they are in none", async () => {
+      b.memberGroups.mockResolvedValue([]);
+      await render(<MemberDetail memberId="p1" />);
+      expect(await screen.findByText("Add them to a group to invite them to two42 or link them to an account.")).toBeTruthy();
+      expect(screen.queryByLabelText("Invite to two42")).toBeNull();
+    });
+
+    it("keeps the rest of the page when their groups can't be read, and tries again", async () => {
+      jest.spyOn(console, "log").mockImplementation(() => {});
+      b.memberGroups.mockRejectedValueOnce(new Error("boom"));
+      await render(<MemberDetail memberId="p1" />);
+      expect(await screen.findByText("Couldn’t load this member’s groups.")).toBeTruthy();
+      expect(screen.getByLabelText("Edit member")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Try again"));
+      expect(await screen.findByLabelText("Invite to two42")).toBeTruthy();
+    });
+
+    it("reads their groups again when a page above it closes", async () => {
+      await render(<MemberDetail memberId="p1" />);
+      await screen.findByLabelText("Invite to two42");
+      await focusPage();
+      expect(b.memberGroups).toHaveBeenCalledTimes(1);
+      b.memberGroups.mockResolvedValue([{ id: "g2", name: "Group B" }]);
+      await focusPage();
+      expect(b.memberGroups).toHaveBeenCalledTimes(2);
+      await fireEvent.press(screen.getByLabelText("Invite to two42"));
+      expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/profile/admin/members/invite/p1", params: { group: "g2" } });
+    });
+
+    it.each(["Invite to two42", "Link to account", "Edit member"])("clears the last message when %s opens", async (button) => {
+      await render(<MemberDetail memberId="p1" />);
+      await screen.findByLabelText("Invite to two42");
+      await act(async () => memberAccountNotice.leave("p1", "Invite sent to ann@example.test."));
+      expect(screen.getByText("Invite sent to ann@example.test.")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText(button));
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Invite sent to ann@example.test.")).toBeNull();
+    });
+
+    it("shows what a form ended with, and reads the member again", async () => {
+      await render(<MemberDetail memberId="p1" />);
+      await screen.findByLabelText("Invite to two42");
+      b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: "ann.new@example.test" }));
+      await act(async () => memberAccountNotice.leave("p1", "Invite sent to ann.new@example.test."));
+      expect(screen.getByText("Invite sent to ann.new@example.test.")).toBeTruthy();
+      expect(await screen.findByText("ann.new@example.test")).toBeTruthy();
+      await act(async () => memberAccountNotice.leave("p9", "Invite sent to someone else."));
+      expect(screen.queryByText("Invite sent to someone else.")).toBeNull();
+    });
   });
 });
 
