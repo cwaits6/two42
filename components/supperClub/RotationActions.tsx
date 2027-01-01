@@ -13,7 +13,10 @@ import { failureMessage } from "@/lib/errorCopy";
 import { groupPath } from "@/lib/groups/active";
 import { createClient } from "@/lib/supabase/client";
 
-type Deleted = { ok: true; outcome: EmailOutcome } | { ok: false; changed?: string };
+type Deleted =
+  | { ok: true; outcome: EmailOutcome }
+  /** `answered`: the server replied, so the page can be read again. */
+  | { ok: false; answered: boolean; changed?: string };
 
 /** Deletes the rotation through its route, which tells the people; `status` is the stage the leader confirmed. */
 async function deleteRotation(rotationId: string, status: RotationStatus): Promise<Deleted> {
@@ -22,9 +25,9 @@ async function deleteRotation(rotationId: string, status: RotationStatus): Promi
     const body = (await res.json().catch(() => null)) as (Partial<EmailOutcome> & { error?: string }) | null;
     // A signed-out request is redirected to the sign-in page, a 200 with no outcome in it.
     if (res.ok && typeof body?.unsent === "boolean") return { ok: true, outcome: body as EmailOutcome };
-    return { ok: false, changed: res.status === 409 ? body?.error : undefined };
+    return { ok: false, answered: true, changed: res.status === 409 ? body?.error : undefined };
   } catch {
-    return { ok: false };
+    return { ok: false, answered: false };
   }
 }
 
@@ -138,10 +141,10 @@ export function RotationActions({
           const result = await deleteRotation(rotationId, asked.status);
           if (!result.ok) {
             toast.error(result.changed ?? failureMessage("delete the rotation"));
-            if (result.changed) {
-              setDeleting(false);
-              router.refresh();
-            }
+            if (result.changed) setDeleting(false);
+            // An earlier delete can have landed without its answer, or someone else's came first. Not after
+            // a dropped connection: a refresh that can't be fetched leaves the page for the browser's error.
+            if (result.answered) router.refresh();
             return;
           }
           const notice = rotationDeletedNotice(result.outcome);

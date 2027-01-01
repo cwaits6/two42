@@ -28,7 +28,7 @@ const after = vi.hoisted(() => vi.fn());
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after }));
 const followUp = vi.fn(async () => {});
 
-const { DELETE } = await import("@/app/api/supper-club/rotations/[rotationId]/route");
+const { DELETE, maxDuration } = await import("@/app/api/supper-club/rotations/[rotationId]/route");
 
 const remove = (query = "?status=published", rotationId = ROTATION) =>
   DELETE(new Request(`https://two42.example/api/supper-club/rotations/${rotationId}${query}`, { method: "DELETE" }), {
@@ -56,12 +56,22 @@ describe("DELETE /api/supper-club/rotations/[rotationId]", () => {
         { profileId: "ann", notice: "supper" },
         { profileId: "bob", notice: "waiting" },
       ],
-    });
+    }, expect.anything());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ sent: 2, unsent: false });
     expect(followUp).not.toHaveBeenCalled();
     await after.mock.calls[0][0]();
     expect(followUp).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the sends a deadline that leaves time to answer before the route is cut off", async () => {
+    const before = Date.now();
+    await remove();
+    const { answerBy, stopBy } = notify.mock.calls[0][2];
+    expect(answerBy - before).toBeGreaterThan(0);
+    expect(answerBy - before).toBeLessThan(55_000);
+    expect(stopBy).toBeGreaterThan(answerBy);
+    expect(stopBy - before).toBeLessThan(maxDuration * 1000);
   });
 
   it("is a full success when there was nobody to tell", async () => {

@@ -11,6 +11,10 @@ import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
 
+// Both inside maxDuration. The phone app waits 60 seconds for the answer, so it stays above the first.
+const ANSWER_BY_MS = 50_000;
+const STOP_BY_MS = 57_000;
+
 /** What supper_rotation_delete() returned, or null when it is not in the shape that function builds. */
 function deletedRotation(data: unknown): DeletedRotation | null {
   const row = data as { group_id?: unknown; title?: unknown; people?: unknown } | null;
@@ -30,6 +34,7 @@ function deletedRotation(data: unknown): DeletedRotation | null {
  * everyone heard.
  */
 export async function DELETE(request: Request, { params }: { params: Promise<{ rotationId: string }> }) {
+  const started = Date.now();
   const { rotationId } = await params;
   if (!isUuid(rotationId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -58,7 +63,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ r
     return NextResponse.json(emailOutcome(null));
   }
   try {
-    const result = answerThenFollowUp(await notifyRotationDeleted(orgId, deleted), (err) =>
+    const deadline = { answerBy: started + ANSWER_BY_MS, stopBy: started + STOP_BY_MS };
+    const result = answerThenFollowUp(await notifyRotationDeleted(orgId, deleted, deadline), (err) =>
       logError("Supper club follow-up failed", err, { route: "/api/supper-club/rotations/[rotationId]", step: "follow_up" }),
     );
     return NextResponse.json(emailOutcome(result));

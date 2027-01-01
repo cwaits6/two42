@@ -44,8 +44,8 @@ const rows = (status: RotationStatus): RotationDeleteRows => ({
   suppers: [],
 });
 
-const show = (status: RotationStatus) =>
-  act(async () => root.render(createElement(RotationActions, { groupId: "g1", rotationId: "r1", viewerId: "leader", rows: rows(status) })));
+const show = (status: RotationStatus, viewerId = "leader") =>
+  act(async () => root.render(createElement(RotationActions, { groupId: "g1", rotationId: "r1", viewerId, rows: rows(status) })));
 const dialog = () => document.querySelector('[role="dialog"]');
 const press = (name: string, within: ParentNode = document) =>
   act(async () => {
@@ -83,6 +83,15 @@ describe("Delete rotation", () => {
     expect(router.push).toHaveBeenCalledWith("/g/g1/supper-club");
   });
 
+  it.each<[RotationStatus, string]>([
+    ["open", "Only you are signed up. The dates and your sign-up go with it, and nobody is told. This can't be undone."],
+    ["published", "Nobody else has a supper still to come or is waiting for a table, so nobody is told."],
+  ])("says nobody is told when the person deleting is the only one in a rotation that is %s", async (status, words) => {
+    await show(status, "ann");
+    await press("Delete rotation");
+    expect(dialog()?.textContent).toContain(words);
+  });
+
   it("changes nothing on Cancel", async () => {
     await show("published");
     await press("Delete rotation");
@@ -114,17 +123,20 @@ describe("Delete rotation", () => {
     expect(router.push).toHaveBeenCalledWith("/g/g1/supper-club");
   });
 
-  it.each<[string, () => Promise<Response>]>([
-    ["it is refused", async () => Response.json({ error: "Not found" }, { status: 404 })],
-    ["the sign-in page answers instead", async () => new Response("<html></html>", { status: 200 })],
-    ["the network drops", async () => Promise.reject(new Error("offline"))],
-  ])("says so and stays open when %s", async (_name, respond) => {
+  // Reading the page again shows a rotation an earlier delete took; offline, it would lose the page.
+  it.each<[string, number, () => Promise<Response>]>([
+    ["it is refused", 1, async () => Response.json({ error: "Not found" }, { status: 404 })],
+    ["the answer times out", 1, async () => new Response("", { status: 504 })],
+    ["the sign-in page answers instead", 1, async () => new Response("<html></html>", { status: 200 })],
+    ["the network drops", 0, async () => Promise.reject(new Error("offline"))],
+  ])("says so and stays open when %s, and reads the page again only when answered", async (_name, refreshes, respond) => {
     fetchMock.mockImplementation(respond);
     await show("published");
     await press("Delete rotation");
     await press("Delete rotation", dialog()!);
     expect(toast.error).toHaveBeenCalledWith("Couldn't delete the rotation. Try again.");
     expect(dialog()).not.toBeNull();
+    expect(router.refresh).toHaveBeenCalledTimes(refreshes);
     expect(router.push).not.toHaveBeenCalled();
   });
 });

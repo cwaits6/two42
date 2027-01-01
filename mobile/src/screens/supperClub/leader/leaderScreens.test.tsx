@@ -257,6 +257,8 @@ describe("Rotation form", () => {
 describe("Delete rotation", () => {
   const CONFIRM = "Delete this rotation?";
   const NOT_DELETED = "Couldn't delete the rotation. Try again.";
+  const viewer = { userId: "a0000000-0000-0000-0000-000000000116", orgId: "o1", timeZone: "America/New_York" } as Viewer;
+  const groupOf = (groupId: string) => ({ groupId }) as GroupMembership;
 
   async function open(rotationId: string, answer: string) {
     await render(<RotationScreen rotationId={rotationId} />);
@@ -278,6 +280,43 @@ describe("Delete rotation", () => {
     );
     expect(remove).not.toHaveBeenCalled();
     remove.mockRestore();
+  });
+
+  it("says nobody is told when the person deleting is the only one signed up", async () => {
+    const all = await backend.supperRotation(viewer, groupOf(groupA), DEMO_SUPPER.rotationA);
+    const data = all.data!;
+    const read = jest.spyOn(backend, "supperRotation").mockResolvedValue({
+      ...all,
+      rotation: { ...all.rotation!, status: "open" },
+      data: {
+        ...data,
+        parties: data.parties.slice(0, 1),
+        members: [{ ...data.members[0], party_id: data.parties[0].id, profile_id: viewer.userId }],
+      },
+    });
+    const alert = await open(DEMO_SUPPER.rotationA, "Cancel");
+    expect(alert).toHaveBeenCalledWith(
+      CONFIRM,
+      "Only you are signed up. The dates and your sign-up go with it, and nobody is told. This can't be undone.",
+      expect.anything(),
+    );
+    read.mockRestore();
+  });
+
+  it.each<["draft" | "ended", RegExp]>([
+    ["draft", /^Its dates go with it\. Nobody is told\./],
+    ["ended", /^\d people signed up\. .+ Nobody is told\./],
+  ])("is offered for a rotation that is %s, and sends that stage", async (status, words) => {
+    const all = await backend.supperRotation(viewer, groupOf(groupA), DEMO_SUPPER.rotationA);
+    const read = jest.spyOn(backend, "supperRotation").mockResolvedValue({ ...all, rotation: { ...all.rotation!, status } });
+    const remove = jest
+      .spyOn(backend, "supperRotationDelete")
+      .mockResolvedValue({ ok: true, notice: { kind: "success", text: "Rotation deleted." } });
+    const alert = await open(DEMO_SUPPER.rotationA, "Delete rotation");
+    expect(alert).toHaveBeenCalledWith(CONFIRM, expect.stringMatching(words), expect.anything());
+    expect(remove).toHaveBeenCalledWith(DEMO_SUPPER.rotationA, status);
+    await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith(`/g/${groupA}/group/supper-club`));
+    for (const spy of [read, remove]) spy.mockRestore();
   });
 
   it("stays on the page and says so when the rotation moved on or the delete failed", async () => {

@@ -8,7 +8,7 @@
 // supper_rotation_delete() returned.
 
 import { formatFromHeader, resolveEmailBranding } from "@/lib/email/identity";
-import { sendEmail } from "@/lib/email/send";
+import { OUT_OF_TIME, sendEmail } from "@/lib/email/send";
 import { siteConfig } from "@/lib/config";
 import { logError } from "@/lib/log";
 import { pushChoiceOff, sendPushFirst } from "@/lib/notifications/pushFirst";
@@ -130,8 +130,19 @@ interface Message {
   build?: (brand: Brand) => RenderedEmail;
 }
 
-async function send(orgId: string, messages: Message[]): Promise<Notified> {
+/** When (epoch ms) the caller must be answered, and when the work after the answer must end. */
+export interface SendDeadline {
+  answerBy: number;
+  stopBy: number;
+}
+
+// Time kept back from the pushes, so the people they don't reach can still be emailed before the answer.
+const EMAIL_TIME_MS = 10_000;
+
+/** With `deadline`, an email not sent by then counts as failed, so a slow provider can't hold up the answer. */
+async function send(orgId: string, messages: Message[], deadline?: SendDeadline): Promise<Notified> {
   if (messages.length === 0) return NOTHING;
+  let until = deadline?.answerBy;
   let branding: Awaited<ReturnType<typeof resolveEmailBranding>> | null = null;
   const people = messages.flatMap(({ to, groupId, push, build }): PushFirstPerson[] => {
     const address = build ? to.email : null;
@@ -144,6 +155,7 @@ async function send(orgId: string, messages: Message[]): Promise<Notified> {
           ? async () => {
               try {
                 const b = (branding ??= await resolveEmailBranding(orgId));
+                if (until !== undefined && Date.now() >= until) throw OUT_OF_TIME;
                 const email = build!({ orgName: b.orgName, accent: b.accent });
                 const result = await sendEmail(
                   {
@@ -153,7 +165,7 @@ async function send(orgId: string, messages: Message[]): Promise<Notified> {
                     subject: email.subject,
                     html: email.html,
                   },
-                  { queue: { orgId, profileId: to.id } },
+                  { queue: { orgId, profileId: to.id }, until },
                 );
                 if (result.error) throw result.error;
                 return result.queued ? "queued" : "sent";
@@ -169,10 +181,17 @@ async function send(orgId: string, messages: Message[]): Promise<Notified> {
   if (people.length === 0) return NOTHING;
   const { result, followUp } = await sendPushFirst(orgId, people, {
     onPushError: (err) => logError("Pushes were not sent", err, { step: "push", ids: { org: orgId } }),
+    ...(deadline && {
+      answerByMs: Math.max(0, deadline.answerBy - EMAIL_TIME_MS - Date.now()),
+      stopByMs: Math.max(0, deadline.stopBy - Date.now()),
+    }),
   });
   return {
     result: { sent: result.told, failed: result.missed, ...(result.queued ? { queued: result.queued } : {}) },
-    followUp,
+    followUp: () => {
+      until = deadline?.stopBy;
+      return followUp();
+    },
   };
 }
 
@@ -452,8 +471,16 @@ export interface DeletedRotation {
   people: { profileId: string; notice: RotationOffNotice }[];
 }
 
-/** One notice per person a deleted rotation leaves with something off. */
-export async function notifyRotationDeleted(orgId: string, deleted: DeletedRotation): Promise<Notified> {
+/**
+ * One notice per person a deleted rotation leaves with something off. The
+ * deadline is required: the rows are gone, so a request cut off before it
+ * answers would report a failed delete, and nobody could tell who was missed.
+ */
+export async function notifyRotationDeleted(
+  orgId: string,
+  deleted: DeletedRotation,
+  deadline: SendDeadline,
+): Promise<Notified> {
   if (deleted.people.length === 0) return NOTHING;
   const service = await createServiceClient();
   const to = await recipients(
@@ -480,5 +507,5 @@ export async function notifyRotationDeleted(orgId: string, deleted: DeletedRotat
       },
     ];
   });
-  return send(orgId, messages);
+  return send(orgId, messages, deadline);
 }

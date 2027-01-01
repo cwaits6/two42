@@ -102,7 +102,7 @@ export function supperDateDelete(client: SupabaseClient, dateId: string): Promis
   );
 }
 
-// The route may send for 40 seconds before it answers; giving up sooner would say a delete that landed failed.
+// The route answers within 50 seconds, however slow its sends are; giving up sooner would say a delete that landed failed.
 const ROTATION_DELETE_TIMEOUT_MS = 60_000;
 
 export function supperRotationDelete(client: SupabaseClient, rotationId: string, status: RotationStatus): Promise<SupperEmailed> {

@@ -4,6 +4,11 @@
 -- lib/supperClub/rotationDelete.test.ts holds the same cases for the words of
 -- the confirmation.
 --
+-- The row locks that keep a sign-up or a withdrawal from landing between the
+-- read of the people and the delete are not proven here: one session cannot
+-- race itself. Dropping them leaves this suite green, so a change to them
+-- needs two sessions tried by hand.
+--
 -- Run locally through a stack's container (never `supabase test db`):
 --
 --   docker exec -i supabase_db_small-group-hub \
@@ -309,6 +314,39 @@ select pg_temp.supper(pg_temp.table_for(pg_temp.id('r'), array[pg_temp.id('pa')]
 select pg_temp.date_on(pg_temp.id('r'), 40);
 select is(pg_temp.told('l', pg_temp.id('r'), 'published'), 'a:supper b:waiting c:waiting',
   'a party with no table for a date still to come is waiting, and a person with a supper to come hears only about suppers');
+
+-- Seated on the past date, and b left the seat they had on the date to come.
+select pg_temp.keep('r', pg_temp.rotation('Left', 'published', 'new_tables'));
+select pg_temp.keep('d1', pg_temp.date_on(pg_temp.id('r'), -20));
+select pg_temp.keep('d2', pg_temp.date_on(pg_temp.id('r'), 10));
+select pg_temp.keep('pa', pg_temp.party(pg_temp.id('r'), array['a']));
+select pg_temp.keep('pb', pg_temp.party(pg_temp.id('r'), array['b']));
+select pg_temp.supper(pg_temp.table_for(pg_temp.id('r'), array[pg_temp.id('pa'), pg_temp.id('pb')], pg_temp.id('d1')), pg_temp.id('d1'));
+select pg_temp.keep('t2', pg_temp.table_for(pg_temp.id('r'), array[pg_temp.id('pa'), pg_temp.id('pb')], pg_temp.id('d2')));
+select pg_temp.supper(pg_temp.id('t2'), pg_temp.id('d2'));
+update public.supper_seats set left_at = now() where table_id = pg_temp.id('t2') and party_id = pg_temp.id('pb');
+select is(pg_temp.told('l', pg_temp.id('r'), 'published'), 'a:supper b:waiting',
+  'a party that left its table for the date to come is waiting, though it keeps a seat at a past one');
+
+-- The only date to come has no suppers yet, so its own start says it is to come.
+select pg_temp.keep('r', pg_temp.rotation('Added', 'published', 'new_tables'));
+select pg_temp.keep('d1', pg_temp.date_on(pg_temp.id('r'), -20));
+select pg_temp.date_on(pg_temp.id('r'), 10);
+select pg_temp.keep('pa', pg_temp.party(pg_temp.id('r'), array['a']));
+select pg_temp.supper(pg_temp.table_for(pg_temp.id('r'), array[pg_temp.id('pa')], pg_temp.id('d1')), pg_temp.id('d1'));
+select is(pg_temp.told('l', pg_temp.id('r'), 'published'), 'a:waiting',
+  'a party seated only in the past is waiting for a date added with no suppers yet');
+
+-- b had a seat on the first date; the second has passed, but a's supper on it was moved to come.
+select pg_temp.keep('r', pg_temp.rotation('Moved on', 'published', 'new_tables'));
+select pg_temp.keep('d1', pg_temp.date_on(pg_temp.id('r'), -20));
+select pg_temp.keep('d2', pg_temp.date_on(pg_temp.id('r'), -5));
+select pg_temp.keep('pa', pg_temp.party(pg_temp.id('r'), array['a']));
+select pg_temp.keep('pb', pg_temp.party(pg_temp.id('r'), array['b']));
+select pg_temp.supper(pg_temp.table_for(pg_temp.id('r'), array[pg_temp.id('pb')], pg_temp.id('d1')), pg_temp.id('d1'));
+select pg_temp.supper(pg_temp.table_for(pg_temp.id('r'), array[pg_temp.id('pa')], pg_temp.id('d2')), pg_temp.id('d2'), null, now() + interval '5 days');
+select is(pg_temp.told('l', pg_temp.id('r'), 'published'), 'a:supper b:waiting',
+  'a date whose supper was moved to come is still to come for a party with no table on it');
 
 -- A host moved one table's supper past its date; the other table's has happened.
 select pg_temp.keep('r', pg_temp.rotation('Moved', 'published', 'new_tables'));

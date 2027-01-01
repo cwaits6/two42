@@ -277,11 +277,29 @@ test.describe("the group switch", () => {
   });
 });
 
-// Ended, so the delete tells nobody and the suite sends nothing.
+// Only an ended rotation is deleted, which tells nobody, so the suite sends nothing.
 test.describe("a deleted rotation", () => {
   test.use({ persona: "leadsB" });
-  test.beforeAll(() => runSql(SETUP_SQL));
+  test.beforeEach(() => runSql(SETUP_SQL));
   test.afterAll(() => runSql(SETUP_SQL));
+
+  test("asks the leader with who is told, from the seats and from who is deleting, and Cancel keeps it", async ({ page }) => {
+    const dialog = page.getByRole("dialog");
+    await page.goto(`${PAGE}/rotations/${ROTATION}`);
+    await page.getByRole("button", { name: "Delete rotation" }).click();
+    await expect(dialog.getByText(/^5 people are signed up\. .+ Everyone with a supper still to come is told it's off\. This can't be undone\.$/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Zoe, who is asking, is now the only person signed up.
+    runSql(`update public.supper_parties set status = 'withdrawn' where rotation_id = '${ROTATION}' and id <> '${OTHER_GUEST}';`);
+    await page.reload();
+    await page.getByRole("button", { name: "Delete rotation" }).click();
+    await expect(dialog.getByText(/^1 person is signed up\. .+ Nobody else has a supper still to come or is waiting for a table, so nobody is told\. This can't be undone\.$/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+  });
 
   test("leaves the member's page, Home and calendar link once the leader deletes it", async ({ page, browser, playwright, baseURL }) => {
     const member = await openAs(browser, baseURL!, "oneGroup");
