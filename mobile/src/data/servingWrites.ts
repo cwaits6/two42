@@ -1,16 +1,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
+import { ASSIGN_CHANGE_COPY, ASSIGN_TAKEN_COPY } from "@/shared/assignCopy";
 import { bookingMessage, type BookingOutcome } from "@/shared/bookingOutcome";
 import { failureMessage } from "@/shared/errorCopy";
 import { formatMonthDay } from "@/shared/servingDates";
 
 import { callWeb, type WebAnswer } from "./householdWrites";
-import type { ServingSignUpInput, ServingWriteResult } from "./servingBackend";
+import type { ServingAssignInput, ServingSignUpInput, ServingWriteResult } from "./servingBackend";
 
 // Signing up, changing and cancelling go through the web app's route, which
 // books the date and sends the confirmation and the "open again" emails.
 const PATH = "/api/serving/signups";
+// Filling a date for someone else has a route of its own, which emails the people it adds.
+const ASSIGN_PATH = "/api/serving/assignments";
 const ROUTE = "/g/[groupId]/group/serving/[teamId]";
 
 const TAKEN_COPY = { 409: "Someone just signed up for that date. Thank you anyway." };
@@ -36,10 +39,11 @@ async function send(
   action: string,
   accepted: (body: unknown) => string | null,
   known?: Partial<Record<number, string>>,
+  path = PATH,
 ): Promise<ServingWriteResult> {
   let answer: WebAnswer;
   try {
-    answer = await callWeb(client, PATH, { method, body: JSON.stringify(body) });
+    answer = await callWeb(client, path, { method, body: JSON.stringify(body) });
   } catch (error) {
     logError("Serving request failed", error, { route: ROUTE, step: method });
     return { ok: false, message: failureMessage(action, "network") };
@@ -96,5 +100,29 @@ export function servingCancel(client: SupabaseClient, signupId: string): Promise
     "cancel this serving",
     (body) => (isRecord(body) && body.success === true ? cancelledMessage(body.stays) : null),
     { 409: "This date just changed. Pull down to refresh, then try again." },
+  );
+}
+
+/** Fills a date for someone on the team, or a couple on it, or changes who is on a date a leader filled. */
+export function servingAssign(client: SupabaseClient, input: ServingAssignInput, profileIds: string[]): Promise<ServingWriteResult> {
+  if (input.signupId) {
+    return send(
+      client,
+      "PATCH",
+      { signupId: input.signupId, profileIds },
+      "change who's serving",
+      (body) => (isRecord(body) && typeof body.added === "number" ? "" : null),
+      ASSIGN_CHANGE_COPY,
+      ASSIGN_PATH,
+    );
+  }
+  return send(
+    client,
+    "POST",
+    { teamId: input.teamId, serviceDate: input.date, profileIds },
+    "add them to the date",
+    (body) => (isRecord(body) && isRecord(body.signup) && typeof body.signup.id === "string" ? "" : null),
+    ASSIGN_TAKEN_COPY,
+    ASSIGN_PATH,
   );
 }

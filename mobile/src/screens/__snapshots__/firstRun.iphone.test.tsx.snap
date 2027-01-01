@@ -223,10 +223,10 @@ exports[`the iPhone's signed-out and first-run pages draws every setup step: gen
           "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don’t want shown."
       View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
         View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "Male"
-          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "Female"
       View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}

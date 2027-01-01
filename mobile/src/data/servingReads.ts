@@ -28,7 +28,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const TEAM_COLUMNS = "id, name, description, color, is_serving_role, join_requests_open";
 const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, suffix";
-const SIGNUP_SELECT = `id, service_date, created_by, serving_signup_attendees(profile_id, profiles(${PERSON_COLUMNS}, family_id, relationship))`;
+const SIGNUP_SELECT = `id, service_date, created_by, assigned_by, serving_signup_attendees(profile_id, profiles(${PERSON_COLUMNS}, family_id, relationship))`;
 
 /** The two household roles that make a couple, as the sign-up route checks them. */
 const COUPLE_RELATIONSHIPS = ["primary", "spouse"];
@@ -58,6 +58,7 @@ type SignupRow = {
   id: string;
   service_date: string;
   created_by: string | null;
+  assigned_by: string | null;
   serving_signup_attendees: { profile_id: string; profiles: AttendeeRow | null }[] | null;
 };
 
@@ -71,6 +72,7 @@ function signup(row: SignupRow, hidden: HiddenById): ServingSignup {
     id: row.id,
     service_date: row.service_date,
     created_by: row.created_by,
+    assigned_by: row.assigned_by ?? null,
     attendees,
     hidden: rows.length - attendees.length,
   };
