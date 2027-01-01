@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 import Directory from "@/app/(member)/g/[groupId]/directory/index";
+import HouseholdScreen from "@/app/(member)/g/[groupId]/directory/household/[householdId]";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
@@ -8,6 +9,7 @@ import { EMPTY_FILTER } from "@/shared/rosterFilter";
 
 import { directoryFilter } from "./directoryFilter";
 import { labelRefusal } from "./groupSettings/labelSelection";
+import { rosterChanged } from "./groupSettings/peopleChanges";
 
 const mockPush = jest.fn();
 let mockGroups: GroupMembership[] = [];
@@ -17,6 +19,7 @@ jest.mock("expo-router", () => {
   return {
     Stack: { Screen: () => null, SearchBar: () => null },
     useIsFocused: () => true,
+    useLocalSearchParams: () => ({ householdId: "h1" }),
     useRouter: () => ({ push: mockPush }),
     useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
   };
@@ -122,5 +125,21 @@ describe("Labels on the Directory", () => {
     expect(screen.getByText("Could not apply the label.")).toBeTruthy();
     await act(async () => labelRefusal.set({ on: "label-members", groupId: "g1", notice: { ok: false, message: "Could not remove the label." } }));
     expect(screen.queryByText("Could not remove the label.")).toBeNull();
+  });
+});
+
+describe("The directory under the profile menu", () => {
+  it.each([
+    ["Directory", Directory],
+    ["A household", HouseholdScreen],
+  ])("%s reads again when a member or a household's photo changes there", async (_name, Page) => {
+    await render(
+      <GroupContext.Provider value={{ viewer, group: mockGroups[0] }}>
+        <Page />
+      </GroupContext.Provider>,
+    );
+    expect(b.directory).toHaveBeenCalledTimes(1);
+    await act(async () => rosterChanged());
+    expect(b.directory).toHaveBeenCalledTimes(2);
   });
 });

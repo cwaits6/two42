@@ -71,6 +71,25 @@ it("keeps the lines on screen when the next ones can't be read, and tries again"
   expect(await screen.findByText("Change 2.")).toBeTruthy();
 });
 
+it("starts again from the newest lines on a pull down", async () => {
+  const later = { id: "9", created_at: "2026-12-12T20:04:00Z" };
+  read
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ lines: [line("2")], next: null })
+    .mockResolvedValueOnce({ lines: [line("9")], next: later })
+    .mockResolvedValueOnce({ lines: [], next: null });
+  await render(<RoleChanges />);
+  await fireEvent.press(await screen.findByText("Show more"));
+  expect(await screen.findByText("Change 2.")).toBeTruthy();
+  await act(async () => screen.root!.props.refreshControl.props.onRefresh());
+  expect(read).toHaveBeenLastCalledWith(admin, null);
+  expect(screen.getByText("Change 9.")).toBeTruthy();
+  expect(screen.queryByText("Change 1.")).toBeNull();
+  expect(screen.queryByText("Change 2.")).toBeNull();
+  await fireEvent.press(screen.getByText("Show more"));
+  expect(read).toHaveBeenLastCalledWith(admin, later);
+});
+
 it("shows a failed first read with its reference", async () => {
   read.mockRejectedValue(new ReadError("REF8"));
   await render(<RoleChanges />);

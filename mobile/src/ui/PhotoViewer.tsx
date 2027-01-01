@@ -20,6 +20,7 @@ import { MIN_TARGET, space } from "@/theme/tokens";
 import { viewer } from "@/theme/viewer";
 
 import { Icon, type IconName } from "./Icon";
+import { Text } from "./Text";
 import {
   MIN_SCALE,
   clampScale,
@@ -53,6 +54,8 @@ const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: () => void }) {
   const signed = usePhotoLink(photo.stored);
   const link = photo.link ?? signed;
+  // A photo with its own link is downloaded again on every opening, so that can take a while or fail.
+  const [download, setDownload] = useState<"waiting" | "done" | "failed">(photo.link ? "waiting" : "done");
   const { width, height } = useWindowDimensions();
   const scale = useSharedValue(MIN_SCALE);
   const x = useSharedValue(0);
@@ -145,14 +148,18 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
       <GestureDetector gesture={gesture}>
         <View collapsable={false} style={StyleSheet.absoluteFill} testID="photo-viewer-frame">
           <Animated.View style={[StyleSheet.absoluteFill, placed]}>
-            {link ? (
+            {link && download !== "failed" ? (
               <Image
                 testID="photo-viewer-photo"
                 source={{ uri: link }}
                 recyclingKey={photo.stored ?? photo.link}
                 cachePolicy={photo.link ? "none" : undefined}
                 contentFit="contain"
-                onLoad={(e) => natural.set({ width: e.source.width, height: e.source.height })}
+                onLoad={(e) => {
+                  natural.set({ width: e.source.width, height: e.source.height });
+                  setDownload("done");
+                }}
+                onError={photo.link ? () => setDownload("failed") : undefined}
                 accessible={!!photo.label}
                 accessibilityElementsHidden={!photo.label}
                 importantForAccessibility={photo.label ? "yes" : "no-hide-descendants"}
@@ -160,11 +167,18 @@ function ZoomablePhoto({ photo, onDismiss }: { photo: ViewerPhoto; onDismiss: ()
                 accessibilityLabel={photo.label ?? undefined}
                 style={StyleSheet.absoluteFill}
               />
-            ) : (
+            ) : null}
+            {download === "failed" ? (
+              <View style={[StyleSheet.absoluteFill, styles.center]}>
+                <Text variant="body" color={viewer.onBackdrop} accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.failed}>
+                  This photo isn&apos;t available.
+                </Text>
+              </View>
+            ) : !link || download === "waiting" ? (
               <View style={[StyleSheet.absoluteFill, styles.center]}>
                 <ActivityIndicator color={viewer.onBackdrop} accessibilityLabel="Loading photo" />
               </View>
-            )}
+            ) : null}
           </Animated.View>
         </View>
       </GestureDetector>
@@ -275,6 +289,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   backdrop: { backgroundColor: viewer.backdrop },
   center: { alignItems: "center", justifyContent: "center" },
+  failed: { textAlign: "center", paddingHorizontal: space.xl },
   top: { position: "absolute" },
   steps: { position: "absolute", left: 0, right: 0, flexDirection: "row", justifyContent: "center", gap: space.xl },
   control: {

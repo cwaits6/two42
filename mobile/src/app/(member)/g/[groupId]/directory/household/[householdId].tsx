@@ -1,7 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { useEffect, useRef } from "react";
 
 import { useGroup } from "@/member/GroupContext";
 import { churchToday } from "@/screens/celebrationEntries";
+import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { HouseholdDetail } from "@/screens/PersonDetail";
 import { useDirectory } from "@/screens/useDirectory";
 import { Screen } from "@/ui/Screen";
@@ -19,6 +21,12 @@ export default function HouseholdScreen() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/household/[id]");
+  // This page stays under the profile menu, where a church admin can change the household's photo.
+  const latestRefresh = useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  });
+  useEffect(() => rosterChanges.subscribe(() => latestRefresh.current()), []);
   const directory = state.status === "ready" ? state.data : null;
   const household = directory?.households.find((h) => h.id === householdId);
   return (

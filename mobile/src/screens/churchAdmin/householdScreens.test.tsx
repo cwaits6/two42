@@ -4,6 +4,7 @@ import { ActionSheetIOS, Alert, type AlertButton } from "react-native";
 import type { ChurchHousehold, ChurchHouseholdDetail, ListedPerson } from "@/data/churchHouseholdsBackend";
 import { photoLinks } from "@/data/photoLinks";
 import type { Viewer } from "@/data/types";
+import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { pickHouseholdJpeg } from "@/screens/pickPhoto";
 import { backend } from "@/services";
 
@@ -409,11 +410,14 @@ describe("a household's photo", () => {
     await render(<Household householdId="h1" />);
     expect(await screen.findByText("Shown on the household's directory card in place of individual avatars.")).toBeTruthy();
     expect(screen.queryByText("Remove photo")).toBeNull();
+    const before = rosterChanges.get();
     await fireEvent.press(screen.getByText("Add photo"));
     expect(b.uploadHouseholdPhoto).toHaveBeenCalledWith("h1", jpeg);
     expect(await screen.findByText("Household photo updated.")).toBeTruthy();
     // A failed signing held from when there was no photo would hide the new one.
     expect(photoLinks.forget).toHaveBeenCalledWith("photo");
+    // The Directory stays open under the profile menu, and reads again on this.
+    expect(rosterChanges.get()).toBe(before + 1);
     expect(await screen.findByText("Replace photo")).toBeTruthy();
     expect(screen.getByTestId("household-photo", { includeHiddenElements: true }).props.source).toEqual([{ uri: "signed:photo" }]);
   });

@@ -22,7 +22,7 @@ export const inviteAdded = handoff();
 export const labelSaved = handoff();
 export const memberAdded = handoff();
 
-/** Counts each change to a group's members, for the Directory and the member menus to read again. */
+/** Counts each change to a group's members or a household's photo, for the Directory and the member menus to read again. */
 export const rosterChanges = createStore(0);
 
 export function rosterChanged() {

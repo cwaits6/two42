@@ -64,6 +64,8 @@ describe("readChurchSettings", () => {
     });
     const [org, giving] = statements;
     expect(has(org, "eq", "id", "o1")).toBe(true);
+    // The stand-in client answers with the whole row, whatever was asked for.
+    expect(org.columns?.split(", ").sort()).toEqual(Object.keys(ORG_ROW).sort());
     expect(has(giving, "eq", "org_id", "o1")).toBe(true);
     expect(has(giving, "eq", "key", "giving_manage_mode")).toBe(true);
   });

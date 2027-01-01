@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type {
@@ -59,7 +59,9 @@ const removedItems = ({ removed, deletedContent }: ChurchReports): RemovedItem[]
     ...deletedContent.map((report) => ({ type: "content" as const, at: report.resolved_at, report })),
   ].sort(newestFirst);
 
-const outcomeMessage = (ref: ReportRef, outcome: Extract<ReportDeleted, { ok: true }>["outcome"]) => {
+type Outcome = Extract<ReportDeleted, { ok: true }>["outcome"];
+
+const outcomeMessage = (ref: ReportRef, outcome: Outcome) => {
   if (outcome === "closed") return ALREADY_CLOSED;
   if (outcome === "gone") return ALREADY_DELETED;
   return ref.kind === "message" ? MESSAGE_DELETED_TOAST : DELETED_TOAST[ref.kind];
@@ -70,13 +72,21 @@ function Page() {
   const colors = useColors();
   // Held by this page alone, so nothing of a report stays once it closes.
   const { state, reload, refresh, refreshing } = useLoad(() => backend.churchReports(), [viewer.userId], ROUTE);
-  const [notice, setNotice] = useState<NoticeMessage | null>(null);
+  const [notice, setNotice] = useState<(NoticeMessage & { report: string }) | null>(null);
   const [busy, setBusy] = useState(false);
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const data = state.status === "ready" ? state.data : null;
+  const latest = useRef(data);
+  useEffect(() => {
+    latest.current = data;
+  });
+  // Each report acted on, hidden for good or only from the list it was in. "Already closed" is also the
+  // answer for a message that went with its event, whose report stays open, so there the next read decides.
+  const [closed, setClosed] = useState<ReadonlyMap<string, "for good" | ChurchReports | null>>(new Map());
 
-  function finish(id: string, message: string) {
-    setClosed((ids) => new Set(ids).add(id));
-    setNotice({ ok: true, message });
+  function finish(id: string, message: string, outcome?: Outcome) {
+    const from = outcome === "closed" ? latest.current : "for good";
+    setClosed((ids) => new Map(ids).set(id, from));
+    setNotice({ ok: true, message, report: id });
     // Other reports on the same thing close with it; the read drops them.
     refresh();
   }
@@ -101,7 +111,7 @@ function Page() {
       .deleteReported(ref)
       .catch((): ReportDeleted => ({ ok: false, message: failureMessage(action, "network") }));
     setBusy(false);
-    if (result.ok) finish(ref.id, outcomeMessage(ref, result.outcome));
+    if (result.ok) finish(ref.id, outcomeMessage(ref, result.outcome), result.outcome);
     else Alert.alert(result.message);
   }
 
@@ -112,8 +122,13 @@ function Page() {
     ]);
   }
 
-  const data = state.status === "ready" ? state.data : null;
-  const open = data ? openItems(data).filter((item) => !closed.has(item.report.id)) : [];
+  const open = data
+    ? openItems(data).filter((item) => {
+        const from = closed.get(item.report.id);
+        return from !== "for good" && from !== data;
+      })
+    : [];
+  const stillOpen = open.some((item) => item.report.id === notice?.report);
   const removed = data ? removedItems(data) : [];
 
   return (
@@ -123,7 +138,7 @@ function Page() {
         <Text variant="callout" color={colors.muted}>
           {REPORTS_SUBTITLE}
         </Text>
-        <Notice notice={notice} />
+        <Notice notice={stillOpen ? null : notice} />
         {state.status === "loading" ? <Loading label="Loading reports" /> : null}
         {state.status === "failed" ? <Failed what="reports" reference={state.reference} onRetry={reload} /> : null}
         {data && open.length === 0 ? <Empty message={NO_OPEN_REPORTS} /> : null}

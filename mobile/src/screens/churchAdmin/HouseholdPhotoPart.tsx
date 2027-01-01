@@ -5,6 +5,7 @@ import type { ChurchHousehold, HouseholdPhotoSaved } from "@/data/churchHousehol
 import { photoLinks } from "@/data/photoLinks";
 import { logError } from "@/log";
 import type { NoticeMessage } from "@/screens/groupSettings/Notice";
+import { rosterChanged } from "@/screens/groupSettings/peopleChanges";
 import { pickHouseholdJpeg } from "@/screens/pickPhoto";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
@@ -51,6 +52,7 @@ export function HouseholdPhotoPart({
     const now = "stored" in result ? result.stored : stored;
     if (now) photoLinks.forget(now);
     onChanged();
+    rosterChanged();
   }
 
   const choose = () =>

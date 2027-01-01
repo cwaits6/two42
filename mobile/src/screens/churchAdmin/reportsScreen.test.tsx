@@ -241,10 +241,28 @@ describe("acting on a report", () => {
   ] as const)("says so when it was %s first", async (outcome, words) => {
     await open({ content: [post()] });
     b.deleteReported.mockResolvedValue({ ok: true, outcome });
+    b.churchReports.mockResolvedValue(page());
     await fireEvent.press(screen.getByLabelText("Delete request"));
     await answer("Delete request");
     expect(await screen.findByText(words)).toBeTruthy();
     expect(screen.queryByLabelText("Delete request")).toBeNull();
+  });
+
+  it("shows the report again, without the delete, when it is still open after its message went with the event", async () => {
+    await open({ reports: [message()] });
+    b.deleteReported.mockResolvedValue({ ok: true, outcome: "closed" });
+    let land: (reports: ChurchReports) => void = () => {};
+    b.churchReports.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    await fireEvent.press(screen.getByLabelText("Delete message"));
+    await answer("Delete message");
+    expect(await screen.findByText("That report was already closed.")).toBeTruthy();
+    expect(screen.queryByText("Reported words")).toBeNull();
+    await act(async () => land(page({ reports: [message({ message_deleted: true })] })));
+    expect(screen.getByText("Reported words")).toBeTruthy();
+    expect(screen.queryByText("That report was already closed.")).toBeNull();
+    expect(screen.queryByText("No open reports.")).toBeNull();
+    expect(screen.queryByLabelText("Delete message")).toBeNull();
+    expect(screen.getByLabelText("Dismiss")).toBeEnabled();
   });
 
   it("keeps the report and says why in an alert when it fails", async () => {
