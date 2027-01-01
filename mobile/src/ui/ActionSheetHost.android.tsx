@@ -98,14 +98,15 @@ function Choice({
         padding(space.xl, space.md, space.xl, space.md),
       ]}
     >
-      <Text color={color} style={style(type.body)} modifiers={[weight(1)]}>
+      <Text color={color} style={style(type.body)} modifiers={selected ? [weight(1), padding(0, 0, space.md, 0)] : [weight(1)]}>
         {label}
       </Text>
-      {selected ? <Icon source={TOOLBAR_IMAGES.checkCircle} size={CHECK_SIZE} tint={checkColor} modifiers={[padding(space.md, 0, 0, 0)]} /> : null}
+      {selected ? <Icon source={TOOLBAR_IMAGES.checkCircle} size={CHECK_SIZE} tint={checkColor} /> : null}
     </Row>
   );
 }
 
+/** Padding on the icon itself would be taken out of this size, so the space beside it is the label's. */
 const CHECK_SIZE = 24;
 
 const style = (

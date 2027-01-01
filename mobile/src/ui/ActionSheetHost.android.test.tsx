@@ -46,7 +46,8 @@ jest.mock("@expo/ui/jetpack-compose", () => {
         children,
       );
     },
-    Icon: ({ tint, size }: { tint: string; size: number }) => createElement(View, { testID: "check", style: { color: tint, width: size } }),
+    Icon: ({ tint, size, modifiers }: { tint: string; size: number; modifiers?: MockModifier[] }) =>
+      createElement(View, { testID: "check", style: { color: tint, width: size }, inset: modifiers }),
     Text: ({ children, color }: { children: unknown; color: string }) => createElement(Text, { style: { color } }, children),
   };
 });
@@ -113,7 +114,9 @@ describe("ActionSheetHost on Android", () => {
     const [no, yes] = [false, true].map((selected) => ({ selected, role: "radioButton" }));
     expect(rows.map((row) => row.props.chosen)).toEqual([no, yes, no, undefined]);
     expect(rows.map((row) => row.queryAll((inner) => inner.props.testID === "check").length)).toEqual([0, 1, 0, 0]);
-    expect(screen.getByTestId("check")).toHaveStyle({ color: palette.light.clayText });
+    // Jetpack Compose takes padding given to an icon out of its size.
+    expect(screen.getByTestId("check").props.inset).toBeUndefined();
+    expect(screen.getByTestId("check")).toHaveStyle({ color: palette.light.clayText, width: 24 });
     await fireEvent.press(screen.getByText("10:00 AM"));
     expect(chosen.mock.calls).toEqual([[2]]);
   });

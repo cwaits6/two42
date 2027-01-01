@@ -5,7 +5,7 @@ import { backend, session } from "@/services";
 
 import { drawnNow } from "./firstRunPages.testkit";
 import { shell } from "./memberPages.mocks";
-import { answering, failing, MEMBER_PAGES, open, resetPages, signInMember, waiting } from "./memberPages.testkit";
+import { answering, CHILD_LOSS, failing, MEMBER_PAGES, open, openListedAdult, resetPages, signInMember, waiting } from "./memberPages.testkit";
 
 jest.mock("expo-router", () => jest.requireActual("./memberPages.mocks").router);
 jest.mock("expo-notifications", () => ({}));
@@ -144,6 +144,24 @@ describe("the iPhone's questions and messages", () => {
     }],
   ])("asks or says %s as before", async (_what, name, button) => {
     expect(await shown(name, button as () => Promise<unknown>)).toMatchSnapshot();
+  });
+
+  it("asks before Change to Child deletes anything, and saves only on that button", async () => {
+    const saved = jest.spyOn(backend, "saveHouseholdPerson").mockResolvedValue({ ok: true });
+    await openListedAdult();
+    await fireEvent.press(screen.getByText("Child"));
+    await fireEvent.press(screen.getByTestId("save-household-person"));
+    await act(async () => {});
+    expect(asked()).toEqual({
+      title: "Change Jack to Child?",
+      message: CHILD_LOSS,
+      buttons: [{ text: "Cancel", style: "cancel" }, { text: "Change to Child", style: "destructive" }],
+      options: undefined,
+    });
+    await press("Cancel");
+    expect(saved).not.toHaveBeenCalled();
+    await press("Change to Child");
+    expect(saved).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing on Cancel, and signs out on Sign out", async () => {

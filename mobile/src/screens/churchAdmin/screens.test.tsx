@@ -774,6 +774,19 @@ describe("Edit member", () => {
       await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledWith(admin, "p1", { family_id: "f1", relationship: "child" }));
     });
 
+    it("saves nothing, and can be saved again, when Android's Back closes the question", async () => {
+      listed(listing("l1"));
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const state = () => screen.getByLabelText("Save profile").props.accessibilityState;
+      await choose();
+      await save();
+      await waitFor(() => expect(alert).toHaveBeenCalled());
+      expect(state()).toMatchObject({ busy: true, disabled: true });
+      await act(async () => alert.mock.lastCall![3]!.onDismiss!());
+      expect(state()).toMatchObject({ busy: false, disabled: false });
+      expect(b.saveChurchMember).not.toHaveBeenCalled();
+    });
+
     it("asks which one when the household lists two people of that name", async () => {
       listed(listing("l1"), listing("l2", { relationship: "sibling", birth_month: null, birth_day: null }));
       jest.spyOn(Alert, "alert").mockImplementation(() => {});

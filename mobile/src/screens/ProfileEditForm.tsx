@@ -30,6 +30,7 @@ import { MoreDetailsCard, moreDetailsInputOrder } from "@/screens/MoreDetailsCar
 import { changedDetails } from "@/screens/moreDetailsChanges";
 import { showMessage } from "@/screens/showMessage";
 import { RecordsNote } from "@/screens/RecordsNote";
+import { useHoldForm } from "@/screens/useHoldForm";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
 import { useShortCell } from "@/screens/useShortCell";
 import { backend } from "@/services";
@@ -269,6 +270,7 @@ export function ProfileEditForm({
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  useHoldForm(!admin && (busy || restoring || photoBusy));
   const { inputRef, focusFirst } = useInvalidFocus<keyof ProfileForm>(FIELD_ORDER);
   const shortCell = useShortCell();
   const [emailDraft, setEmailDraft] = useState(base.email ?? "");

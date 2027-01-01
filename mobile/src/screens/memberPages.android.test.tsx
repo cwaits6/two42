@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
 import { Alert, BackHandler, StyleSheet, type AlertButton } from "react-native";
 
@@ -7,8 +7,23 @@ import { palette } from "@/theme/palette";
 import { sheetRequest } from "@/ui/actionSheet.android";
 
 import { drawnNow } from "./firstRunPages.testkit";
-import { shell } from "./memberPages.mocks";
-import { answering, failing, inGroup, MEMBER_PAGES, open, resetPages, signInMember, waiting } from "./memberPages.testkit";
+import { SELF, shell } from "./memberPages.mocks";
+import {
+  answering,
+  CHILD_LOSS,
+  failing,
+  groupA,
+  inGroup,
+  MEMBER_PAGES,
+  memberPage,
+  open,
+  opened,
+  openListedAdult,
+  resetPages,
+  signInMember,
+  viewer,
+  waiting,
+} from "./memberPages.testkit";
 
 jest.mock("@/theme/tokens", () => {
   // Read as the module loads, so it is set before any other file reads a token.
@@ -24,6 +39,7 @@ jest.mock("./TabHeader", () => jest.requireActual("./TabHeader.android"));
 jest.mock("./askToRemove", () => jest.requireActual("./askToRemove.android"));
 jest.mock("./showMessage", () => jest.requireActual("./showMessage.android"));
 jest.mock("./useCloseForm", () => jest.requireActual("./useCloseForm.android"));
+jest.mock("./useHoldForm", () => jest.requireActual("./useHoldForm.android"));
 jest.mock("./churchAdmin/dialog", () => jest.requireActual("./churchAdmin/dialog.android"));
 jest.mock("@/member/drawer", () => ({ useDrawer: () => ({ open: jest.fn() }) }));
 jest.mock("expo-router", () => jest.requireActual("./memberPages.mocks").router);
@@ -160,10 +176,35 @@ describe.each(MEMBER_PAGES)("the Android %s page", (name, page) => {
   });
 });
 
+describe("in dark, a part that a page shows only after a tap or to a leader", () => {
+  beforeEach(() => mode.mockReturnValue("dark"));
 
-const choose = async (label: string) => {
+  it.each([["change-password", "Save password"], ["change-email", "Send confirmation links"]])("has none of the light colors: %s", async (row, send) => {
+    await open("Settings");
+    await fireEvent.press(screen.getByTestId(row));
+    expectDark();
+    await fireEvent.press(screen.getByLabelText(send));
+    expect(screen.getByText("Couldn't save that.")).toBeTruthy();
+    expectDark();
+  });
+
+  it("has none of the light colors: a leader's member actions", async () => {
+    const { groups } = shell.member;
+    shell.member.groups = [{ ...groupA(), isLeader: true }];
+    try {
+      await open("person");
+      expect(screen.getByTestId("member-menu")).toBeTruthy();
+      expectDark();
+    } finally {
+      shell.member.groups = groups;
+    }
+  });
+});
+
+/** Picks a choice in the open sheet, or with null closes it with the phone's Back. */
+const choose = async (label: string | null) => {
   const { options, answer } = sheetRequest.get()!;
-  await act(async () => answer(options.options.indexOf(label)));
+  await act(async () => answer(label === null ? undefined : options.options.indexOf(label)));
   await settle();
 };
 const spyOn = (name: keyof typeof backend, answer: unknown = { ok: true }) =>
@@ -172,7 +213,7 @@ const never = () => new Promise<never>(() => {});
 const press = (testID: string) => fireEvent.press(screen.getByTestId(testID));
 
 describe("a question before something is deleted or removed", () => {
-  type Question = { page: string; ask: () => Promise<unknown>; title: string; message?: string; confirm: string; write: () => jest.SpyInstance };
+  type Question = { page: string | (() => Promise<void>); ask: () => Promise<unknown>; title: string; message?: string; confirm: string; write: () => jest.SpyInstance };
   it.each<[string, Question]>([
     ["Sign out", {
       page: "Profile",
@@ -191,6 +232,17 @@ describe("a question before something is deleted or removed", () => {
       message: "They won’t be listed with your household in the directory anymore.",
       confirm: "Remove from household",
       write: () => spyOn("removeHouseholdPerson"),
+    }],
+    ["Change to Child", {
+      page: openListedAdult,
+      ask: async () => {
+        await fireEvent.press(screen.getByText("Child"));
+        await press("save-household-person");
+      },
+      title: "Change Jack to Child?",
+      message: CHILD_LOSS,
+      confirm: "Change to Child",
+      write: () => spyOn("saveHouseholdPerson"),
     }],
     ["Dismiss a suggested child", {
       page: "Household",
@@ -231,9 +283,9 @@ describe("a question before something is deleted or removed", () => {
       write: () => spyOn("blockPerson"),
     }],
   ])("is a sheet with a red choice, and only that choice goes ahead: %s", async (_what, { page, ask, title, message, confirm, write }) => {
-    await open(page);
+    await (typeof page === "string" ? open(page) : page());
     const written = write();
-    for (const answer of ["Cancel", confirm]) {
+    for (const answer of ["Cancel", null, confirm]) {
       await ask();
       await settle();
       const { options } = sheetRequest.get()!;
@@ -287,8 +339,87 @@ describe("a message", () => {
   });
 });
 
+const held = () => backTaps.some((tap) => tap({} as never) === true);
+
+/** Each form that closes itself once it is saved: what a member types and taps, and the write it waits for. */
+const FORMS: [name: string, write: keyof typeof backend, save: () => Promise<unknown>][] = [
+  ["Edit profile", "saveProfile", async () => {
+    await fireEvent.changeText(screen.getByLabelText("Occupation"), "Baker");
+    await fireEvent.press(screen.getByText("Save profile"));
+  }],
+  ["Edit household", "saveHousehold", async () => {
+    await fireEvent.changeText(screen.getByLabelText("City"), "Anothertown");
+    await fireEvent.press(screen.getByText("Save household"));
+  }],
+  ["Add a member", "addMemberToHousehold", async () => {
+    await searchForRiley();
+    await fireEvent.press(screen.getByLabelText("Add Riley Sampleton"));
+  }],
+  ["Add someone without an account", "addHouseholdPerson", async () => {
+    await fireEvent.changeText(screen.getByLabelText("First name *"), "Riley");
+    await press("save-household-person");
+  }],
+  ["household member", "saveHouseholdMemberProfile", async () => {
+    await fireEvent.changeText(screen.getByLabelText("Occupation"), "Baker");
+    await fireEvent.press(screen.getByText("Save profile"));
+  }],
+  ["household member without an account", "saveHouseholdPerson", () => press("save-household-person")],
+];
+async function searchForRiley() {
+  answering("searchMembersToAdd", [
+    { id: "p1", first_name: "Riley", last_name: "Sampleton", preferred_name: null, suffix: null, email: "riley.sampleton@example.test" },
+  ]);
+  await fireEvent.changeText(screen.getByLabelText("Search by name"), "Riley");
+  await waitFor(() => expect(screen.getByLabelText("Add Riley Sampleton")).toBeTruthy());
+}
+/** Saves the form, whose write then waits for the answer this returns. */
+async function saving([name, write, save]: (typeof FORMS)[number]) {
+  let answer: (result: object) => void = () => {};
+  const written = spyOn(write).mockImplementation(() => new Promise((done) => (answer = done)));
+  await open(name);
+  expect(held()).toBe(false);
+  await save();
+  await settle();
+  expect(written).toHaveBeenCalledTimes(1);
+  return (result: object) => act(async () => answer(result));
+}
+
+describe("a form that closes itself once it is saved", () => {
+  it.each(FORMS)("stays open until its save has finished, then closes once: %s", async (...form) => {
+    const answer = await saving(form);
+    expect(held()).toBe(true);
+    expect(shell.bar).toMatchObject({ headerBackVisible: false });
+    expect(shell.router.back).not.toHaveBeenCalled();
+    await answer({ ok: true });
+    expect(shell.router.back).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(FORMS)("says a save failed, and can be left again: %s", async (...form) => {
+    const answer = await saving(form);
+    await answer({ ok: false, message: "Couldn't save that." });
+    expect(screen.getByText("Couldn't save that.")).toBeTruthy();
+    expect(held()).toBe(false);
+    expect(shell.bar.headerBackVisible).toBeUndefined();
+    expect(shell.router.back).not.toHaveBeenCalled();
+  });
+
+  it.each(FORMS)("closes no second page when another was opened over it mid-save: %s", async (...form) => {
+    const answer = await saving(form);
+    shell.focused = false;
+    await screen.rerender(opened(memberPage(form[0])));
+    await answer({ ok: true });
+    expect(shell.router.back).not.toHaveBeenCalled();
+  });
+
+  it.each(FORMS)("closes no second page when it has gone mid-save: %s", async (...form) => {
+    const answer = await saving(form);
+    await screen.unmount();
+    await answer({ ok: true });
+    expect(shell.router.back).not.toHaveBeenCalled();
+  });
+});
+
 describe("the phone's Back", () => {
-  const held = () => backTaps.some((tap) => tap({} as never) === true);
   it.each<[string, () => Promise<unknown>]>([
     ["Send feedback", async () => {
       jest.spyOn(backend, "sendFeedback").mockImplementation(never);
@@ -298,6 +429,15 @@ describe("the phone's Back", () => {
       jest.spyOn(backend, "deleteOwnAccount").mockImplementation(never);
       await press("delete-account-confirm");
       await choose("Delete my account");
+    }],
+    ["Edit profile", async () => {
+      jest.spyOn(backend, "removeOwnPhoto").mockImplementation(never);
+      await fireEvent.press(screen.getByText("Remove photo"));
+      await choose("Remove photo");
+    }],
+    ["household member", async () => {
+      jest.spyOn(backend, "setMemberRelationship").mockImplementation(never);
+      await fireEvent.press(screen.getByText("Sibling"));
     }],
     ["Sign out", async () => {
       jest.mocked(session.signOut).mockImplementationOnce(never);
@@ -319,17 +459,28 @@ describe("the phone's Back", () => {
     expect(shell.preventRemove).toBe(true);
   });
 
-  it.each([true, false])("closes no second page when a form is saved (still open: %s)", async (stillOpen) => {
-    jest.spyOn(backend, "saveHousehold").mockImplementation(async () => {
-      if (!stillOpen) await screen.unmount();
-      return { ok: true };
-    });
-    await open("Edit household");
-    await fireEvent.changeText(screen.getByLabelText("City"), "Anothertown");
-    await fireEvent.press(screen.getByText("Save household"));
+  it.each<[string, "ownProfileRecords" | "ownHouseholdRecords", keyof typeof backend, object]>([
+    ["Edit profile", "ownProfileRecords", "saveProfile", { suffix: { state: "edited", churchValue: { suffix: "Jr." } } }],
+    ["Edit household", "ownHouseholdRecords", "saveHousehold", { phone_home: { state: "edited", churchValue: { phone_home: "5555550100" } } }],
+  ])("waits on %s while the church's value is put back", async (name, records, write, values) => {
+    answering(records, { settings: {}, values, noticeDue: false });
+    spyOn(write).mockImplementation(never);
+    await open(name);
+    expect(held()).toBe(false);
+    await fireEvent.press(screen.getByText("Use your church's value"));
     await settle();
-    expect(shell.router.back).toHaveBeenCalledTimes(stillOpen ? 1 : 0);
+    expect(held()).toBe(true);
   });
+});
+
+it("marks the website's kind in its sheet, and the new one once it is changed", async () => {
+  await open("Edit profile");
+  const ask = (kind: string) => fireEvent.press(screen.getByLabelText(`Shown as ${kind}`));
+  await ask("Business");
+  expect(sheetRequest.get()!.options).toMatchObject({ options: ["Website", "Business", "Cancel"], selectedIndex: 1 });
+  await choose("Website");
+  await ask("Website");
+  expect(sheetRequest.get()!.options).toMatchObject({ selectedIndex: 0 });
 });
 
 it("offers the group's contact file from Directory's More button, after the iPhone's notice", async () => {
@@ -368,6 +519,52 @@ describe("the largest text on a small phone", () => {
     expect(styleOf(above(screen.getByText("New events"))[1]).flexDirection).toBe("row");
   });
 
+  it("names the switch beside each word, and changes that notice", async () => {
+    const saved = spyOn("saveNoticeChoice");
+    await open("Notifications");
+    for (const [word, channel] of [["Push", "push"], ["Email", "email"]] as const) {
+      for (const name of SWITCHES) {
+        const named = above(screen.getByTestId(`notice-${channel}_${name}`))[0];
+        expect(named.queryAll((view) => view.type === "Text").map((view) => view.children)).toEqual([[word]]);
+      }
+      const choice = `${channel}_new_events`;
+      const toggle = screen.getByTestId(`notice-${choice}`);
+      const on = !!(toggle.props.on ?? toggle.props.value);
+      await fireEvent(toggle, "valueChange", !on);
+      await settle();
+      expect(saved).toHaveBeenLastCalledWith(viewer(), choice, !on);
+    }
+  });
+
+  it.each<[string, string, string, () => Promise<unknown>]>([
+    ["the member search", "Riley Sampleton", "Add Riley Sampleton", async () => {
+      await open("Add a member");
+      await searchForRiley();
+    }],
+    ["the member's own entry", "Birthday — April 4", "Don't show: birthday", () => {
+      answering("liveDirectory", {
+        mode: "live",
+        unavailable: false,
+        people: { [SELF]: { birthday: { state: "shown", value: { month: 4, day: 4 } } } },
+        households: {},
+        children: {},
+        canHide: { person: SELF, household: null },
+      });
+      return open("own entry");
+    }],
+  ])("puts the button under the words in %s", async (_where, words, button, draw) => {
+    await draw();
+    const text = above(screen.getByText(words))[0];
+    expect(text.queryAll((view) => view.props.accessibilityLabel === button)).toHaveLength(1);
+  });
+
+  it("gives each member since box the card's whole width", async () => {
+    await open("Edit profile");
+    const boxes = screen.container.queryAll((view) => /^member-since-.*-(day|year)$/.test(view.props.testID ?? ""));
+    expect(boxes.length).toBeGreaterThan(0);
+    for (const box of boxes) expect(above(box).some((view) => styleOf(view).alignSelf === "stretch")).toBe(true);
+  });
+
   it("puts a household row's buttons under the name", async () => {
     await open("Household");
     const words = above(screen.getByText("Jack Mockingham"))[0];
@@ -375,15 +572,15 @@ describe("the largest text on a small phone", () => {
   });
 
   it.each(["Edit profile", "Edit household", "household member", "household member without an account"])(
-    "gives a whole year its room on %s",
+    "gives each part of a date room for a whole year on %s",
     async (name) => {
       await open(name);
-      const years = screen.queryAllByLabelText("Year");
-      for (const year of years) {
-        const cell = above(year).find((view) => styleOf(view).flexBasis !== undefined)!;
+      // A child's birthday has no year.
+      const boxes = ["Month", "Day", ...(name === "household member without an account" ? [] : ["Year"])];
+      for (const label of boxes) {
+        const cell = above(screen.getByLabelText(label)).find((view) => styleOf(view).flexBasis !== undefined)!;
         expect(styleOf(cell).flexBasis).toBe(30 + 44 * 2);
       }
-      expect(years.length + screen.queryAllByLabelText("Month").length).toBeGreaterThan(0);
     },
   );
 

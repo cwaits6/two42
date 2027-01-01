@@ -11,6 +11,7 @@ import { showMessage } from "@/screens/showMessage";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { useShortCell } from "@/screens/useShortCell";
 import { useCloseForm } from "@/screens/useCloseForm";
+import { useHoldForm } from "@/screens/useHoldForm";
 import { backend } from "@/services";
 import { FIELD_COLUMNS } from "@/shared/recordsCopy";
 import { HOUSEHOLD_FIELD_COLUMNS } from "@/shared/recordsHouseholds";
@@ -51,6 +52,7 @@ function Form({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  useHoldForm(busy || restoring);
   // What the form started from: a restored detail joins it, so the next save doesn't send it again.
   const [base, setBase] = useState(household);
   const shortCell = useShortCell();
@@ -164,7 +166,7 @@ function Form({
           {error}
         </Text>
       ) : null}
-      <Button label="Save household" busy={busy} disabled={restoring} onPress={save} />
+      <Button label="Save household" busy={busy} disabled={restoring} onPress={() => void save()} />
     </>
   );
 }

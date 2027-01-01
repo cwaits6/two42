@@ -995,7 +995,8 @@ message that removes nothing goes through `showDialog`
 (`src/screens/churchAdmin/dialog.ts`) or, when it is one sentence,
 `src/screens/showMessage.ts`. Android's Back closes no alert that is opened
 another way. `useHoldBack(busy)` holds Back while a request runs, on a page where
-the iPhone holds its swipe.
+the iPhone holds its swipe. `useHoldForm(busy)` holds it, and the top bar's arrow,
+on the profile and household forms too, which the iPhone lets you leave mid-save.
 
 The Group tab lists its rows itself, so a page added to it is added to
 `groupPages.ts` too.

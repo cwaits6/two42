@@ -15,6 +15,7 @@ import {
   type NewPersonErrors,
   type NewPersonForm,
 } from "@/screens/householdForm";
+import { useHoldForm } from "@/screens/useHoldForm";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
 import { useShortCell } from "@/screens/useShortCell";
 import { becomesChild, editedHouseholdPerson, editPersonForm, relabelToChildLoss } from "@/screens/householdPersonForm";
@@ -68,6 +69,7 @@ export function HouseholdPersonForm({
   const [errors, setErrors] = useState<NewPersonErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useHoldForm(busy);
   const { inputRef, focusFirst } = useInvalidFocus(FIELD_ORDER);
   const shortCell = useShortCell();
   const surname = householdSurname(household);
@@ -184,7 +186,7 @@ export function HouseholdPersonForm({
           {failure}
         </Text>
       ) : null}
-      <Button label={person ? "Save" : "Add to household"} busy={busy} onPress={save} testID="save-household-person" />
+      <Button label={person ? "Save" : "Add to household"} busy={busy} onPress={() => void save()} testID="save-household-person" />
     </>
   );
 }

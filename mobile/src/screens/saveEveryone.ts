@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
+import { alertWords } from "@/ui/alertWords";
 import { shareTempFile } from "@/ui/shareTempFile";
 
 import { showDialog } from "./churchAdmin/dialog";
@@ -40,7 +41,7 @@ export function useSaveEveryone(groupId: string) {
   }
 
   return () =>
-    showDialog(SAVE_EVERYONE, DUPLICATE_NOTICE, [
+    showDialog(...alertWords(SAVE_EVERYONE, DUPLICATE_NOTICE, "two42"), [
       { text: "Cancel", style: "cancel" },
       { text: "Save contacts", onPress: () => void save() },
     ]);

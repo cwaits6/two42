@@ -27,7 +27,7 @@ function linesOf(text: string, perLine: number): number {
  * The title and message to give `Alert.alert`. Android cuts a title after two
  * lines, so a long name or large text would hide the end of a question. There
  * the title moves into the message, which wraps and scrolls, and `heading`, a
- * few words the page already uses, stands in its place.
+ * few words or the app's name, stands in its place.
  */
 export function alertWords(title: string, message: string | undefined, heading: string): [string, string | undefined] {
   if (Platform.OS !== "android") return [title, message];

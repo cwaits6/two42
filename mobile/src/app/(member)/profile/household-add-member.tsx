@@ -7,6 +7,7 @@ import { logError } from "@/log";
 import { useOwnProfile } from "@/screens/useOwnProfile";
 import { useSideControl } from "@/screens/useSideControl";
 import { useCloseForm } from "@/screens/useCloseForm";
+import { useHoldForm } from "@/screens/useHoldForm";
 import { backend } from "@/services";
 import { displayName, initials } from "@/shared/names";
 import { useColors } from "@/theme/useColors";
@@ -47,6 +48,7 @@ function Search() {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ query: string; outcome: Outcome } | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
+  useHoldForm(adding !== null);
   const [failure, setFailure] = useState<string | null>(null);
   const q = query.trim();
   const outcome = q.length >= MIN_QUERY && result?.query === q ? result.outcome : null;

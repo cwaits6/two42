@@ -10,6 +10,8 @@ export const shell = {
   /** The options the page last gave its top bar. */
   options: {} as Record<string, unknown>,
   search: {} as Record<string, unknown>,
+  /** What the page set on its bar outside those options. */
+  bar: {} as Record<string, unknown>,
   /** Whether the page is the one on screen, as the router tells it. */
   focused: true,
   preventRemove: false,
@@ -47,12 +49,15 @@ function SearchBar(props: Record<string, unknown>) {
   return createElement(View, { testID: "search-bar", ...{ options: props } });
 }
 
+const navigation = { setOptions: (options: Record<string, unknown>) => void Object.assign(shell.bar, options) };
+
 /** `expo-router` for a page drawn on its own. */
 export const router = {
   Stack: Object.assign(() => null, { Screen: StackScreen, Toolbar, SearchBar }),
   Redirect: () => null,
   router: shell.router,
   useRouter: () => shell.router,
+  useNavigation: () => navigation,
   useLocalSearchParams: () => shell.params,
   useIsFocused: () => shell.focused,
   useFocusEffect(effect: () => void | (() => void)) {
@@ -77,7 +82,11 @@ export function fixtureServices() {
   const signedIn = { status: "signedIn", userId: SELF, recovering: false };
   return {
     backend: createDemoBackend(),
-    account: { signInEmail: jest.fn(async () => "henry.mockingham@example.test") },
+    account: {
+      signInEmail: jest.fn(async () => "henry.mockingham@example.test"),
+      changePassword: jest.fn(async () => ({ ok: false, message: "Couldn't save that." })),
+      changeEmail: jest.fn(async () => ({ ok: false, message: "Couldn't save that." })),
+    },
     session: { get: () => signedIn, subscribe: () => () => {}, signOut: jest.fn(async () => ({ ok: true })), forgetHere: jest.fn() },
     pushDevices: { settings: jest.fn(async () => ({ messages: true })), saveSettings: jest.fn(async () => ({ ok: true })) },
   };

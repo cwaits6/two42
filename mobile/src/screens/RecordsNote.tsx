@@ -35,7 +35,7 @@ export function RecordsNote<F extends LabelField>({
         Changed in two42
       </Text>
       {label.churchValue ? (
-        <Button kind="plain" label="Use your church's value" disabled={busy} onPress={() => onUseChurchValue(field)} />
+        <Button kind="plain" label="Use your church's value" disabled={busy} onPress={() => void onUseChurchValue(field)} />
       ) : null}
     </View>
   );

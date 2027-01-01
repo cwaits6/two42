@@ -7,6 +7,7 @@ import { HouseholdPersonForm } from "@/screens/HouseholdPersonFields";
 import { ProfileEditForm } from "@/screens/ProfileEditForm";
 import { showMessage } from "@/screens/showMessage";
 import { useCloseForm } from "@/screens/useCloseForm";
+import { useHoldForm } from "@/screens/useHoldForm";
 import { backend } from "@/services";
 import { canEditSpouseProfiles } from "@/shared/household";
 import { displayName } from "@/shared/names";
@@ -37,6 +38,7 @@ function Relationship({ member, onSaved }: { member: OwnProfile; onSaved: () => 
   const viewer = useViewer();
   const [relationship, setRelationship] = useState(member.relationship);
   const [saving, setSaving] = useState(false);
+  useHoldForm(saving);
   const [failure, setFailure] = useState<string | null>(null);
 
   async function change(next: FamilyMemberRelationship) {

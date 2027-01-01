@@ -66,6 +66,7 @@ export function resetPages() {
   shell.params = {};
   shell.focused = true;
   shell.preventRemove = false;
+  shell.bar = {};
   Object.values(shell.router).forEach((call) => call.mockClear());
   jest.spyOn(backend.passkeys, "state").mockResolvedValue({ passkeys: PASSKEYS, deletedOpensBackup: false, offerDue: false });
   jest.spyOn(backend, "signOutChoice").mockResolvedValue("lock");
@@ -139,6 +140,15 @@ export async function open(name: string) {
   // Some reads start only when another has answered.
   for (let i = 0; i < 4; i += 1) await act(async () => {});
 }
+
+/** Draws the household member without an account as an adult whose birth year and open invite a change to Child deletes. */
+export async function openListedAdult() {
+  const jack = await backend.householdPersonForEdit(viewer(), MOCKINGHAM, JACK);
+  answering("householdPersonForEdit", { ...jack, relationship: "sibling", birth_year: 1980 });
+  answering("hasOpenInvite", true);
+  await open("household member without an account");
+}
+export const CHILD_LOSS = "Saving deletes Jack's birth year and open invite. The invite link stops working. This can't be undone.";
 
 const read = (name: keyof Backend) => jest.spyOn(backend, name as never) as unknown as jest.SpyInstance;
 export const waiting = (name: keyof Backend) => read(name).mockImplementation(() => new Promise(() => {}));

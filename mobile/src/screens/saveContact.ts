@@ -8,6 +8,7 @@ import { photoLinks } from "@/data/photoLinks";
 import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
 import { logWarn } from "@/log";
 import { churchDay } from "@/shared/contactDetails";
+import { alertWords } from "@/ui/alertWords";
 
 import { showDialog } from "./churchAdmin/dialog";
 import { contactFromPerson } from "./contactFromPerson";
@@ -76,7 +77,7 @@ export async function saveContact(person: DirectoryPerson, context: ContactConte
     );
   } catch (error) {
     logWarn("Save to contacts failed", error, { route: ROUTE });
-    showDialog("Couldn’t open your contacts", "Try again.");
+    showDialog(...alertWords("Couldn’t open your contacts", "Try again.", "two42"));
   } finally {
     removeQuietly(() => {
       if (folder.exists) folder.delete();
