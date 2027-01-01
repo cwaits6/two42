@@ -194,7 +194,12 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
             error={errors.name}
             autoFocus
             // At the largest text the example is wider than Android's one-line box, which would cut it off.
-            {...(Platform.OS === "android" && { whole: true, submitBehavior: "blurAndSubmit" })}
+            // A box that wraps also keeps the line breaks of pasted text, and a name has none.
+            {...(Platform.OS === "android" && {
+              whole: true,
+              submitBehavior: "blurAndSubmit",
+              onChangeText: (value: string) => edit("name", setName)(value.replace(/[\r\n]+/g, " ")),
+            })}
             testID="group-name"
           />
           <Field

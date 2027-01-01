@@ -465,6 +465,12 @@ it("lets the example in Add group's name box wrap, and Return still adds no line
   expect(screen.getByTestId("group-name").props).toMatchObject({ multiline: true, submitBehavior: "blurAndSubmit" });
 });
 
+it("keeps no line break in a group name that is pasted", async () => {
+  await open("add group");
+  await fireEvent.changeText(screen.getByTestId("group-name"), "Men's\r\nBreakfast");
+  expect(screen.getByTestId("group-name").props.value).toBe("Men's Breakfast");
+});
+
 describe("a household menu longer than an Android phone", () => {
   const households = Array.from({ length: 60 }, (_, n) => ({ id: `h${n}`, family_name: `Household ${n}` }));
   const names = households.map((h) => h.family_name);
