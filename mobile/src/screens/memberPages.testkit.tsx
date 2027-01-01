@@ -1,0 +1,145 @@
+import { act, cleanup, render } from "@testing-library/react-native";
+import type { ReactElement } from "react";
+
+import Directory from "@/app/(member)/g/[groupId]/directory/index";
+import DirectoryFilter from "@/app/(member)/g/[groupId]/directory/filter";
+import HouseholdScreen from "@/app/(member)/g/[groupId]/directory/household/[householdId]";
+import PersonScreen from "@/app/(member)/g/[groupId]/directory/person/[personId]";
+import RosterScreen from "@/app/(member)/g/[groupId]/directory/roster/[rosterId]";
+import BlockedPeopleScreen from "@/app/(member)/profile/blocked-people";
+import DeleteAccount from "@/app/(member)/profile/delete-account";
+import SendFeedback from "@/app/(member)/profile/feedback";
+import Household from "@/app/(member)/profile/household";
+import AddMember from "@/app/(member)/profile/household-add-member";
+import AddPerson from "@/app/(member)/profile/household-add-person";
+import EditHousehold from "@/app/(member)/profile/household-edit";
+import EditHouseholdMember from "@/app/(member)/profile/household-member/[id]";
+import ProfileMenu from "@/app/(member)/profile/index";
+import MyProfile from "@/app/(member)/profile/my-profile";
+import Notifications from "@/app/(member)/profile/notifications";
+import PasskeysScreen from "@/app/(member)/profile/passkeys";
+import PreviewEntry from "@/app/(member)/profile/preview";
+import EditProfile from "@/app/(member)/profile/profile-edit";
+import Settings from "@/app/(member)/profile/settings";
+import ProfileSignOut from "@/app/(member)/profile/sign-out";
+import ReportScreen from "@/app/(member)/report";
+import { ReadError } from "@/data/backend";
+import type { Backend } from "@/data/backend";
+import type { GroupMembership, Viewer } from "@/data/types";
+import { SEED_PASSWORD } from "@/demo/seedPeople";
+import type { Notices } from "@/licenses/notices";
+import { GroupContext } from "@/member/GroupContext";
+import { backend } from "@/services";
+
+import { LicensesPage } from "./licenses/LicensesPage";
+import { SELF, shell } from "./memberPages.mocks";
+import { setReportTarget } from "./reportTarget";
+
+export const GROUP_A = "c0000000-0000-0000-0000-00000000000a";
+export const AVA = "a0000000-0000-0000-0000-000000000101";
+export const CHLOE = "a0000000-0000-0000-0000-000000000112";
+export const RUTH = "a0000000-0000-0000-0000-000000000120";
+export const JACK = "d0000000-0000-0000-0000-000000000013";
+const MOCKINGHAM = "f0000000-0000-0000-0000-000000000005";
+
+const NOTICES: Notices = {
+  two42: { name: "two42", license: "GNU Affero General Public License v3.0", source: "https://example.test/two42", texts: [0] },
+  packages: [{ kind: "npm", name: "sample", version: "1.0.0", license: "MIT", copyright: "Copyright Sample", text: 1 }],
+  texts: ["First paragraph.\n\nSecond paragraph.", "Sample notice."],
+};
+
+const PASSKEYS = [
+  { id: "k1", name: "Password app", createdAt: "2026-11-02T15:00:00Z", lastUsedAt: "2026-12-01T15:00:00Z", opensBackup: false },
+  { id: "k2", name: null, createdAt: "2026-11-03T15:00:00Z", lastUsedAt: null, opensBackup: true },
+];
+
+/** Signs in Henry Mockingham, a member of two groups and his household's primary. */
+export async function signInMember() {
+  await backend.auth.signInWithPassword({ email: "henry.mockingham@example.test", password: SEED_PASSWORD });
+  const viewer = (await backend.viewer())!;
+  shell.member = { ...shell.member, viewer, groups: await backend.memberships(viewer) };
+}
+
+/** Sets the page's surroundings back to an iPhone's own, and the reads several pages share. */
+export function resetPages() {
+  shell.window = { width: 390, height: 844, scale: 3, fontScale: 1 };
+  shell.params = {};
+  shell.focused = true;
+  shell.preventRemove = false;
+  Object.values(shell.router).forEach((call) => call.mockClear());
+  jest.spyOn(backend.passkeys, "state").mockResolvedValue({ passkeys: PASSKEYS, deletedOpensBackup: false, offerDue: false });
+  jest.spyOn(backend, "signOutChoice").mockResolvedValue("lock");
+}
+
+export const viewer = () => shell.member.viewer as Viewer;
+export const groupA = () => (shell.member.groups as GroupMembership[]).find((g) => g.groupId === GROUP_A)!;
+
+const inGroup = (page: ReactElement) => <GroupContext.Provider value={{ viewer: viewer(), group: groupA() }}>{page}</GroupContext.Provider>;
+const reporting = () => {
+  setReportTarget({ kind: "profile", id: AVA, writer: "Ava Sampleton", text: "", where: "Profile and photo in the directory" });
+  return { kind: "profile", id: AVA };
+};
+
+export type MemberPage = {
+  page: () => ReactElement;
+  /** Its route's parameters, and anything else it stands on. */
+  params?: () => Record<string, string>;
+  /** The read the page stands on: it fails to show the failed state, and never answers to show the loading one. */
+  read?: keyof Backend;
+  /** What that read answers when there is nothing to show. */
+  empty?: unknown;
+};
+
+const NO_DIRECTORY = { people: [], households: [], rosters: {}, orgName: "Sample Organization", orgVisible: false, discoveryOn: false, viewerFamilyId: null };
+
+/** Every Directory, profile and account page, as a member opens it. */
+export const MEMBER_PAGES: [name: string, page: MemberPage][] = [
+  ["Directory", { page: () => <Directory />, read: "directory", empty: NO_DIRECTORY }],
+  ["Directory filter", { page: () => <DirectoryFilter />, params: () => ({ group: GROUP_A }), read: "groupRoster", empty: { teams: [], labels: [], index: new Map() } }],
+  ["person", { page: () => <PersonScreen />, params: () => ({ personId: AVA, group: GROUP_A, scope: GROUP_A }), read: "directory", empty: NO_DIRECTORY }],
+  ["own entry", { page: () => <PersonScreen />, params: () => ({ personId: SELF, scope: GROUP_A }) }],
+  ["person who hides their details", { page: () => <PersonScreen />, params: () => ({ personId: RUTH }) }],
+  ["household in the Directory", { page: () => <HouseholdScreen />, params: () => ({ householdId: MOCKINGHAM }), read: "directory", empty: NO_DIRECTORY }],
+  ["roster", { page: () => <RosterScreen />, params: () => ({ rosterId: GROUP_A }), read: "directory", empty: NO_DIRECTORY }],
+  ["Profile", { page: () => <ProfileMenu /> }],
+  ["My profile", { page: () => <MyProfile />, read: "ownProfile", empty: null }],
+  ["Edit profile", { page: () => <EditProfile />, read: "ownProfile" }],
+  ["How others see you", { page: () => <PreviewEntry />, read: "ownDirectoryEntry" }],
+  ["Household", { page: () => <Household />, read: "ownProfile" }],
+  ["Edit household", { page: () => <EditHousehold />, read: "ownProfile", empty: null }],
+  ["Add a member", { page: () => <AddMember />, read: "ownProfile", empty: null }],
+  ["Add someone without an account", { page: () => <AddPerson />, read: "ownProfile", empty: null }],
+  ["household member", { page: () => <EditHouseholdMember />, params: () => ({ id: CHLOE }), read: "ownProfile", empty: null }],
+  ["household member without an account", { page: () => <EditHouseholdMember />, params: () => ({ id: JACK, kind: "person" }) }],
+  ["Settings", { page: () => <Settings /> }],
+  ["Notifications", { page: () => <Notifications /> }],
+  ["Blocked people", { page: () => <BlockedPeopleScreen />, read: "blockedPeople", empty: [] }],
+  ["Report", { page: () => <ReportScreen />, params: reporting }],
+  ["Report with nothing to report", { page: () => <ReportScreen /> }],
+  ["Send feedback", { page: () => <SendFeedback /> }],
+  ["Delete my account", { page: () => <DeleteAccount />, read: "deletionReview" }],
+  ["Licenses", { page: () => <LicensesPage notices={NOTICES} /> }],
+  ["Passkeys", { page: () => <PasskeysScreen /> }],
+  ["Sign out", { page: () => <ProfileSignOut />, read: "signOutChoice" }],
+];
+
+export const memberPage = (name: string) => MEMBER_PAGES.find(([known]) => known === name)![1];
+
+/** The page as the member opens it. */
+export function opened({ page, params }: MemberPage): ReactElement {
+  shell.params = params?.() ?? {};
+  return inGroup(page());
+}
+
+/** Draws the page once its reads have answered. */
+export async function open(name: string) {
+  await cleanup();
+  await render(opened(memberPage(name)));
+  // Some reads start only when another has answered.
+  for (let i = 0; i < 4; i += 1) await act(async () => {});
+}
+
+const read = (name: keyof Backend) => jest.spyOn(backend, name as never) as unknown as jest.SpyInstance;
+export const waiting = (name: keyof Backend) => read(name).mockImplementation(() => new Promise(() => {}));
+export const failing = (name: keyof Backend) => read(name).mockImplementation(async () => Promise.reject(new ReadError("ABCD2345")));
+export const answering = (name: keyof Backend, answer: unknown) => read(name).mockResolvedValue(answer);
