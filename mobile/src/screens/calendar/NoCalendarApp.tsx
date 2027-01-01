@@ -1,0 +1,62 @@
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, StyleSheet, View } from "react-native";
+
+import { colors, space } from "@/theme/tokens";
+import { Button } from "@/ui/Button";
+import { Text } from "@/ui/Text";
+
+import { copyCalendarLink, shareCalendarLink, type LinkSource } from "./calendarLinkActions";
+
+/**
+ * What to do with a calendar link no app on an Android phone opens. `link` is the web address. Give it a new
+ * `key` with a new link, so "Link copied" never stands for one the clipboard doesn't hold.
+ */
+export function NoCalendarApp({ link, source, disabled = false }: { link: string; source: LinkSource; disabled?: boolean }) {
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  async function copy() {
+    const copied = await copyCalendarLink(link, source);
+    if (!shown.current) return;
+    setResult(copied ? "copied" : "failed");
+    AccessibilityInfo.announceForAccessibility(copied ? "Link copied" : "Couldn't copy the link.");
+  }
+
+  return (
+    <View style={styles.frame} testID="no-calendar-app">
+      <Text variant="bodyStrong" accessibilityRole="alert">
+        No calendar app opened the link
+      </Text>
+      <Text>
+        Google Calendar adds a calendar by link only on a computer. Send yourself the link. On the computer, open Google
+        Calendar, select + beside Other calendars, choose From URL and paste it.
+      </Text>
+      <Text>For another calendar app, copy the link and paste it where the app adds a calendar by URL.</Text>
+      <View style={styles.actions}>
+        <Button
+          kind="secondary"
+          label={result === "copied" ? "Link copied" : "Copy link"}
+          disabled={disabled}
+          onPress={() => void copy()}
+        />
+        <Button kind="secondary" label="Share link" disabled={disabled} onPress={() => void shareCalendarLink(link, source)} />
+      </View>
+      {result === "failed" ? (
+        <Text variant="callout" color={colors.danger}>
+          {"Couldn't copy the link."}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  frame: { gap: space.md },
+  actions: { gap: space.sm },
+});

@@ -174,6 +174,7 @@ describe("Give", () => {
     expect(
       await screen.findByText("Venmo didn't open. If the app isn't on this phone, use Venmo's website instead."),
     ).toBeTruthy();
+    expect(openVenmoWebsite).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByLabelText("Open Venmo's website"));
     expect(openVenmoWebsite).toHaveBeenCalledWith("@linda-park", "Benevolence Fund", "10.00");
   });

@@ -307,8 +307,8 @@ appId: app.two42.mobile
     commands:
       - assertVisible: "Group B"
 # Calendar follows All groups: choosing it from the Calendar tab stays there,
-# and the Showing row and both groups' events appear. The flow ends on the
-# Subscribe sheet with no row tapped, so the simulator never leaves the app.
+# and the Showing row and both groups' events appear. On the iPhone no row of
+# the Subscribe sheet is tapped, so the simulator never leaves the app.
 - runFlow:
     file: open-tab.yaml
     env:
@@ -342,6 +342,47 @@ appId: app.two42.mobile
     visible: "All my groups"
     timeout: 30000
 - takeScreenshot: ${SHOT}-11-subscribe
+# No app on the emulator opens a calendar link, so the sheet stays open and says
+# what to do, again for each row chosen. The phone's Back closes it, because the
+# message makes the sheet taller than the tap above it allows for.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "subscribe-all"
+      - extendedWaitUntil:
+          visible: "No calendar app opened the link"
+          timeout: 30000
+      - assertVisible: "Share link"
+      - takeScreenshot: ${SHOT}-11b-subscribe-no-app
+      - tapOn: "Copy link"
+      - extendedWaitUntil:
+          visible: "Link copied"
+          timeout: 15000
+      - scrollUntilVisible:
+          element:
+            id: "subscribe-c0000000-0000-0000-0000-00000000000a"
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 100
+      # The phone shows its own note at the bottom of the screen after a copy,
+      # and a tap that lands on it chooses no row.
+      - repeat:
+          times: 3
+          while:
+            visible: "Link copied"
+          commands:
+            - tapOn:
+                id: "subscribe-c0000000-0000-0000-0000-00000000000a"
+      - extendedWaitUntil:
+          visible: "Copy link"
+          timeout: 30000
+      - assertVisible: "No calendar app opened the link"
+      - back
+      - extendedWaitUntil:
+          notVisible: "No calendar app opened the link"
+          timeout: 15000
 # The Subscribe sheet covers the tab bar. Its height changes with the device
 # and text size, and a swipe that starts on its list is taken by the list at
 # the largest text size, so tap the dimmed page above it instead.

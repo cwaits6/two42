@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { ActionSheetIOS, Alert, Share } from "react-native";
+import { ActionSheetIOS, Alert, Platform, Share } from "react-native";
 
 import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
@@ -205,6 +205,18 @@ describe("Invite links", () => {
     await withGroup(<InviteLinks />);
     await fireEvent.press(await screen.findByLabelText("Share the Group A invite link"));
     expect(share).toHaveBeenCalledWith({ url: "https://two42.io/join/abc" });
+  });
+
+  it("shares the link as the message on Android, whose share sheet takes no url", async () => {
+    const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+    share.mockClear();
+    b.inviteLinks.mockResolvedValue([link]);
+    await withGroup(<InviteLinks />);
+    const button = await screen.findByLabelText("Share the Group A invite link");
+    const os = jest.replaceProperty(Platform, "OS", "android");
+    await fireEvent.press(button);
+    os.restore();
+    expect(share.mock.calls).toEqual([[{ message: "https://two42.io/join/abc" }]]);
   });
 
   it("asks before revoking, then moves the link to the past ones", async () => {

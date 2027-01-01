@@ -166,11 +166,11 @@ A pull request's runs use the default text size. A flow group's file, in `mobile
 
 Some flows choose a file from the phone. Before each try of a flow, `run-android.sh` puts the files of `mobile/.maestro/downloads/<flow>/` in the emulator's Downloads. `church-admin-members.yaml` imports its CSV from there.
 
-Some flows share a file, such as the members export. The emulator has no app that saves one, so a run with such a flow also downloads Material Files, a pinned open-source file app, checks its SHA-256 and installs it on the run's own emulator. After each of these flows, the run opens the saved file in that app and checks what it shows. `npm run android:check` does the same on a Mac. The app is only for the test and is no part of the phone app.
-
 The Android job can make a run again on a small phone (360 × 640 dp) or at another text size. `mobile/.maestro/android-extra-runs.txt` lists these runs. The church admin pages run on the small phone in light, in dark and at the largest text size, and their screenshots are in the job's artifact.
 
 Every flow group runs on Android. A step or a group Android has to leave out goes in `mobile/.maestro/android-holds.txt` with its reason, and the job prints that list at the start of its log. How the job chooses and runs flows is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "The Android emulator job".
+
+Some flows share a file, such as the members export or an event's attendee list. The emulator has no app that saves one, so a run with such a flow also downloads Material Files, a pinned open-source file app, checks its SHA-256 and installs it on the run's own emulator. After each of these flows, the run opens the saved file in that app and checks what it shows. `npm run android:check` does the same on a Mac. The app is only for the test and is no part of the phone app.
 
 ### The local phone checks
 

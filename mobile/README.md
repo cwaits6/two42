@@ -490,14 +490,6 @@ demo app, with the same demo data and no database, and takes no macOS runner.
   and `links.sh` checks which `https` links open the app, opens two of them,
   and checks that the app reopened later does not follow its old link again.
   A new one needs its row in `.maestro/paths/android.txt`.
-- **A file a flow shares** is saved by `.maestro/steps/save-shared-file.yaml`
-  with Material Files, an open-source file app, and the flow's own check opens
-  it with `.maestro/open-saved-file.sh`. The emulator has no app that saves a
-  file, so `run-android.sh` installs that one when a chosen flow uses the step:
-  `.maestro/android-file-app.sh` downloads the pinned version once, keeps it in
-  `~/.cache/two42-android-file-app` and checks its SHA-256 every time. It is
-  never part of two42. `church-admin-members.yaml`, `directory.yaml` and
-  `settings.yaml` use it.
 - **A small phone, and other extra runs.** `.maestro/android-extra-runs.txt`
   names runs only Android makes: a run of a flow group again, on the Pixel 8 or
   on a small phone, at the default or the largest text size. The small phone is
@@ -558,6 +550,16 @@ top bar, the bottom bar, the floating Add button and the keyboard before
 tapping it; and match no text the system draws, which differs between
 Android versions. A system dialog's buttons have the ids `android:id/button1`
 (the confirming one), `button2` and `button3`.
+
+A file shared on Android is proven by saving it. `steps/save-shared-file.yaml`
+picks Material Files, an open-source file app, in the share sheet and saves
+the file to the emulator's Downloads; the flow's script in `checks/android/`
+then runs `open-saved-file.sh`, which reads the saved file and opens it in
+that app. `run-android.sh` installs the app only when a chosen flow uses the
+step. `android-file-app.sh` names its version and SHA-256 and keeps the
+download in `~/.cache/two42-android-file-app`. It is never part of two42.
+`church-admin-members.yaml`, `directory.yaml`, `event-messages.yaml` and
+`settings.yaml` use it.
 
 ### When each run happens
 
@@ -925,8 +927,11 @@ lists it. Use made-up people:
 ```
 
 Not on Android yet: push notifications (the build carries no Firebase
-project), and **Add to calendar**, which answers "Couldn't open your
-calendar" because the calendar module's form is iPhone-only.
+project).
+
+A new emulator has no calendar until one is added, so there **Add to
+calendar** answers "Couldn't open your calendar". When no app on it opens a
+calendar link, **Subscribe** stays open with **Copy link** and **Share link**.
 
 ### Links on Android
 
@@ -1048,7 +1053,7 @@ has its own sentence in `app.config.ts`:
 
 | Permission | Asked when | Used for |
 |---|---|---|
-| Calendar (add only) | **Add to calendar** on an event | Opening the system's new-event form |
+| Calendar (add only) | **Add to calendar** on an event or a supper | Opening the system's new-event form |
 | Contacts | Never: the system's new-contact form, opened by **Save to my phone contacts** on a Directory entry, needs no access | The sentence is required because the app includes the Contacts module |
 | Photos | **Change photo** on the profile form | Choosing a profile photo |
 
