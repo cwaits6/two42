@@ -30,6 +30,8 @@
 # cannot be held, a skip row needs its marker in the flow and a marker its
 # row; any of those missing stops the run before the emulator starts. The list
 # is printed first on every run.
+# Before each try of a flow, the files in downloads/FLOW/, when there is such a
+# folder, are put in the emulator's Downloads, where its file picker lists them.
 # After a flow passes, checks/android/FLOW.sh, when there is one, is run with
 # the emulator's serial and the time the flow started, as checks/FLOW.sh is on
 # the iPhone.
@@ -420,7 +422,7 @@ fi
 # answering, the CLI can report the error and never exit.
 limit=900
 run_once() {
-  local label=$1 size=$2 flow=$3 status=0 started shots check pair scale=1.0 extra=()
+  local label=$1 size=$2 flow=$3 status=0 started shots check files pair scale=1.0 extra=()
   shift 3
   # The largest size newer Android versions offer; this one takes it too.
   [ "$size" = large ] || scale=2.0
@@ -430,6 +432,11 @@ run_once() {
     return 1
   fi
   for pair in "$@"; do extra+=(-e "$pair"); done
+  files="$HERE/downloads/$(basename "$flow" .yaml)"
+  if [ -d "$files" ] && ! "$adb" -s "$serial" push "$files/." /sdcard/Download/ </dev/null >/dev/null; then
+    echo "$label: could not put the flow's files in Downloads" | tee -a "$OUT/devices.txt"
+    return 1
+  fi
   started=$(date +%s)
   # In the background and waited for, so a signal to this script is acted on
   # at once and not when the flow ends.

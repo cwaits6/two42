@@ -59,6 +59,7 @@ case "$*" in
   *"wm size"*) echo "Physical size: ${SIZE:-1080x2400}" ;;
   *"wm density"*) echo "Physical density: ${DENSITY:-420}" ;;
   *"put system font_scale"*) echo "${!#}" >>"$STAND_IN/scales" ;;
+  *" push "*) echo "$4 $5" >>"$STAND_IN/pushed"; exit "${PUSH_STATUS:-0}" ;;
   *" install "*) exit "${INSTALL_STATUS:-0}" ;;
 esac
 ADB
@@ -185,6 +186,15 @@ check "a flow's check that passes passes the run" "0 1" "$status $(grep -cE '^em
 CHECK_STATUS=1 MAESTRO="0 0" run
 check "a flow's check that fails fails the run" "1 2" "$status $(said 'the flow passed but checks/android/tabs.sh failed')"
 rm "$tmp/maestro/checks/android/tabs.sh"
+
+mkdir -p "$tmp/maestro/downloads/tabs"
+rm -f "$tmp/pushed"
+MAESTRO="1 0" run
+check "a flow's files are put in Downloads before each try" \
+  "0 2 $tmp/maestro/downloads/tabs/. /sdcard/Download/" "$status $(grep -c . "$tmp/pushed") $(sort -u "$tmp/pushed")"
+PUSH_STATUS=1 MAESTRO="0 0" run
+check "a flow whose files can't be put there fails the run unstarted" "1 0" "$status $(tries)"
+rm -r "$tmp/maestro/downloads/tabs"
 
 rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
 : >"$tmp/tries"

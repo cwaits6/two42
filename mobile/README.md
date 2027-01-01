@@ -490,6 +490,11 @@ demo app, with the same demo data and no database, and takes no macOS runner.
   and `links.sh` checks which `https` links open the app, opens two of them,
   and checks that the app reopened later does not follow its old link again.
   A new one needs its row in `.maestro/paths/android.txt`.
+- **A file a flow chooses from the phone** is in `.maestro/downloads/<flow>/`.
+  `run-android.sh` puts that folder's files in the emulator's Downloads before
+  the flow: `church-admin-members.yaml` imports `new-members.csv` from there. A
+  new folder needs its row in `.maestro/paths/android.txt`, and only made-up
+  people go in its files.
 - **Which build.** One job, "Mobile Android emulator app"
   (`.github/workflows/mobile-android-app.yml`), makes the APK, and every flow
   job of the run installs that one. Each flow job's log and summary say how it

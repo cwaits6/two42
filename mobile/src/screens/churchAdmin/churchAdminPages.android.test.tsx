@@ -142,6 +142,67 @@ it("names no color but the mode's in any church admin page, so a new page is rea
   expect(named).toEqual(["ChurchToDoRow.tsx"]);
 });
 
+it("asks through showDialog on every church admin page, since Back closes no other alert", () => {
+  const asking = readdirSync(__dirname)
+    .filter((file) => /\.tsx?$/.test(file) && !/\.(test|testkit)\.tsx?$/.test(file))
+    .filter((file) => /\bAlert\b/.test(readFileSync(join(__dirname, file), "utf8")));
+  expect(asking.sort()).toEqual(["dialog.android.ts", "dialog.ts"]);
+});
+
+describe("what only an action or a wide window draws, in dark", () => {
+  const drawnDark = (...colors: string[]) => {
+    const lines = drawnNow();
+    expect(lightOnly.filter((color) => lines.includes(color))).toEqual([]);
+    for (const color of colors) expect(lines).toContain(color);
+  };
+  const { dark } = palette;
+  beforeEach(() => mode.mockReturnValue("dark"));
+
+  it.each([
+    ["saved", { ok: true }, "Request approved.", dark.success, dark.successTint],
+    ["failed", { ok: false, message: "Couldn't approve it. Try again." }, "Couldn't approve it. Try again.", dark.danger, dark.dangerTint],
+  ])("is readable in a notice that says it %s", async (_how, answer, message, text, ground) => {
+    b.approveAccessRequest.mockResolvedValue(answer as never);
+    await open("requests");
+    await fireEvent.press(screen.getByTestId("approve-a1"));
+    expect(await screen.findByText(message)).toBeTruthy();
+    drawnDark(text, ground);
+  });
+
+  it("is readable in an import's result", async () => {
+    b.inviteBulk.mockResolvedValue({ ok: true, sent: 1, skipped: 1, errors: ["kim@example.com"] });
+    await open("import members with a file");
+    await fireEvent.press(screen.getByText("Send"));
+    await act(async () => alert.mock.calls[0][2]![1].onPress!());
+    expect(await screen.findByTestId("import-result")).toBeTruthy();
+    drawnDark(dark.successTint, dark.danger);
+  });
+
+  it("is readable in the notes from the church's records on Edit member", async () => {
+    b.ownProfileRecords.mockResolvedValue({
+      settings: { phone_work: "locked" },
+      values: {
+        title: { state: "records", churchValue: { title: "Dr." } },
+        phone_work: { state: "records", churchValue: { phone_work: "5555550100" } },
+        phone_mobile: { state: "changed", churchValue: { phone_mobile: "5555550101" } },
+      },
+      noticeDue: false,
+    } as never);
+    await open("edit member");
+    for (const note of ["From your church's records", "Managed by your church", "Changed in two42"]) {
+      expect(StyleSheet.flatten(screen.getByText(note).props.style).color).toBe(dark.muted);
+    }
+    drawnDark();
+  });
+
+  it.each(["members", "households", "groups"])("is readable beside the list on %s turned sideways", async (name) => {
+    mockWindow = { ...mockWindow, width: 800, height: 360 };
+    await open(name);
+    expect(StyleSheet.flatten(screen.getByText(/^Choose a /).props.style).color).toBe(dark.muted);
+    drawnDark();
+  });
+});
+
 describe("what TalkBack reads on Android's church admin pages", () => {
   it.each([
     ["members", ["Add", "Export members", "More actions for Ann Lee"]],
@@ -216,6 +277,11 @@ describe("a church admin dialog on Android", () => {
     ["Make Ann Lee a church admin?", "member", () => press("member-role").then(() => choose("Church admin"))],
     ["Remove Zoe West as leader?", "manage leaders", () => press("leader-menu-p1").then(() => choose("Remove as leader"))],
     ["Remove Sam from this household?", "household", () => press("listed-menu-f1").then(() => choose("Remove"))],
+    ["Change Sam to Child?", "edit someone in a household", async () => {
+      b.hasOpenInvite.mockResolvedValue(false);
+      await fireEvent.press(screen.getByText("Child"));
+      await fireEvent.press(screen.getByText("Save"));
+    }],
     ["Delete Lee?", "edit household", () => press("household-delete")],
     ["Delete Ann Lee's account?", "delete account", () => press("delete-member-confirm")],
     ["Send 1 invite?", "import members with a file", () => fireEvent.press(screen.getByText("Send"))],
@@ -235,6 +301,41 @@ describe("a church admin dialog on Android", () => {
     await open("church settings");
     await fireEvent(screen.getByTestId("settings-directory"), "valueChange", true);
     expect(alert).toHaveBeenCalledWith("Couldn't change it. Try again.", undefined, undefined, { cancelable: true });
+  });
+
+  it("closes Edit member's own messages on Back", async () => {
+    b.ownProfileRecords.mockResolvedValue({
+      settings: {},
+      values: { title: { state: "changed", churchValue: { title: "Dr." } } },
+      noticeDue: false,
+    } as never);
+    b.churchMember.mockResolvedValue({ ...MEMBER, profile: { ...MEMBER.profile, birth_month: 3, birth_day: 4, birth_year: null } });
+    b.saveChurchMember.mockResolvedValue({ ok: true } as never);
+    b.clearClaimedBirthday.mockResolvedValue({ ok: true, kept: true });
+    await open("edit member");
+    await fireEvent.press(screen.getByText("Use your church's value"));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    await fireEvent.changeText(screen.getByLabelText("Month"), "");
+    await fireEvent.changeText(screen.getByLabelText("Day"), "");
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(3));
+    expect(alert.mock.calls.map(([message]) => message)).toEqual([
+      "Your church's value is back.",
+      expect.stringMatching(/^Profile saved\. The household still lists/),
+      "Profile saved.",
+    ]);
+    for (const call of alert.mock.calls) expect(call[3]).toMatchObject({ cancelable: true });
+  });
+
+  it("lets Send ask again after Back closes its question, and sends nothing", async () => {
+    await open("import members with a file");
+    await fireEvent.press(screen.getByText("Send"));
+    await fireEvent.press(screen.getByText("Send"));
+    expect(alert).toHaveBeenCalledTimes(1);
+    await act(async () => alert.mock.calls[0][3]!.onDismiss!());
+    await fireEvent.press(screen.getByText("Send"));
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(b.inviteBulk).not.toHaveBeenCalled();
   });
 
   /** Puts Sam, who has no account, in the household that lists one Sam or more, and saves. */
@@ -329,6 +430,32 @@ describe("the phone's Back during a save", () => {
     expect([...held].map((back) => back({} as never))).toEqual([true]);
     await act(async () => answer(name === "delete account" ? { kind: "failed", message: failed.message } : failed));
     await waitFor(() => expect(held.size).toBe(0));
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+});
+
+describe("Edit member's save on Android", () => {
+  async function saving() {
+    let answer!: () => void;
+    b.saveChurchMember.mockReturnValue(new Promise((resolve) => (answer = () => resolve({ ok: true } as never))));
+    await open("edit member");
+    await fireEvent.changeText(screen.getByLabelText("First name *"), "Anna");
+    await fireEvent.press(screen.getByText("Save profile"));
+    await waitFor(() => expect(b.saveChurchMember).toHaveBeenCalledTimes(1));
+    return () => act(async () => answer());
+  }
+
+  it("closes the page once it is saved", async () => {
+    const finish = await saving();
+    await finish();
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes no second page when Back has already closed this one, and still says it is saved", async () => {
+    const finish = await saving();
+    await screen.unmount();
+    await finish();
+    expect(alert).toHaveBeenCalledWith("Profile saved.", undefined, undefined, { cancelable: true });
     expect(mockBack).not.toHaveBeenCalled();
   });
 });

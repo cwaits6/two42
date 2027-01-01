@@ -105,7 +105,10 @@ appId: app.two42.mobile
       - swipe:
           direction: DOWN
           duration: 400
-# Android's Files, by the ids of its own screen, which Back closes.
+# Android's Files, by the ids of its own screen, which Back closes with no message. Then a CSV is
+# chosen from Downloads, where run-android.sh puts downloads/church-admin-members/ before this
+# flow, and its invites are sent, after Back has closed the question once. The words "Show roots"
+# and "Downloads" are Files' own: its button for the list of places has no id.
 - runFlow:
     when:
       platform: Android
@@ -116,6 +119,56 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-3b-document-picker
       - back
+      - extendedWaitUntil:
+          visible:
+            id: "import-choose"
+          timeout: 30000
+      - assertNotVisible:
+          id: "import-problem"
+      - tapOn:
+          id: "import-choose"
+      - extendedWaitUntil:
+          visible:
+            id: ".*documentsui:id/.*"
+          timeout: 30000
+      - runFlow:
+          when:
+            notVisible: "new-members\\.csv"
+          commands:
+            - tapOn: "Show roots"
+            - tapOn:
+                id: "android:id/title"
+                text: "Downloads"
+      - extendedWaitUntil:
+          visible: "new-members\\.csv"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3c-downloads
+      - tapOn: "new-members\\.csv"
+      - extendedWaitUntil:
+          visible: "3 contacts found: 2 new, 1 already joined"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3d-import-list
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: "Send 2 invites\\?"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-3e-import-confirm
+      - back
+      - extendedWaitUntil:
+          notVisible: "Send 2 invites\\?"
+          timeout: 10000
+      - assertNotVisible:
+          id: "import-result"
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: "Send 2 invites\\?"
+          timeout: 10000
+      - tapOn:
+          id: "android:id/button1"
+      - extendedWaitUntil:
+          visible: "Invites sent to 2 members\\."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3f-invites-sent
 - extendedWaitUntil:
     visible:
       id: "import-choose"

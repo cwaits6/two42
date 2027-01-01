@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Platform, type ScrollViewInstance } from "react-native";
 
 import { useMember, useViewer } from "@/member/MemberContext";
@@ -23,6 +23,13 @@ function Form({ memberId }: { memberId: string }) {
   const router = useRouter();
   const { reload: reloadMember } = useMember();
   const scroller = useRef<ScrollViewInstance>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // The form saves its Email field and household as they open, so it never opens over a failed read.
   const { state, reload, refresh } = useLoad(
     async () => {
@@ -72,6 +79,8 @@ function Form({ memberId }: { memberId: string }) {
               if (saved) showDialog(message);
               // The name Home greets comes from the member read once per sign-in.
               if (saved && memberId === viewer.userId) reloadMember();
+              // Left with Android's Back mid-save: going back again would close the page under this one.
+              if (Platform.OS === "android" && !mounted.current) return;
               router.back();
             }}
           />

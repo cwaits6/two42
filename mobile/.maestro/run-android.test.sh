@@ -223,6 +223,11 @@ for file in "$HERE"/checks/android/*.sh; do
   check "checks/android/$name.sh has the flow $name.yaml" yes "$([ -f "$HERE/$name.yaml" ] && echo yes || echo no)"
 done
 
+for folder in "$HERE"/downloads/*/; do
+  name=$(basename "$folder")
+  check "downloads/$name has the flow $name.yaml" yes "$([ -f "$HERE/$name.yaml" ] && echo yes || echo no)"
+done
+
 # One Maestro for the iPhone and the Android runs, in CI and on a Mac.
 workflow="$HERE/../../.github/workflows/mobile.yml"
 for pair in "VERSION version" "SHA256 sha256"; do

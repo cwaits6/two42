@@ -6,3 +6,5 @@ none|mobile/.maestro/android-minutes.txt
 contact-form|mobile/.maestro/checks/android/contact-form.sh
 # Opens the app's https links, which links.yaml does not.
 links|mobile/.maestro/checks/android/links.sh
+# The file the church admin flow imports from the emulator's Downloads.
+church-admin|mobile/.maestro/downloads/church-admin-members/*
