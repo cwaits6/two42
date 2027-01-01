@@ -6,7 +6,6 @@ import type { WriteResult } from "@/data/backend";
 import type { InviteLink, JoinRequest, Membership, NewPersonRequest, PeopleBackend } from "@/data/peopleBackend";
 import { withDraftId } from "@/data/toDoItem";
 import type { GroupMembership } from "@/data/types";
-import { failureMessage } from "@/shared/errorCopy";
 import { expiresAtFromPreset, maxUsesFromPreset } from "@/shared/invites";
 import { NO_PENDING_TEXT } from "@/shared/joining";
 import { labelFormErrors } from "@/shared/labelForm";
@@ -308,11 +307,6 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       noAccount.push(id);
       join(groupId, id);
       return { added: true, id, errors: taken ? { email: EMAIL_IN_USE } : null };
-    },
-
-    async inviteMemberWithoutAccount(_groupId, profileId) {
-      // The demo sends nothing; it answers as the web app would.
-      return noAccount.includes(profileId) ? { ok: true } : { ok: false, message: failureMessage("send the invite", 404) };
     },
 
     async saveMemberWithoutAccount(_groupId, profileId, draft) {

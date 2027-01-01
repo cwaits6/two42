@@ -1,4 +1,5 @@
 import type { TeamRosterRead } from "@/data/servingBackend";
+import type { MemberInviteResult } from "@/shared/memberInvite";
 
 import { addSomeoneNew, assignablePeople, chosenIds, choosing, joinThenAssign, servingLine, startingChoice } from "./assignDate";
 
@@ -71,7 +72,7 @@ function steps() {
     addMemberWithoutAccount: step("add", { added: true, id: "p1", errors: null } as Awaited<ReturnType<Parameters<typeof addSomeoneNew>[0]["addMemberWithoutAccount"]>>),
     servingSetMember: step("team", { ok: true, message: "Added." }),
     servingAssign: step("date", { ok: true, message: "" }),
-    inviteMemberWithoutAccount: step("invite", { ok: true } as { ok: true } | { ok: false; message: string }),
+    inviteMember: step("invite", { sent: true } as MemberInviteResult),
   };
 }
 
@@ -134,7 +135,7 @@ describe("addSomeoneNew", () => {
       result: { ok: true, message: "Ruth Rowe is serving on Nov 8. We emailed them an invite to two42." },
     });
     expect(s.calls).toEqual(["add", "team", "date", "invite"]);
-    expect(s.inviteMemberWithoutAccount).toHaveBeenCalledWith("g1", "p1", "ruth@example.test");
+    expect(s.inviteMember).toHaveBeenCalledWith("g1", "p1", "ruth@example.test");
     const off = steps();
     await addSomeoneNew(off, TARGET, WITH_EMAIL, false);
     expect(off.calls).toEqual(["add", "team", "date"]);
@@ -157,7 +158,7 @@ describe("addSomeoneNew", () => {
     });
     expect(s.servingSetMember).not.toHaveBeenCalled();
     expect(s.servingAssign).not.toHaveBeenCalled();
-    expect(s.inviteMemberWithoutAccount).not.toHaveBeenCalled();
+    expect(s.inviteMember).not.toHaveBeenCalled();
   });
 
   it("puts someone whose email was refused on the date, sends no invite and says why", async () => {
@@ -210,9 +211,9 @@ describe("addSomeoneNew", () => {
       added: true,
       result: { ok: false, message: "Added Ruth Rowe to Welcome desk, but the date wasn't saved: Someone is already on that date." },
     });
-    expect(date.inviteMemberWithoutAccount).not.toHaveBeenCalled();
+    expect(date.inviteMember).not.toHaveBeenCalled();
     const invite = steps();
-    invite.inviteMemberWithoutAccount.mockResolvedValue({ ok: false, message: "We can't invite that email address. Ask them for another one." });
+    invite.inviteMember.mockResolvedValue({ sent: false, error: "We can't invite that email address. Ask them for another one." });
     await expect(addSomeoneNew(invite, TARGET, WITH_EMAIL, true)).resolves.toEqual({
       added: true,
       result: {

@@ -1,3 +1,4 @@
+import type { MemberAccountsBackend } from "@/data/memberAccounts";
 import type { PeopleBackend } from "@/data/peopleBackend";
 import type { ServingAssignInput, ServingBackend, ServingWriteResult, TeamRosterRead } from "@/data/servingBackend";
 import { unconfirmedMessage } from "@/screens/groupSettings/withoutAccountMessages";
@@ -52,7 +53,7 @@ export function servingLine(members: AssignableMember[], ids: string[], day: str
 }
 
 type Steps = Pick<ServingBackend, "servingAssign" | "servingSetMember">;
-type NewSteps = Steps & Pick<PeopleBackend, "addMemberWithoutAccount" | "inviteMemberWithoutAccount">;
+type NewSteps = Steps & Pick<PeopleBackend, "addMemberWithoutAccount"> & Pick<MemberAccountsBackend, "inviteMember">;
 type Target = ServingAssignInput & { teamName: string };
 
 /** Puts people on the date. A request that breaks answers as one that never landed. */
@@ -130,8 +131,8 @@ export async function addSomeoneNew(
   if (refusal || !invite || !email) return { added: true, result: { ok: true, message: serving } };
 
   const sent = await steps
-    .inviteMemberWithoutAccount(target.groupId, person.id, email)
-    .catch(() => ({ ok: false as const, message: failureMessage("send the invite", "network") }));
-  if (!sent.ok) return stopped(`${name} is serving on ${target.day}, but the invite wasn't sent: ${sent.message}`);
+    .inviteMember(target.groupId, person.id, email)
+    .catch(() => ({ sent: false as const, error: failureMessage("send the invite", "network") }));
+  if (!sent.sent) return stopped(`${name} is serving on ${target.day}, but the invite wasn't sent: ${sent.error}`);
   return { added: true, result: { ok: true, message: `${serving} We emailed them an invite to two42.` } };
 }

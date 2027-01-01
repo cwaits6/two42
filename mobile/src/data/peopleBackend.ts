@@ -111,8 +111,6 @@ export type PeopleBackend = {
   memberAdmin(viewer: Viewer, groupId: string): Promise<MemberAdmin>;
   addGroupMember(viewer: Viewer, groupId: string, profileId: string): Promise<WriteResult>;
   addMemberWithoutAccount(groupId: string, draft: WithoutAccountDraft): Promise<WithoutAccountAdded>;
-  /** Emails a member without an account the link that sets up their account. */
-  inviteMemberWithoutAccount(groupId: string, profileId: string, email: string): Promise<WriteResult>;
   /**
    * Saves the name, email and phone of a member without an account; null once saved. `nameOnly` is for a
    * form that did not show the email and phone: they are neither sent nor changed.

@@ -135,13 +135,6 @@ describe("demo people pages", () => {
     });
   });
 
-  it("invites only someone added without an account", async () => {
-    const { backend, viewer } = await signIn(LEADER);
-    const added = await backend.addMemberWithoutAccount(GROUP_B, { firstName: "Ann", lastName: "Lee", email: "ann@example.test", phone: "" });
-    await expect(backend.inviteMemberWithoutAccount(GROUP_B, added.id!, "ann@example.test")).resolves.toEqual({ ok: true });
-    await expect(backend.inviteMemberWithoutAccount(GROUP_B, viewer.userId, "x@example.test")).resolves.toMatchObject({ ok: false });
-  });
-
   it("shows the Directory what the people pages wrote", async () => {
     const { backend, viewer } = await signIn(LEADER);
     const { requests } = await backend.joinRequests(viewer, GROUP_B);

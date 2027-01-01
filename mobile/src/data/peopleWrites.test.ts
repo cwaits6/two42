@@ -8,7 +8,6 @@ import {
   addInviteLink,
   addLabel,
   addMemberWithoutAccount,
-  inviteMemberWithoutAccount,
   deleteLabel,
   labelMembers,
   removeGroupMember,
@@ -188,41 +187,6 @@ describe("members", () => {
     await expect(addMemberWithoutAccount(webClient("t"), "g1", draft)).resolves.toEqual({ added: false, unknown: true, errors: null });
     jest.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("timed out"));
     await expect(addMemberWithoutAccount(webClient("t"), "g1", draft)).resolves.toEqual({ added: false, unknown: true, errors: null });
-  });
-
-  it("sends the invite through the web's route, and takes only its own answer as sent", async () => {
-    const fetchMock = respond(200, { sent: true });
-    await expect(inviteMemberWithoutAccount(webClient("t"), "g1", "p9", "ann@example.test")).resolves.toEqual({ ok: true });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toMatch(/\/api\/groups\/g1\/members\/p9\/invite$/);
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(init?.body as string)).toEqual({ email: "ann@example.test" });
-    respond(200, null);
-    await expect(inviteMemberWithoutAccount(webClient("t"), "g1", "p9", "ann@example.test")).resolves.toEqual({
-      ok: false,
-      message: "Couldn't send the invite. Try again.",
-    });
-  });
-
-  it("sends the app's invite to the person, in the group", async () => {
-    const fetchMock = respond(200, { sent: true });
-    await expect(createSupabasePeople(webClient("t")).inviteMemberWithoutAccount("g1", "p9", "ann@example.test")).resolves.toEqual({ ok: true });
-    expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/groups\/g1\/members\/p9\/invite$/);
-  });
-
-  it("shows the invite route's known refusals, never other server text, and logs no address", async () => {
-    const send = (token: string | null = "t") => inviteMemberWithoutAccount(webClient(token), "g1", "p9", "ann@example.test");
-    respond(409, { field: "email", error: "Someone in this church already uses that email, or has an invite waiting at it." });
-    await expect(send()).resolves.toEqual({
-      ok: false,
-      message: "Someone in this church already uses that email, or has an invite waiting at it.",
-    });
-    respond(403, { error: "ann@example.test is not allowed" });
-    await expect(send()).resolves.toEqual({ ok: false, message: "Couldn't send the invite. You don't have permission to do that." });
-    await expect(send(null)).resolves.toEqual({ ok: false, message: "Couldn't send the invite. Sign in again, then try again." });
-    jest.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("timed out"));
-    await expect(send()).resolves.toEqual({ ok: false, message: "Couldn't send the invite. Check your connection and try again." });
-    expect(JSON.stringify([jest.mocked(logWarn).mock.calls, jest.mocked(logError).mock.calls])).not.toContain("ann@example.test");
   });
 
   it("saves a member without an account's details through the web's RPC", async () => {

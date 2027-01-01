@@ -63,7 +63,7 @@ jest.mock("@/services", () => ({
     servingAssign: jest.fn(),
     servingSetMember: jest.fn(),
     addMemberWithoutAccount: jest.fn(),
-    inviteMemberWithoutAccount: jest.fn(),
+    inviteMember: jest.fn(),
   },
 }));
 
@@ -115,7 +115,7 @@ beforeEach(() => {
   b.servingAssign.mockResolvedValue({ ok: true, message: "" });
   b.servingSetMember.mockResolvedValue({ ok: true, message: "Added." });
   b.addMemberWithoutAccount.mockResolvedValue({ added: true, id: "p1", errors: null });
-  b.inviteMemberWithoutAccount.mockResolvedValue({ ok: true });
+  b.inviteMember.mockResolvedValue({ sent: true });
 });
 
 describe("Who's serving?", () => {
@@ -365,7 +365,7 @@ describe("Add someone new", () => {
     await fireEvent(screen.getByTestId("assign-invite"), "valueChange", false);
     expect(screen.getByTestId("assign-invite").props.value).toBe(false);
     await press("Save");
-    expect(b.inviteMemberWithoutAccount).not.toHaveBeenCalled();
+    expect(b.inviteMember).not.toHaveBeenCalled();
     expect(sheetOutcome.get()).toEqual(isServing("Ruth Rowe is serving on Nov 8."));
   });
 
