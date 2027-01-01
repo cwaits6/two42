@@ -39,6 +39,7 @@ jest.mock("expo-router", () => {
     Redirect: ({ href }: { href: string }) => <Text>{`Redirect to ${href}`}</Text>,
     useRouter: () => ({ back: mockBack }),
     useLocalSearchParams: () => mockParams,
+    useFocusEffect: () => {},
     useIsFocused: () => true,
   };
 });

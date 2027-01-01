@@ -63,7 +63,7 @@ describe.each(LEADER_PAGES)("the iPhone's %s", (_name, page) => {
   });
 });
 
-const FORMS = ["Add label", "Add invite link", "Add member without an account", "Edit member", "Edit About", "Add announcement"];
+const FORMS = ["Add label", "Add invite link", "Add member without an account", "Edit member", "Invite to two42", "Link to account", "Edit About", "Add announcement"];
 
 it.each(FORMS)("draws the iPhone's %s as before at a large text size", async (name) => {
   shell.window = { ...PHONE, fontScale: 2 };

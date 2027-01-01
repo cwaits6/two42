@@ -55,6 +55,7 @@ it("covers every page of Group settings", () => {
 it("covers the leader pages of the other tabs", () => {
   const pages = [
     ...["about-edit", "add-member", "add-without-account", "edit-member/[personId]", "label-members", "label-choices"],
+    ...["invite-member/[personId]", "link-account/[personId]"],
     ...["announcements/new", "announcements/edit/[id]", "announcements/drafts"],
   ];
   expect(pages.filter((name) => !MODE_PAGES.has(name))).toEqual([]);

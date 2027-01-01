@@ -6,7 +6,7 @@ import { EMAIL, EMAIL_MAX_LENGTH } from "@/shared/emailAddress";
 import { failureMessage } from "@/shared/errorCopy";
 import { INVALID_EMAIL, type MemberInviteResult } from "@/shared/memberInvite";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Text } from "@/ui/Text";
@@ -29,6 +29,7 @@ export function InviteToTwo42({
   /** Called when a send failed, which may still have saved the address on the member. */
   onRefused?: () => void;
 }) {
+  const colors = useColors();
   const back = useBackWhileOpen();
   const [email, setEmail] = useState(member.email);
   const [error, setError] = useState<string | null>(null);

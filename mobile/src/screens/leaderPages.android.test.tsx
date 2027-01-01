@@ -110,6 +110,12 @@ const choose = async (label: string) => {
   await act(async () => request.answer(request.options.options.indexOf(label)));
 };
 
+const typeEmail = async () => fireEvent.changeText(screen.getByTestId("member-invite-email"), "ann.lee@example.test");
+const chooseAccount = async () => {
+  await fireEvent.changeText(screen.getByTestId("link-account-search"), seeded.person.last_name!);
+  await fireEvent.press(screen.getAllByTestId(/^link-account-[0-9a-f]{8}-/)[0]);
+};
+
 /** A page in each of its states, one after the other. */
 async function eachState(page: LeaderPage, check: (state: string) => void) {
   await drawn(opened(page));
@@ -150,6 +156,19 @@ describe.each(PAGES)("the Android %s page", (name, page) => {
       if (lines) expect(lines).toContain(palette.dark.paper);
     });
   });
+});
+
+it.each<[string, () => Promise<unknown>, string]>([
+  ["Edit member without an account", async () => fireEvent.changeText(screen.getByLabelText(/^First name/), "Patrick"), "Save your changes first."],
+  ["Invite to two42", () => press("Send invite"), "Enter a valid email address."],
+  ["Link to account", chooseAccount, "Account"],
+])("draws %s in dark with none of the light colors once it is used", async (name, use, words) => {
+  mode.mockReturnValue("dark");
+  await open(name);
+  await use();
+  expect(screen.getByText(words)).toBeTruthy();
+  const lines = drawnNow();
+  expect(onlyIn("light").filter((color) => lines.includes(color))).toEqual([]);
 });
 
 describe.each(PARTS)("%s, on a page that is still light", (_name, { page }) => {
@@ -398,6 +417,8 @@ describe("the system Back", () => {
       },
     ],
     ["Add announcement", "addAnnouncement", "Publish announcement", async () => fireEvent.changeText(screen.getByTestId("announcement-title"), "Snow day")],
+    ["Invite to two42", "inviteMember", "Send invite", typeEmail],
+    ["Link to account", "requestLink", "Send request", chooseAccount],
   ])("does nothing on %s while it saves", async (name, write, button, fill) => {
     const saving = jest.spyOn(backend as unknown as Record<string, () => Promise<unknown>>, write).mockImplementation(never);
     await open(name);
@@ -410,7 +431,7 @@ describe("the system Back", () => {
     saving.mockRestore();
   });
 
-  it.each(["Add invite link", "Add member without an account", "Add announcement"])("closes %s without a question, as Cancel does", async (name) => {
+  it.each(["Add invite link", "Add member without an account", "Add announcement", "Invite to two42", "Link to account"])("closes %s without a question, as Cancel does", async (name) => {
     await open(name);
     expect(backs).toEqual([]);
   });
@@ -443,9 +464,11 @@ describe("TalkBack", () => {
     ["Edit About", "saveAbout", "Save", async () => fireEvent.changeText(screen.getByTestId("about-summary"), "New words")],
     ["Edit member without an account", "saveMemberWithoutAccount", "Save", async () => fireEvent.changeText(screen.getByLabelText(/^First name/), "Patrick")],
     ["Add announcement", "addAnnouncement", "Publish announcement", async () => fireEvent.changeText(screen.getByTestId("announcement-title"), "Snow day")],
+    ["Invite to two42", "inviteMember", "Send invite", typeEmail],
+    ["Link to account", "requestLink", "Send request", chooseAccount],
   ])("reads why %s did not save", async (name, write, button, fill) => {
     const saving = jest.spyOn(backend as unknown as Record<string, () => Promise<unknown>>, write);
-    if (write === "saveMemberWithoutAccount") saving.mockRejectedValue(new Error("offline"));
+    if (["saveMemberWithoutAccount", "inviteMember"].includes(write)) saving.mockRejectedValue(new Error("offline"));
     else saving.mockResolvedValue({ ok: false, message: "It was refused." });
     await open(name);
     await fill();
@@ -554,6 +577,8 @@ describe("the largest text on a small phone", () => {
     ["Add member without an account", "Add member without an account"],
     ["Edit About", "Edit About"],
     ["Add announcement", "Add announcement"],
+    ["Invite to two42", "Invite to two42"],
+    ["Link to account", "Link to account"],
   ])("puts the title of %s on the page, clear of the top bar's buttons", async (name, title) => {
     await open(name);
     expect(screen.getByRole("header", { name: title })).toBeTruthy();

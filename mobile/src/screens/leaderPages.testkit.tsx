@@ -34,6 +34,8 @@ import { Privacy } from "./groupSettings/Privacy";
 import { RequestsList } from "./groupSettings/RequestsList";
 import { ToDo } from "./home/ToDo";
 import { shell } from "./leaderPages.mocks";
+import { GroupInvite } from "./memberAccount/GroupInvite";
+import { GroupLink } from "./memberAccount/GroupLink";
 import { TeamPermissionsForm } from "./serving/TeamPermissionsForm";
 import { TeamsAdmin } from "./serving/TeamsAdmin";
 
@@ -97,6 +99,7 @@ export type LeaderPage = {
 };
 
 const members = () => ({ group: seeded.group.groupId });
+const withoutAccount = () => ({ ...members(), personId: seeded.noAccount });
 
 /** Every leader page of Home, Group settings, Directory, About and Announcements. */
 export const LEADER_PAGES: [name: string, page: LeaderPage][] = [
@@ -117,7 +120,9 @@ export const LEADER_PAGES: [name: string, page: LeaderPage][] = [
   ["Add member", { page: () => <AddMember />, params: members, read: "memberAdmin" }],
   ["Add member without an account", { page: () => <AddWithoutAccount />, params: members }],
   ["Edit member", { page: () => <EditMember />, params: () => ({ ...members(), personId: seeded.person.id }), read: "memberAdmin" }],
-  ["Edit member without an account", { page: () => <EditMember />, params: () => ({ ...members(), personId: seeded.noAccount }) }],
+  ["Edit member without an account", { page: () => <EditMember />, params: withoutAccount }],
+  ["Invite to two42", { page: () => <GroupInvite />, params: withoutAccount, read: "convertibleMembers", empty: [] }],
+  ["Link to account", { page: () => <GroupLink />, params: withoutAccount, read: "convertibleMembers", empty: [] }],
   ["Label members", { page: () => <LabelMembers />, params: members, read: "memberAdmin" }],
   ["Labels to apply", { page: () => <LabelChoices />, params: members, read: "memberAdmin" }],
   ["Edit About", { page: () => editingAbout(<EditAbout />) }],

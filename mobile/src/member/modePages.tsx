@@ -29,6 +29,8 @@ export const MODE_PAGES: ReadonlySet<string> = new Set([
   "add-member",
   "add-without-account",
   "edit-member/[personId]",
+  "invite-member/[personId]",
+  "link-account/[personId]",
   "label-members",
   "label-choices",
   "announcements/new",

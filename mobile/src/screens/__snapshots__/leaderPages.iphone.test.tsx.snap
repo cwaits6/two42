@@ -302,6 +302,54 @@ exports[`draws the iPhone's Edit member as before at a large text size 1`] = `
           "In Group B only. Their Sample Organization profile does not change.""
 `;
 
+exports[`draws the iPhone's Invite to two42 as before at a large text size 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Invite to two42"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Pat Sampleford gets an email with a link to set up their account. Their groups, teams and serving dates stay with them."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "* Required"
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Email *"
+          TextInput {"accessibilityLabel":"Email *","autoCapitalize":"none","autoComplete":"off","autoCorrect":false,"editable":true,"keyboardType":"email-address","maxLength":254,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"member-invite-email","value":""}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "If they already have a two42 account, use Link to account instead."
+        View {"accessibilityLabel":"Send invite","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-invite-send"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Send invite""
+`;
+
+exports[`draws the iPhone's Link to account as before at a large text size 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Link to account"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "For when Pat Sampleford already has a two42 account. Choose their account. They get an email and must confirm before anything moves."
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Search by name"
+          TextInput {"accessibilityLabel":"Search by name","autoComplete":"off","autoCorrect":false,"placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"search","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"link-account-search","value":""}
+        View {"accessibilityLabel":"Send request","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"opacity":0.5,"paddingHorizontal":24,"paddingVertical":12},"testID":"link-account-send"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Send request""
+`;
+
 exports[`draws the iPhone's announcement form as before with a time to choose and an error 1`] = `
 " {}
   View {"options":{"gestureEnabled":true,"title":"Add announcement"},"testID":"screen-options"}
@@ -1507,23 +1555,18 @@ exports[`the iPhone's Edit member without an account is drawn as before: ready 1
           Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
             "* Required"
         View {"style":{"gap":8}}
-          Text {"maxFontSizeMultiplier":2,"style":{"color":"#7A5411|#F0B95E","fontFamily":"Inter_600SemiBold","fontSize":13,"letterSpacing":0.6,"lineHeight":17,"paddingHorizontal":4}}
-            "TWO42 ACCOUNT"
-          View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":22,"borderWidth":0.5,"overflow":"hidden"}}
-            View {"accessible":false,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
-              View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
-                View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
-                  Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
-                    "Invite them to set up an account, or link them to the account they already have. Either way they keep their groups, teams and serving dates."
-            View {"accessibilityLabel":"Invite to two42 or Link to account, On the web","accessibilityRole":"button","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
-              View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
-                View {"name":{"android":"group_add","ios":"person.crop.circle.badge.plus"},"size":22,"testID":"symbol","tintColor":"#8A4227|#F0A586"}
-                View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
-                  Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
-                    "Invite to two42 or Link to account"
-                  Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
-                    "On the web"
-              View {"name":{"android":"chevron_right","ios":"chevron.right"},"size":14,"testID":"symbol","tintColor":"#5C5044|#A7A7AD"}
+          Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
+            "two42 account"
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+            "Invite them to set up an account, or link them to the account they already have. Either way they keep their groups, teams and serving dates."
+          View {"accessibilityLabel":"Invite to two42","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-account-invite"}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Invite to two42"
+          View {"accessibilityLabel":"Link to account","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-account-link"}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Link to account"
         View {"style":{"gap":8}}
           Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
             "Member since"
@@ -2100,6 +2143,85 @@ exports[`the iPhone's Invite links is drawn as before: ready 1`] = `
                   "Revoke link""
 `;
 
+exports[`the iPhone's Invite to two42 is drawn as before: empty 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Invite to two42"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Only a church admin can do this for someone in more than one group.""
+`;
+
+exports[`the iPhone's Invite to two42 is drawn as before: failed 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Invite to two42"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#F7DEDB|#3D1C1A","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Couldn’t load this member."
+          View {"accessibilityLabel":"Try again","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Try again"
+          Text {"maxFontSizeMultiplier":2,"selectable":true,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+            "Reference: ABCD2345""
+`;
+
+exports[`the iPhone's Invite to two42 is drawn as before: loading 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Invite to two42"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"accessibilityLabel":"Loading this member","accessibilityState":{"busy":true},"accessible":true,"style":{"gap":12}}
+          View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16}}
+            View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"40%"}}
+            View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":18,"width":"85%"}}
+            View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"65%"}}"
+`;
+
+exports[`the iPhone's Invite to two42 is drawn as before: ready 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Invite to two42"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Pat Sampleford gets an email with a link to set up their account. Their groups, teams and serving dates stay with them."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "* Required"
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Email *"
+          TextInput {"accessibilityLabel":"Email *","autoCapitalize":"none","autoComplete":"off","autoCorrect":false,"editable":true,"keyboardType":"email-address","maxLength":254,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"member-invite-email","value":""}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "If they already have a two42 account, use Link to account instead."
+        View {"accessibilityLabel":"Send invite","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-invite-send"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Send invite""
+`;
+
 exports[`the iPhone's Label members is drawn as before: failed 1`] = `
 " {}
   View {"options":{"title":"Label members"},"testID":"screen-options"}
@@ -2429,6 +2551,81 @@ exports[`the iPhone's Labels to apply is drawn as before: ready 1`] = `
       View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
         Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
           "Done""
+`;
+
+exports[`the iPhone's Link to account is drawn as before: empty 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Link to account"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Only a church admin can do this for someone in more than one group.""
+`;
+
+exports[`the iPhone's Link to account is drawn as before: failed 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Link to account"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#F7DEDB|#3D1C1A","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "Couldn’t load this member."
+          View {"accessibilityLabel":"Try again","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12}}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Try again"
+          Text {"maxFontSizeMultiplier":2,"selectable":true,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+            "Reference: ABCD2345""
+`;
+
+exports[`the iPhone's Link to account is drawn as before: loading 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Link to account"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"accessibilityLabel":"Loading this member","accessibilityState":{"busy":true},"accessible":true,"style":{"gap":12}}
+          View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16}}
+            View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"40%"}}
+            View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":18,"width":"85%"}}
+            View {"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":6,"height":14,"width":"65%"}}"
+`;
+
+exports[`the iPhone's Link to account is drawn as before: ready 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Link to account"},"testID":"screen-options"}
+  View {"testID":"toolbar-left"}
+    View {"accessibilityLabel":"Cancel","accessibilityRole":"button","accessibilityState":{"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"testID":"toolbar-button"}
+      Text {}
+        "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "For when Pat Sampleford already has a two42 account. Choose their account. They get an email and must confirm before anything moves."
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Search by name"
+          TextInput {"accessibilityLabel":"Search by name","autoComplete":"off","autoCorrect":false,"placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"search","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"link-account-search","value":""}
+        View {"accessibilityLabel":"Send request","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"opacity":0.5,"paddingHorizontal":24,"paddingVertical":12},"testID":"link-account-send"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Send request""
 `;
 
 exports[`the iPhone's Permissions is drawn as before: empty 1`] = `

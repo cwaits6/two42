@@ -1,6 +1,6 @@
 # Walks the leader pages of Home, Group settings, Directory, About and
-# Announcements as a group's leader, and takes a screenshot of each. It saves
-# nothing. Every row and button is scrolled into view first, since at the
+# Announcements as a group's leader, and takes a screenshot of each. It adds
+# one member without an account, Ann Lee, and saves nothing else. Every row and button is scrolled into view first, since at the
 # largest text size little fits on a screen. Label members, its Labels sheet
 # and Team permissions are in label-and-team-permissions-pages.yaml, and a team
 # on Teams too, since this leader's group has none. SHOT names the screenshots.
@@ -271,20 +271,122 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-22-add-without-account-end
-- tapOn: "Cancel"
+# This group has nobody without an account, and Invite to two42 and Link to account are for one.
+- scrollUntilVisible:
+    element:
+      id: "without-account-first"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "without-account-first"
+- inputText: "Ann"
+- runFlow:
+    file: reach-at-largest-text.yaml
+    env:
+      SHOT: ${SHOT}
+      ID: without-account-last
+- tapOn:
+    id: "without-account-last"
+- inputText: "Lee"
+- tapOn: "Add"
 - extendedWaitUntil:
-    notVisible:
-      id: "without-account-phone"
-    timeout: 30000
-- extendedWaitUntil:
-    visible:
-      id: "add-without-account"
+    visible: "Added Ann Lee."
     timeout: 30000
 - tapOn: "Done"
 - extendedWaitUntil:
     notVisible:
       id: "add-without-account"
     timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Ann Lee.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn: "Ann Lee.*"
+- scrollUntilVisible:
+    element:
+      id: "member-menu"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "member-menu"
+- extendedWaitUntil:
+    visible: "Edit member"
+    timeout: 30000
+- tapOn: "Edit member"
+- scrollUntilVisible:
+    element:
+      id: "member-account-invite"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-22a-edit-member-account
+- tapOn:
+    id: "member-account-invite"
+- extendedWaitUntil:
+    visible: "Ann Lee gets an email with a link.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-22b-invite-to-two42
+- scrollUntilVisible:
+    element:
+      id: "member-invite-send"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-22c-invite-to-two42-end
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "member-invite-send"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "member-menu"
+    timeout: 30000
+- tapOn:
+    id: "member-menu"
+- extendedWaitUntil:
+    visible: "Edit member"
+    timeout: 30000
+- tapOn: "Edit member"
+- scrollUntilVisible:
+    element:
+      id: "member-account-link"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "member-account-link"
+- extendedWaitUntil:
+    visible: "For when Ann Lee already has a two42 account.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-22d-link-to-account
+- scrollUntilVisible:
+    element:
+      id: "link-account-send"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-22e-link-to-account-end
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "link-account-send"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "member-menu"
+    timeout: 30000
+- runFlow: back.yaml
 - scrollUntilVisible:
     element:
       text: "Hannah Loremsworth.*"

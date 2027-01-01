@@ -972,9 +972,10 @@ in the middle, takes `src/ui/PageBody.android.tsx`, which scrolls when large
 text needs it. At the top of a page with a word button on the left, such as
 **Cancel**, the title is `src/ui/BarTitle.tsx`: the router's own would grow with
 the phone's text and be cut off between the buttons. A form with a word button
-on each side puts `src/ui/FormTitle.android.tsx` first on its page: it draws
-that title, and from 1.35 times the text size, where the buttons grow into it,
-a heading on the page instead. A file is shared with `src/ui/shareFile.android.ts`, because
+on each side, or a title that needs the room beside **Cancel**, puts
+`src/ui/FormTitle.android.tsx` first on its page: it draws that title, and from
+1.35 times the text size, where the buttons grow into it, a heading on the page
+instead. A file is shared with `src/ui/shareFile.android.ts`, because
 React Native's own share sheet leaves a file out on Android.
 The system Back closes an open sheet, menu or dialog first, then goes back one
 screen; from another tab's first screen it goes to Home, and from Home's it
