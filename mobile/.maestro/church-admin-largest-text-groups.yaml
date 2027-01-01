@@ -1,0 +1,235 @@
+# Signs in to the demo build as EMAIL, the church admin, chooses dark mode, and
+# takes a screenshot of Church admin's Households, a household and its two forms,
+# Groups, a group, Manage leaders, Add leader, Add group, Usage, Church settings
+# and Time zone. Nothing is saved. Its group runs it at the largest text size, as
+# church-admin-largest-text.yaml, which walks the other pages. SHOT names the
+# screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow: steps/church-admin-in-dark.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-households"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "admin-households"
+- extendedWaitUntil:
+    visible: "\\d+ households"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-1-households
+- scrollUntilVisible:
+    element:
+      id: "household-f0000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-f0000000-0000-0000-0000-000000000001"
+- scrollUntilVisible:
+    element:
+      id: "household-member-a0000000-0000-0000-0000-000000000101"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-2-household
+- scrollUntilVisible:
+    element:
+      id: "listed-menu-d0000000-0000-0000-0000-000000000003"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-3-household-listed
+- tapOn:
+    id: "listed-menu-d0000000-0000-0000-0000-000000000003"
+- tapOn: "Edit"
+- scrollUntilVisible:
+    element:
+      id: "person-first_name"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-4-edit-person
+- scrollUntilVisible:
+    element:
+      id: "person-birth_day"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-5-edit-person-birthday
+- tapOn: "Cancel"
+- scrollUntilVisible:
+    element:
+      id: "household-edit"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-6-household-buttons
+- tapOn:
+    id: "household-edit"
+- extendedWaitUntil:
+    visible: "Household name \\*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-7-edit-household
+- scrollUntilVisible:
+    element:
+      id: "household-postal_code"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-8-edit-household-address
+- scrollUntilVisible:
+    element:
+      id: "household-delete"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-9-edit-household-end
+- tapOn: "Cancel"
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-groups"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "admin-groups"
+- scrollUntilVisible:
+    element:
+      id: "admin-group-menu-c0000000-0000-0000-0000-00000000000a"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-10-groups
+- scrollUntilVisible:
+    element:
+      id: "admin-group-c0000000-0000-0000-0000-00000000000a"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "admin-group-c0000000-0000-0000-0000-00000000000a"
+- scrollUntilVisible:
+    element:
+      id: "admin-group-leaders"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-11-group
+- tapOn:
+    id: "admin-group-leaders"
+- scrollUntilVisible:
+    element:
+      id: "leaders-add"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-12-leaders
+- tapOn:
+    id: "leaders-add"
+- scrollUntilVisible:
+    element:
+      text: ".*, In this group"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-13-add-leader
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
+- runFlow: steps/back.yaml
+- tapOn: "Add group"
+- extendedWaitUntil:
+    visible:
+      id: "group-name"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-14-add-group
+- tapOn: "Cancel"
+- runFlow: steps/back.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-usage"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "admin-usage"
+- extendedWaitUntil:
+    visible: "Last 7 days"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-15-usage
+- scrollUntilVisible:
+    element:
+      text: "Most opened pages"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-16-usage-pages
+- runFlow: steps/back.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "admin-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-directory"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-17-church-settings
+- scrollUntilVisible:
+    element:
+      id: "settings-time-zone"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-18-church-settings-events
+- scrollUntilVisible:
+    element:
+      id: "settings-prayer-24"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-19-church-settings-prayer
+- scrollUntilVisible:
+    element:
+      id: "settings-time-zone"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "settings-time-zone"
+- extendedWaitUntil:
+    visible:
+      id: "time-zone-.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-20-time-zone

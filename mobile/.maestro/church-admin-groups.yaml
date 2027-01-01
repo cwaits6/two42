@@ -33,6 +33,21 @@ appId: app.two42.mobile
       id: "admin-group-c0000000-0000-0000-0000-00000000000a"
     timeout: 30000
 - takeScreenshot: ${SHOT}-18-groups
+# Each menu and question Android draws its own way is pictured, and Back closes it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "admin-group-menu-c0000000-0000-0000-0000-00000000000a"
+      - extendedWaitUntil:
+          visible: "Manage leaders"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-18b-group-menu
+      - back
+      - extendedWaitUntil:
+          notVisible: "Manage leaders"
+          timeout: 10000
 - tapOn:
     id: "admin-group-c0000000-0000-0000-0000-00000000000a"
 - extendedWaitUntil:
@@ -47,6 +62,39 @@ appId: app.two42.mobile
       id: "leaders-add"
     timeout: 30000
 - takeScreenshot: ${SHOT}-20-leaders
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "leader-menu-.*"
+          index: 0
+      - extendedWaitUntil:
+          visible: "Replace"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-20b-leader-menu
+      - tapOn: "Remove as leader"
+      - extendedWaitUntil:
+          visible: "Remove .* as leader\\?"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-20c-remove-leader-confirm
+      - back
+      - extendedWaitUntil:
+          notVisible: "Remove .* as leader\\?"
+          timeout: 10000
+      - tapOn:
+          id: "leader-menu-.*"
+          index: 0
+      - tapOn: "Replace"
+      - extendedWaitUntil:
+          visible: ".*, In this group"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-20d-replace-leader
+      - runFlow: steps/back.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "leaders-add"
+          timeout: 30000
 - tapOn:
     id: "leaders-add"
 - extendedWaitUntil:
@@ -90,6 +138,25 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-24-household
 - tapOn:
     id: "listed-menu-d0000000-0000-0000-0000-000000000003"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Edit"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-24b-listed-menu
+      - tapOn: "Remove"
+      - extendedWaitUntil:
+          visible: "Remove Lily from this household\\?"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-24c-remove-confirm
+      - back
+      - extendedWaitUntil:
+          notVisible: "Remove Lily from this household\\?"
+          timeout: 10000
+      - tapOn:
+          id: "listed-menu-d0000000-0000-0000-0000-000000000003"
 - tapOn: "Edit"
 - extendedWaitUntil:
     visible:
@@ -110,6 +177,27 @@ appId: app.two42.mobile
     visible: "Household name \\*"
     timeout: 30000
 - takeScreenshot: ${SHOT}-26-edit-household
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "household-delete"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "household-delete"
+      - extendedWaitUntil:
+          visible: "Delete Sampleton\\?"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-26b-delete-household-confirm
+      - back
+      - extendedWaitUntil:
+          notVisible: "Delete Sampleton\\?"
+          timeout: 10000
 - tapOn: "Cancel"
 - runFlow: steps/back.yaml
 - runFlow: steps/back.yaml
@@ -157,3 +245,26 @@ appId: app.two42.mobile
     visible: "Time zone, Eastern Time \\(New York\\)"
     timeout: 30000
 - takeScreenshot: ${SHOT}-30-time-zone-saved
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "settings-prayer-12"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "settings-prayer-12"
+      - extendedWaitUntil:
+          visible:
+            id: "android:id/alertTitle"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-31-prayer-confirm
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            id: "android:id/alertTitle"
+          timeout: 10000

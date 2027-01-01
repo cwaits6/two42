@@ -164,6 +164,8 @@ The maintainer decides when it becomes a required check, and makes it one in the
 
 A pull request's runs use the default text size. A flow group's file, in `mobile/.maestro/groups/`, can mark a run `largest` for a screen that must be checked at the largest text size before it merges. The iPhone and Android jobs both make that run at the largest text size, on a pull request and nightly.
 
+Some flows choose a file from the phone. Before each try of a flow, `run-android.sh` puts the files of `mobile/.maestro/downloads/<flow>/` in the emulator's Downloads. `church-admin-members.yaml` imports its CSV from there.
+
 Every flow group runs on Android. A step or a group Android has to leave out goes in `mobile/.maestro/android-holds.txt` with its reason, and the job prints that list at the start of its log. How the job chooses and runs flows is in [`mobile/README.md`](https://github.com/cwaits6/two42/blob/main/mobile/README.md), under "The Android emulator job".
 
 ### The local phone checks

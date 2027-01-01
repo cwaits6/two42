@@ -32,6 +32,14 @@ appId: app.two42.mobile
     visible: "Invited \\(\\d+\\)"
     timeout: 30000
 - tapOn: "Add"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Invite member"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-0-add-menu
 - tapOn: "Invite member"
 - extendedWaitUntil:
     visible:
@@ -61,6 +69,14 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "household-choice"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Dummyfield"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1a-household-menu
 - tapOn: "Dummyfield"
 - extendedWaitUntil:
     visible: "Relationship, Choose a relationship"
@@ -74,6 +90,14 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1b-invite-relationship
 - tapOn:
     id: "relationship-choice"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Child"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1c-relationship-menu
 - tapOn: "Child"
 - extendedWaitUntil:
     visible: "Relationship, Child"
@@ -256,6 +280,14 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "member-menu-a0000000-0000-0000-0000-000000000111"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Move to pending"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-4b-member-menu
 - tapOn: "Delete account"
 - extendedWaitUntil:
     visible: "What goes"

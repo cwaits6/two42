@@ -1,0 +1,48 @@
+# From Home as the church admin, chooses Dark in the app's own Settings, so the
+# phone's mode is never changed, and ends on the Church admin page. The next
+# flow's clean install forgets the choice.
+appId: app.two42.mobile
+---
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-settings"
+- scrollUntilVisible:
+    element:
+      text: "Dark"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Dark"
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "profile-settings"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    notVisible:
+      id: "profile-settings"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "profile-church-admin"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-church-admin"
+- extendedWaitUntil:
+    visible:
+      id: "admin-members"
+    timeout: 30000

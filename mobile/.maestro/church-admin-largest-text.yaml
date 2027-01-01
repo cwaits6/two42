@@ -1,0 +1,153 @@
+# Signs in to the demo build as EMAIL, the church admin, chooses dark mode, and
+# takes a screenshot of Church admin, Requests, Members and the pages it opens:
+# a person, Edit member, Delete account, Invite member and Import members.
+# Nothing is saved. Its group runs it at the largest text size, where nothing on
+# them may be cut off, so every control is scrolled wholly into view first.
+# church-admin-largest-text-groups.yaml walks the rest; they are separate flows
+# because one flow has to finish inside run-flow.sh's time limit. SHOT names the
+# screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow: steps/church-admin-in-dark.yaml
+- takeScreenshot: ${SHOT}-1-church-admin
+- scrollUntilVisible:
+    element:
+      id: "admin-requests"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "admin-requests"
+- extendedWaitUntil:
+    visible: "Access requests"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-2-requests
+- scrollUntilVisible:
+    element:
+      id: "decline-9a000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-3-request-buttons
+- runFlow: steps/back.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-members"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "admin-members"
+- extendedWaitUntil:
+    visible: "All \\(\\d+\\)"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4-members
+- tapOn: "Add"
+- tapOn: "Invite member"
+- extendedWaitUntil:
+    visible:
+      id: "invite-email"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-5-invite
+- scrollUntilVisible:
+    element:
+      id: "household-choice"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-6-invite-household
+- tapOn: "Cancel"
+- tapOn: "Add"
+- tapOn: "Import members"
+- extendedWaitUntil:
+    visible: "Cancel"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "import-choose"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-7-import
+- tapOn: "Cancel"
+- scrollUntilVisible:
+    element:
+      id: "member-menu-a0000000-0000-0000-0000-000000000111"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-8-member-rows
+- tapOn:
+    id: "member-menu-a0000000-0000-0000-0000-000000000111"
+- tapOn: "Delete account"
+- scrollUntilVisible:
+    element:
+      text: "What goes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-9-delete-review
+- scrollUntilVisible:
+    element:
+      id: "delete-member-confirm"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-10-delete-review-end
+- runFlow: steps/back.yaml
+- scrollUntilVisible:
+    element:
+      id: "member-a0000000-0000-0000-0000-000000000111"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "member-a0000000-0000-0000-0000-000000000111"
+- extendedWaitUntil:
+    visible: "henry.mockingham@example.test"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-11-member
+- scrollUntilVisible:
+    element:
+      id: "member-pending"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-12-member-role
+- scrollUntilVisible:
+    element:
+      id: "member-edit"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-13-member-buttons
+- tapOn:
+    id: "member-edit"
+- scrollUntilVisible:
+    element:
+      text: "First name \\*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-14-edit-member
+- scrollUntilVisible:
+    element:
+      id: "household-choice"
+    direction: DOWN
+    timeout: 180000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-15-edit-member-household
