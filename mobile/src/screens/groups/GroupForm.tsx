@@ -1,4 +1,5 @@
 import { Stack, useRouter } from "expo-router";
+import { useHoldBack } from "@/screens/churchAdmin/useHoldBack";
 import { Icon } from "@/ui/Icon";
 import { useState } from "react";
 
@@ -13,7 +14,7 @@ import {
 } from "@/shared/groupCreation";
 import { displayName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Row, RowGroup } from "@/ui/Row";
@@ -31,6 +32,7 @@ const LEADER_MATCHES = 8;
 
 /** A church admin's choice of the new group's leader: themselves until they pick someone else. */
 function LeaderPicker({ leaderId, onChoose }: { leaderId: string; onChoose: (id: string) => void }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { state, reload } = useLoad(() => backend.leaderChoices(viewer), [viewer.userId], ROUTE);
   const [query, setQuery] = useState("");
@@ -89,6 +91,7 @@ function LeaderPicker({ leaderId, onChoose }: { leaderId: string; onChoose: (id:
  * whether either is allowed; `kind` only picks the words and which of the two is sent.
  */
 export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { reload: reloadMemberships } = useMember();
   const router = useRouter();
@@ -98,6 +101,7 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
   const [errors, setErrors] = useState<{ name?: string; description?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useHoldBack(busy);
   const creating = kind === "create";
   const picksLeader = creating && viewer.role === "admin";
 

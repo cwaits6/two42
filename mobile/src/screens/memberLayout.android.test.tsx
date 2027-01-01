@@ -65,7 +65,6 @@ const LIGHT = [
   "g/[groupId]",
   "switch-group",
   "subscribe-calendar",
-  "profile",
   "find-a-group",
   "report",
   "event-message",

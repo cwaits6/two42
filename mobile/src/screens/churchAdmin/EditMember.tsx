@@ -1,6 +1,6 @@
 import { Stack, useRouter } from "expo-router";
 import { useRef } from "react";
-import { Alert, type ScrollViewInstance } from "react-native";
+import { Platform, type ScrollViewInstance } from "react-native";
 
 import { useMember, useViewer } from "@/member/MemberContext";
 import { ProfileEditForm } from "@/screens/ProfileEditForm";
@@ -8,10 +8,12 @@ import { backend } from "@/services";
 import { displayName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
 import { MIN_TARGET, space } from "@/theme/tokens";
+import { BarTitle } from "@/ui/BarTitle";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 import { AdminOnly } from "./AdminOnly";
+import { showDialog } from "./dialog";
 
 const ROUTE = "/profile/admin/members/edit/[id]";
 const HEADER_ROOM = MIN_TARGET + space.xxl * 2;
@@ -40,7 +42,7 @@ function Form({ memberId }: { memberId: string }) {
   const data = state.status === "ready" ? state.data : null;
   return (
     <>
-      <Stack.Screen options={{ title: data ? `Edit ${displayName(data.member.profile)}` : "Edit member" }} />
+      <Stack.Screen options={{ title: data ? `Edit ${displayName(data.member.profile)}` : "Edit member", ...(Platform.OS === "android" && { headerTitle: BarTitle }) }} />
       <Screen scrollRef={scroller}>
         {state.status === "loading" ? <Loading rows={3} label="Loading this member" /> : null}
         {state.status === "failed" ? <Failed what="this member" reference={state.reference} onRetry={reload} /> : null}
@@ -67,7 +69,7 @@ function Form({ memberId }: { memberId: string }) {
             save={(update, same) => (same ? backend.saveChurchMember(viewer, memberId, update, same) : backend.saveChurchMember(viewer, memberId, update))}
             onChanged={refresh}
             onDone={(saved, message = "Profile saved.") => {
-              if (saved) Alert.alert(message);
+              if (saved) showDialog(message);
               // The name Home greets comes from the member read once per sign-in.
               if (saved && memberId === viewer.userId) reloadMember();
               router.back();

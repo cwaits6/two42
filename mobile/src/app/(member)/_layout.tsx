@@ -100,7 +100,6 @@ const LIGHT_ON_ANDROID = new Set([
   "g/[groupId]",
   "switch-group",
   "subscribe-calendar",
-  "profile",
   "find-a-group",
   "report",
   "event-message",
@@ -178,7 +177,7 @@ function MemberStack() {
             contentStyle,
           }}
         />
-        <Stack.Screen name="profile" options={{ presentation: "modal", headerShown: false, contentStyle }} />
+        <Stack.Screen name="profile" options={{ presentation: "modal", headerShown: false }} />
         <Stack.Screen name="find-a-group" options={{ presentation: "modal", headerShown: false, contentStyle }} />
         <Stack.Screen name="report" options={{ presentation: "modal", contentStyle }} />
         <Stack.Screen name="event-message" options={{ presentation: "modal", contentStyle }} />

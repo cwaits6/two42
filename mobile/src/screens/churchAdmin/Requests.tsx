@@ -1,6 +1,6 @@
 import { Stack } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { ChurchRequests } from "@/data/churchAdminBackend";
 import type { ReviewResult } from "@/data/peopleBackend";
@@ -12,7 +12,8 @@ import { displayName } from "@/shared/names";
 import { requestsWaiting, totalWaiting } from "@/shared/requestsWaiting";
 import { useLoad } from "@/shared/useLoad";
 import { formatInZone } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -21,6 +22,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
+import { showDialog } from "./dialog";
 
 const ROUTE = "/profile/admin/requests";
 
@@ -42,6 +44,7 @@ function RequestCard({
   onApprove: () => void;
   onDecline: () => void;
 }) {
+  const colors = useColors();
   return (
     <Card testID={`request-${row.id}`}>
       <View style={styles.text}>
@@ -81,6 +84,7 @@ function RequestCard({
 }
 
 function Kind({ title, about, children }: { title: string; about: string; children: React.ReactNode }) {
+  const colors = useColors();
   return (
     <View style={styles.kind}>
       <View style={styles.text}>
@@ -97,13 +101,14 @@ function Kind({ title, about, children }: { title: string; about: string; childr
 }
 
 function confirmDecline(title: string, message: string, decline: () => void) {
-  Alert.alert(title, message, [
+  showDialog(title, message, [
     { text: "Cancel", style: "cancel" },
     { text: "Decline request", style: "destructive", onPress: decline },
   ]);
 }
 
 function Board() {
+  const colors = useColors();
   const viewer = useViewer();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.churchRequests(viewer), [viewer.userId], ROUTE);
   // What was decided here since the read; kept apart from it so a pull still shows anything new.

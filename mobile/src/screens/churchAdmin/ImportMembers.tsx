@@ -1,14 +1,17 @@
 import { Stack, useRouter } from "expo-router";
+import { BarTitle } from "@/ui/BarTitle";
 import { Icon, type IconName } from "@/ui/Icon";
 import { useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { BulkInviteResult } from "@/data/churchSettingsBackend";
 import { logError } from "@/log";
 import { backend } from "@/services";
 import { NETWORK_ERROR } from "@/shared/errorCopy";
 import { BULK_INVITE_TOO_MANY, MAX_BULK_INVITES } from "@/shared/inviteLimits";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -18,7 +21,9 @@ import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
 import { pickCsvFile } from "./csvFile";
+import { showDialog } from "./dialog";
 import { importRows, invitesLabel, NOT_CSV, readImportFile, type ImportRow } from "./importRows";
+import { useHoldBack } from "./useHoldBack";
 
 const ROUTE = "/profile/admin/import";
 
@@ -41,7 +46,9 @@ function CheckRow({
   onPress: () => void;
   testID?: string;
 }) {
-  const icon: IconName = checked ? "checkCircleFilled" : "circle";
+  const colors = useColors();
+  const styles = useStyles();
+  const [on, off]: IconName[] = Platform.OS === "android" ? ["checkboxChecked", "checkbox"] : ["checkCircleFilled", "circle"];
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -52,7 +59,7 @@ function CheckRow({
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       testID={testID}
     >
-      <Icon name={icon} size={24} tintColor={disabled ? colors.muted : colors.clayText} />
+      <Icon name={checked ? on : off} size={24} tintColor={disabled ? colors.muted : colors.clayText} />
       <AdaptiveRow style={styles.rowMain}>
         <View style={adaptiveText}>
           <Text variant="body">{label}</Text>
@@ -73,6 +80,8 @@ function CheckRow({
 }
 
 function Result({ result }: { result: Sent }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View accessible accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.result} testID="import-result">
       <Text variant="bodyStrong">
@@ -96,6 +105,8 @@ function Result({ result }: { result: Sent }) {
 }
 
 function Form() {
+  const colors = useColors();
+  const styles = useStyles();
   const router = useRouter();
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
@@ -103,6 +114,7 @@ function Form() {
   const [problem, setProblem] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [sending, setSending] = useState(false);
+  useHoldBack(sending);
   const [result, setResult] = useState<Sent | null>(null);
   // The toolbar button stays live for a tap that lands before it shows as disabled.
   const busy = useRef(false);
@@ -155,12 +167,12 @@ function Form() {
     try {
       const answer = await backend.inviteBulk(emails);
       if (!answer.ok) {
-        Alert.alert(answer.message);
+        showDialog(answer.message);
         return;
       }
       setResult(answer);
     } catch {
-      Alert.alert(NETWORK_ERROR);
+      showDialog(NETWORK_ERROR);
     } finally {
       busy.current = false;
       setSending(false);
@@ -170,17 +182,17 @@ function Form() {
   function send() {
     if (busy.current || asking.current) return;
     if (selected.length === 0) {
-      Alert.alert("Select at least one member to invite.");
+      showDialog("Select at least one member to invite.");
       return;
     }
     if (selected.length > MAX_BULK_INVITES) {
-      Alert.alert(BULK_INVITE_TOO_MANY);
+      showDialog(BULK_INVITE_TOO_MANY);
       return;
     }
     const emails = selected.map((r) => r.email);
     // An email can't be taken back once it goes, so the count is confirmed first.
     asking.current = true;
-    Alert.alert(
+    showDialog(
       `${invitesLabel(emails.length)}?`,
       "Each person gets an email invite to join. Anyone who has already joined or been invited is skipped.",
       [
@@ -193,7 +205,7 @@ function Form() {
           },
         },
       ],
-      { cancelable: true, onDismiss: () => (asking.current = false) },
+      { onDismiss: () => (asking.current = false) },
     );
   }
 
@@ -209,7 +221,7 @@ function Form() {
   return (
     <>
       {/* Closed mid-send, the send's own result would land on a screen that is gone. */}
-      <Stack.Screen options={{ title: "Import members", gestureEnabled: !sending }} />
+      <Stack.Screen options={{ title: "Import members", ...(Platform.OS === "android" && { headerTitle: BarTitle }), gestureEnabled: !sending }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={sending} onPress={() => router.back()}>
           Cancel
@@ -299,21 +311,23 @@ export function ImportMembers() {
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: MIN_TARGET + 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  rowMain: { ...adaptiveText, alignItems: "center", gap: space.sm },
-  pressed: { backgroundColor: colors.panel },
-  summary: { gap: space.xs },
-  problem: { gap: space.xs, borderRadius: radius.md, padding: space.lg, backgroundColor: colors.dangerTint },
-  result: { gap: space.xs, borderRadius: radius.md, padding: space.lg, backgroundColor: colors.successTint },
-  errors: { gap: 2 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: {
+      minHeight: MIN_TARGET + 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.md,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    rowMain: { ...adaptiveText, alignItems: "center", gap: space.sm },
+    pressed: { backgroundColor: colors.panel },
+    summary: { gap: space.xs },
+    problem: { gap: space.xs, borderRadius: radius.md, padding: space.lg, backgroundColor: colors.dangerTint },
+    result: { gap: space.xs, borderRadius: radius.md, padding: space.lg, backgroundColor: colors.successTint },
+    errors: { gap: 2 },
+  }),
+);

@@ -1,6 +1,6 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { ChurchSettings } from "@/data/churchSettingsBackend";
 import type { Viewer } from "@/data/types";
@@ -19,7 +19,8 @@ import {
 } from "@/shared/prayerRetention";
 import { timeZoneLabel } from "@/shared/timeZones";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -28,6 +29,7 @@ import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
+import { showDialog } from "./dialog";
 import { useSettingSave, type ReadOrder } from "./useSettingSave";
 
 const ROUTE = "/profile/admin/settings";
@@ -68,6 +70,7 @@ function DirectorySetting({ viewer, onNotice, reads, orgWide }: NoticeProps & { 
 }
 
 function GroupSettings({ viewer, onNotice, reads, groups }: NoticeProps & { groups: NonNullable<ChurchSettings["groups"]> }) {
+  const colors = useColors();
   const discovery = useSettingSave(groups.discoveryOn, {
     write: (next) => backend.saveGroupDiscovery(viewer, next),
     saved: (next) => (next ? "Members can now find and request to join groups." : "Members now see only the groups they belong to."),
@@ -132,6 +135,7 @@ function GivingSetting({ viewer, onNotice, reads, on }: NoticeProps & { on: bool
 }
 
 function PrayerSetting({ viewer, onNotice, reads, retention }: NoticeProps & { retention: PrayerRetention }) {
+  const colors = useColors();
   const { value, saving, save } = useSettingSave<PrayerRetention>(retention, {
     write: (next) => backend.savePrayerRetention(viewer, next),
     saved: (next) => (next === "off" ? "Prayer requests will be kept." : `Prayer requests will be deleted after ${PRAYER_RETENTION_PERIODS[next]}.`),
@@ -150,7 +154,7 @@ function PrayerSetting({ viewer, onNotice, reads, retention }: NoticeProps & { r
     }
     // A period deletes prayer requests, so it waits for the church admin to agree.
     const { title, description, confirmLabel } = prayerRetentionConfirmation(next);
-    Alert.alert(title, description, [
+    showDialog(title, description, [
       { text: "Cancel", style: "cancel" },
       { text: confirmLabel, style: "destructive", onPress: () => void save(next) },
     ]);
@@ -185,6 +189,7 @@ function Settings({
   onRetry: () => void;
   reads: ReadOrder;
 }) {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
   const failed = (section: keyof ChurchSettings["failed"], what: string) => (

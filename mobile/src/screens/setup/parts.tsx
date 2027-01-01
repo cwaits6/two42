@@ -1,7 +1,8 @@
 import { useRef } from "react";
-import { Platform, StyleSheet, useWindowDimensions, View, type TextInputInstance } from "react-native";
+import { Platform, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import { SETUP_STEPS, type SetupErrors, type SetupStep } from "@/screens/setupForm";
+import { useShortCell } from "@/screens/useShortCell";
 import type { DateParts } from "@/shared/birthday";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
@@ -48,9 +49,6 @@ export function LockedValue({ label, value }: { label: string; value: string }) 
 const NEXT = { returnKeyType: "next", submitBehavior: "submit" } as const;
 const LAST = { returnKeyType: "done" } as const;
 
-/** The narrowest box that shows four digits and its own padding on Android; the boxes wrap when three no longer fit. */
-const yearWidth = (fontScale: number) => Math.max(90, Math.ceil(30 + 44 * fontScale));
-
 /**
  * Month, day and optional year as numbers, the way Edit profile asks for a
  * birthday. `prefix` is the column prefix its errors are keyed by.
@@ -69,8 +67,7 @@ export function DateFields({
   hideYear?: boolean;
 }) {
   const android = Platform.OS === "android";
-  const { fontScale } = useWindowDimensions();
-  const cell = [styles.cell, android && { flexBasis: yearWidth(fontScale) }];
+  const cell = [styles.cell, useShortCell()];
   const dayBox = useRef<TextInputInstance>(null);
   const yearBox = useRef<TextInputInstance>(null);
   return (

@@ -10,7 +10,9 @@ import { groupNotice } from "@/screens/groups/groupNotice";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { RowGroup } from "@/ui/Row";
@@ -44,6 +46,8 @@ function GroupLine({
   onOpen: () => void;
   onMenu: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const leaders = leadersLine(group.leaderNames);
   const members = membersLine(group.memberCount);
   return (
@@ -194,19 +198,21 @@ export function Groups() {
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: MIN_TARGET + 8,
-    alignItems: "center",
-    gap: space.sm,
-    paddingLeft: space.lg,
-    paddingRight: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  selected: { backgroundColor: colors.panel },
-  open: { ...adaptiveText, minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.md },
-  text: { gap: 2 },
-  more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
-  pressed: { opacity: 0.6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: {
+      minHeight: MIN_TARGET + 8,
+      alignItems: "center",
+      gap: space.sm,
+      paddingLeft: space.lg,
+      paddingRight: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    selected: { backgroundColor: colors.panel },
+    open: { ...adaptiveText, minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.md },
+    text: { gap: 2 },
+    more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
+    pressed: { opacity: 0.6 },
+  }),
+);

@@ -12,7 +12,8 @@ import { STATUS_LABELS } from "@/shared/memberRows";
 import { displayName } from "@/shared/names";
 import { openWeb } from "@/shared/openWeb";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -21,7 +22,6 @@ import { Text } from "@/ui/Text";
 
 import { deleteMemberHref } from "./DeleteAccountReview";
 import { chooseRole, confirmRoleChange } from "./memberActions";
-import {  } from "@/ui/Icon";
 
 export const MEMBER_ROUTE = "/profile/admin/members/[id]";
 
@@ -33,6 +33,7 @@ export const editMemberHref = (id: string) => `/profile/admin/members/edit/${id}
  * person waiting for approval approved by choosing one, and Edit member. `reread` reads again when it changes.
  */
 export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: string; onChanged?: () => void; reread?: number }) {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(() => backend.churchMember(viewer, memberId), [memberId, reread], MEMBER_ROUTE);

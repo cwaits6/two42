@@ -2,7 +2,7 @@ import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import type { ListedPerson } from "@/data/churchHouseholdsBackend";
 import { useViewer } from "@/member/MemberContext";
@@ -13,13 +13,16 @@ import { displayName } from "@/shared/names";
 import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
+import { showDialog } from "./dialog";
 import { householdNotice } from "./householdNotice";
 import { addressLine, listedDetail, listedPeople, untiedPeople } from "./householdRules";
 import { editMemberHref, memberHref } from "./MemberDetail";
@@ -31,6 +34,8 @@ export const personFormHref = (householdId: string, personId?: string) =>
   ({ pathname: "/profile/admin/households/person", params: personId ? { household: householdId, person: personId } : { household: householdId } }) as Href;
 
 function ListedLine({ person, onOpen, onMenu }: { person: ListedPerson; onOpen: () => void; onMenu: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const name = [person.first_name, person.last_name].filter(Boolean).join(" ");
   const detail = listedDetail(person);
   return (
@@ -77,6 +82,8 @@ export function HouseholdDetail({
   onChanged?: () => void;
   onNotice?: (notice: NoticeMessage) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(() => backend.adminHousehold(viewer, householdId), [householdId, reread], ROUTE);
@@ -120,7 +127,7 @@ export function HouseholdDetail({
   );
 
   function remove(person: ListedPerson) {
-    Alert.alert(`Remove ${person.first_name} from this household?`, "They won't be listed with this household in the directory anymore.", [
+    showDialog(`Remove ${person.first_name} from this household?`, "They won't be listed with this household in the directory anymore.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove from household",
@@ -220,19 +227,21 @@ export function HouseholdDetail({
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { gap: space.lg },
-  text: { gap: space.xs },
-  row: {
-    minHeight: MIN_TARGET + 8,
-    alignItems: "center",
-    gap: space.sm,
-    paddingLeft: space.lg,
-    paddingRight: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  open: { ...adaptiveText, minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.md, gap: 2 },
-  more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
-  pressed: { opacity: 0.6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: { gap: space.lg },
+    text: { gap: space.xs },
+    row: {
+      minHeight: MIN_TARGET + 8,
+      alignItems: "center",
+      gap: space.sm,
+      paddingLeft: space.lg,
+      paddingRight: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    open: { ...adaptiveText, minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.md, gap: 2 },
+    more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
+    pressed: { opacity: 0.6 },
+  }),
+);

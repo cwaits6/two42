@@ -9,7 +9,7 @@ import { backend } from "@/services";
 import { displayName } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -20,6 +20,7 @@ import { AdminOnly } from "./AdminOnly";
 import { HouseholdDetail } from "./HouseholdDetail";
 import { householdNotice } from "./householdNotice";
 import { addressLine, searchHouseholds } from "./householdRules";
+import { useSearchColors } from "./useSearchColors";
 import { useToolbarIcon } from "@/ui/Icon";
 import { AddFab } from "@/ui/AddFab";
 
@@ -34,7 +35,9 @@ function countLine(shown: number, total: number, searching: boolean): string {
 }
 
 function List() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
+  const searchColors = useSearchColors();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.adminHouseholds(viewer), [viewer.userId], ROUTE);
@@ -114,6 +117,7 @@ function List() {
         options={{
           title: "Households",
           headerSearchBarOptions: {
+            ...searchColors,
             placeholder: "Household, member or address",
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),

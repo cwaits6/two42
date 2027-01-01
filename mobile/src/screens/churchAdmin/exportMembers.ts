@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
-import { Alert } from "react-native";
 
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { shareTempFile } from "@/ui/shareTempFile";
+
+import { showDialog } from "./dialog";
 
 const ACTION = "export the members";
 
@@ -27,12 +28,12 @@ export function useExportMembers() {
     try {
       const file = await backend.exportMembers();
       if (!file.ok) {
-        Alert.alert(file.message);
+        showDialog(file.message);
         return;
       }
-      if (!(await shareMembersFile(file.fileName, file.csv))) Alert.alert(failureMessage(ACTION));
+      if (!(await shareMembersFile(file.fileName, file.csv))) showDialog(failureMessage(ACTION));
     } catch {
-      Alert.alert(failureMessage(ACTION, "network"));
+      showDialog(failureMessage(ACTION, "network"));
     } finally {
       running.current = false;
       setExporting(false);

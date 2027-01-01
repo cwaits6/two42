@@ -1,4 +1,5 @@
 import { shareDataFile } from "@/screens/account/shareDataFile";
+import { shareMembersFile } from "@/screens/churchAdmin/exportMembers";
 
 import { forgetSharedFiles } from "./sharedFiles.android";
 import { shareFile } from "./shareFile";
@@ -8,6 +9,7 @@ import { shareTempFile } from "./shareTempFile";
 const mockDisk = new Set<string>();
 
 jest.mock("./sharedFiles", () => jest.requireActual("./sharedFiles.android"));
+jest.mock("@/services", () => ({ backend: {} }));
 jest.mock("./shareFile", () => ({ shareFile: jest.fn() }));
 jest.mock("expo-file-system", () => {
   const at = (first: string | { path: string }, name?: string) => {
@@ -77,8 +79,15 @@ it("leaves a file whose sheet is still open when another is shared", async () =>
   await first;
 });
 
-it("removes every file at the next start or sign-out", async () => {
-  await contacts();
+it.each([
+  ["contacts", contacts, "a.vcf"],
+  ["members", () => shareMembersFile("members-hillside.csv", "Email"), "members-hillside.csv"],
+  ["data", () => shareDataFile("{}"), "my-two42-data.json"],
+  ["messages", () => shareDataFile("{}", "my-two42-messages.json"), "my-two42-messages.json"],
+])("shares the %s file itself, and removes it at the next start or sign-out", async (_what, offer, name) => {
+  expect(await offer()).toBe(true);
+  expect(share.mock.calls[0][0].endsWith(`/${name}`)).toBe(true);
+  expect(files()).toEqual([name]);
   forgetSharedFiles();
   expect(files()).toEqual([]);
 });

@@ -1,17 +1,20 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import type { ChurchHouseholdDetail } from "@/data/churchHouseholdsBackend";
 import { useViewer } from "@/member/MemberContext";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
+import { useShortCell } from "@/screens/useShortCell";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { HOUSEHOLD_FIELDS, validateHousehold, type HouseholdErrors, type HouseholdFormState } from "@/shared/householdForm";
 import { formatPhoneAsYouType } from "@/shared/sanitize";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { BarTitle } from "@/ui/BarTitle";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -20,13 +23,16 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
+import { showDialog } from "./dialog";
 import { householdNotice } from "./householdNotice";
 import { deleteHouseholdConsequence, householdFormOf, untiedPeople } from "./householdRules";
+import { useHoldBack } from "./useHoldBack";
 
 const ROUTE = "/profile/admin/households/form";
 const HOUSEHOLDS = "/profile/admin/households" as Href;
 
 function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
   const editing = detail?.household ?? null;
@@ -34,6 +40,8 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
   const [errors, setErrors] = useState<HouseholdErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const shortCell = useShortCell();
+  useHoldBack(busy);
   const { inputRef, focusFirst } = useInvalidFocus(HOUSEHOLD_FIELDS);
 
   const phoneOwner = editing?.members.find((m) => m.id === form.phone_profile_id);
@@ -97,7 +105,7 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
 
   function confirmDelete() {
     if (!editing || !detail) return;
-    Alert.alert(`Delete ${editing.family_name}?`, deleteHouseholdConsequence(editing.members.length, untiedPeople(detail.people).length), [
+    showDialog(`Delete ${editing.family_name}?`, deleteHouseholdConsequence(editing.members.length, untiedPeople(detail.people).length), [
       { text: "Cancel", style: "cancel" },
       { text: "Delete household", style: "destructive", onPress: () => void remove() },
     ]);
@@ -106,7 +114,7 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
   return (
     <>
       {/* Closed mid-save, the save's own close would then dismiss the screen underneath. */}
-      <Stack.Screen options={{ title: editing ? "Edit household" : "Add household", gestureEnabled: !busy }} />
+      <Stack.Screen options={{ title: editing ? "Edit household" : "Add household", ...(Platform.OS === "android" && { headerTitle: BarTitle }), gestureEnabled: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={() => router.back()}>
           Cancel
@@ -132,10 +140,10 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
           <Field label="Apt / unit" value={form.address_line2} onChangeText={set("address_line2")} textContentType="streetAddressLine2" />
           <Field label="City" value={form.city} onChangeText={set("city")} textContentType="addressCity" />
           <View style={styles.row}>
-            <View style={styles.cell}>
+            <View style={[styles.cell, shortCell]}>
               {field("state", "State", { autoCapitalize: "characters", maxLength: 2, textContentType: "addressState" })}
             </View>
-            <View style={styles.cell}>{field("postal_code", "ZIP", { keyboardType: "number-pad", textContentType: "postalCode" })}</View>
+            <View style={[styles.cell, shortCell]}>{field("postal_code", "ZIP", { keyboardType: "number-pad", textContentType: "postalCode" })}</View>
           </View>
         </Card>
         <Card>
@@ -162,9 +170,9 @@ function Form({ detail }: { detail: ChurchHouseholdDetail | null }) {
         <Card>
           <Text variant="heading">Anniversary</Text>
           <View style={styles.row}>
-            <View style={styles.cell}>{field("anniversary_month", "Month", { keyboardType: "number-pad" })}</View>
-            <View style={styles.cell}>{field("anniversary_day", "Day", { keyboardType: "number-pad" })}</View>
-            <View style={styles.cell}>{field("anniversary_year", "Year", { keyboardType: "number-pad" })}</View>
+            <View style={[styles.cell, shortCell]}>{field("anniversary_month", "Month", { keyboardType: "number-pad" })}</View>
+            <View style={[styles.cell, shortCell]}>{field("anniversary_day", "Day", { keyboardType: "number-pad" })}</View>
+            <View style={[styles.cell, shortCell]}>{field("anniversary_year", "Year", { keyboardType: "number-pad" })}</View>
           </View>
           <Text variant="caption" color={colors.muted}>
             Shown on the household’s directory card only when a spouse is listed.
@@ -188,7 +196,7 @@ function Loaded({ householdId }: { householdId: string }) {
   if (state.status === "ready" && state.data) return <Form detail={state.data} />;
   return (
     <>
-      <Stack.Screen options={{ title: "Edit household" }} />
+      <Stack.Screen options={{ title: "Edit household", ...(Platform.OS === "android" && { headerTitle: BarTitle }) }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={3} label="Loading this household" /> : null}
         {state.status === "failed" ? <Failed what="this household" reference={state.reference} onRetry={reload} /> : null}

@@ -1,6 +1,6 @@
 import { Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { AccessibilityInfo, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, Platform, type TextInputInstance } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
@@ -10,7 +10,8 @@ import { isJoinRelationship, type JoinRelationship } from "@/shared/household";
 import { validateInvitePerson, type InvitePersonErrors, type InvitePersonField } from "@/shared/inviteForm";
 import { titleCaseName } from "@/shared/sanitize";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { BarTitle } from "@/ui/BarTitle";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
@@ -19,12 +20,14 @@ import { Text } from "@/ui/Text";
 import { AdminOnly } from "./AdminOnly";
 import { HouseholdChoice } from "./HouseholdChoice";
 import { RelationshipChoice } from "./RelationshipChoice";
+import { useHoldBack } from "./useHoldBack";
 
 const ROUTE = "/profile/admin/invite";
 const EMPTY = { email: "", firstName: "", lastName: "", householdId: null as string | null, relationship: null as JoinRelationship | null };
 const ORDER: InvitePersonField[] = ["email", "firstName", "lastName", "householdId", "relationship"];
 
 function Form() {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
   // The invite can go without a household, so a failed list only disables the choice.
@@ -34,6 +37,7 @@ function Form() {
   const [errors, setErrors] = useState<InvitePersonErrors>({});
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const [busy, setBusy] = useState(false);
+  useHoldBack(busy);
   const sending = useRef(false);
   const emailInput = useRef<TextInputInstance>(null);
   const firstNameInput = useRef<TextInputInstance>(null);
@@ -89,7 +93,7 @@ function Form() {
   return (
     <>
       {/* Closed mid-send, the send's own result would land on a screen that is gone. */}
-      <Stack.Screen options={{ title: "Invite member", gestureEnabled: !busy }} />
+      <Stack.Screen options={{ title: "Invite member", ...(Platform.OS === "android" && { headerTitle: BarTitle }), gestureEnabled: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={() => router.back()}>
           Cancel
