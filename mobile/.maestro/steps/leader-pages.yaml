@@ -1,7 +1,8 @@
 # Walks the leader pages of Home, Group settings, Directory, About and
 # Announcements as a group's leader, and takes a screenshot of each. It adds
-# one member without an account, Ann Lee, and saves nothing else. Every row and button is scrolled into view first, since at the
-# largest text size little fits on a screen. Label members, its Labels sheet
+# one member without an account, Ann Lee, and saves nothing else. Every row and
+# button is scrolled into view first, since at the largest text size little fits
+# on a screen. Label members, its Labels sheet
 # and Team permissions are in label-and-team-permissions-pages.yaml, and a team
 # on Teams too, since this leader's group has none. SHOT names the screenshots.
 appId: app.two42.mobile
@@ -282,6 +283,9 @@ appId: app.two42.mobile
 - tapOn:
     id: "without-account-first"
 - inputText: "Ann"
+# At the largest text size Last name sits under the keyboard, where a tap types a letter instead.
+- pressKey: Enter
+- runFlow: keyboard-closed.yaml
 - runFlow:
     file: reach-at-largest-text.yaml
     env:
