@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deletedNotice, emailOutcome, movedNotice, publishedNotice } from "./emailOutcome";
+import { deletedNotice, emailOutcome, movedNotice, publishedNotice, rotationDeletedNotice } from "./emailOutcome";
 
 describe("emailOutcome", () => {
   it("is unsent when a send failed or the send threw", () => {
@@ -81,6 +81,36 @@ describe("emails kept until the daily email limit resets", () => {
     );
     expect(deletedNotice(outcome).text).toBe(
       "Date deleted. Some people weren't told. Let the tables know their supper is off. 2 emails go out when the daily email limit resets.",
+    );
+  });
+});
+
+describe("rotationDeletedNotice", () => {
+  it("only succeeds when everyone was told, or there was nobody to tell", () => {
+    expect(rotationDeletedNotice(emailOutcome({ sent: 3, failed: 0 }))).toEqual({ kind: "success", text: "Rotation deleted." });
+    expect(rotationDeletedNotice(emailOutcome({ sent: 0, failed: 0 }))).toEqual({ kind: "success", text: "Rotation deleted." });
+  });
+
+  it("says who still has to hear", () => {
+    expect(rotationDeletedNotice(emailOutcome({ sent: 2, failed: 1 }))).toEqual({
+      kind: "warning",
+      text: "Rotation deleted. Some people weren't told. Let them know it's off.",
+    });
+    expect(rotationDeletedNotice(emailOutcome(null))).toEqual({
+      kind: "warning",
+      text: "Rotation deleted. Nobody was told. Let the people signed up know it's off.",
+    });
+  });
+
+  it("adds the emails kept until the daily email limit resets to any of them", () => {
+    expect(rotationDeletedNotice(emailOutcome({ sent: 1, failed: 0, queued: 2 })).text).toBe(
+      "Rotation deleted. 2 emails go out when the daily email limit resets.",
+    );
+    expect(rotationDeletedNotice(emailOutcome({ sent: 1, failed: 1, queued: 1 })).text).toBe(
+      "Rotation deleted. Some people weren't told. Let them know it's off. 1 email goes out when the daily email limit resets.",
+    );
+    expect(rotationDeletedNotice(emailOutcome({ sent: 0, failed: 1, queued: 2 })).text).toBe(
+      "Rotation deleted. Nobody was told. Let the people signed up know it's off. 2 emails go out when the daily email limit resets.",
     );
   });
 });

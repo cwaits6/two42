@@ -30,6 +30,21 @@ export function supperOffPush(rotationTitle: string, date: string): SupperPushTe
   return { title: "Your supper is off", body: `${rotationTitle}: your supper on ${date} is off.` };
 }
 
+/** Why a person hears that a rotation was deleted: they signed up, have a supper still to come, or wait for a table. */
+export type RotationOffNotice = "signed_up" | "supper" | "waiting";
+
+export function rotationOffPush(rotationTitle: string, notice: RotationOffNotice): SupperPushText {
+  const off = `${rotationTitle} won't go ahead, so`;
+  switch (notice) {
+    case "signed_up":
+      return { title: "Supper club is off", body: `${off} your sign-up is gone.` };
+    case "supper":
+      return { title: "Your suppers are off", body: `${off} your suppers still to come are off.` };
+    case "waiting":
+      return { title: "Supper club is off", body: `${off} you're no longer waiting for a table.` };
+  }
+}
+
 export function supperReminderPush(date: string, host: string | null | undefined): SupperPushText {
   return { title: "Supper tomorrow", body: `${hostedBy(date, host)}.` };
 }

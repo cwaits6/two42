@@ -1,10 +1,11 @@
 // Supper club notices sent from the app: the tables once published, a
-// supper's new date once moved, and a supper that is off once its date is
-// deleted. Each goes as a push first, and as an email to whoever no push is
+// supper's new date once moved, a supper that is off once its date is
+// deleted, and a rotation that is off once deleted. Each goes as a push first, and as an email to whoever no push is
 // known to have reached. The recipients' addresses and phones are readable
 // only on the service client, so every chain here filters on the orgId the
 // route resolved from the caller's session, and recipients come only from the
-// seats of the tables concerned.
+// seats of the tables concerned, or for a deleted rotation from the people
+// supper_rotation_delete() returned.
 
 import { formatFromHeader, resolveEmailBranding } from "@/lib/email/identity";
 import { sendEmail } from "@/lib/email/send";
@@ -14,6 +15,7 @@ import { pushChoiceOff, sendPushFirst } from "@/lib/notifications/pushFirst";
 import { createServiceClient } from "@/lib/supabase/server";
 import { orgTimeZoneById } from "@/lib/time/orgZone";
 import {
+  rotationOffEmail,
   supperCancelledEmail,
   supperMovedEmail,
   supperTablesEmail,
@@ -22,6 +24,8 @@ import {
 } from "@/supabase/functions/_shared/email-html";
 import type { PushFirstPerson } from "@/supabase/functions/_shared/push-first";
 import {
+  type RotationOffNotice,
+  rotationOffPush,
   supperMovedPush,
   supperOffPush,
   supperPushNotice,
@@ -51,16 +55,26 @@ interface Recipient {
   name: string | null;
 }
 
+// The ids go in the request's address, which has a length limit a whole rotation's people can pass.
+const PEOPLE_CHUNK = 100;
+
 /** The people a Supper club email or push may reach, of those named, in this church. */
 async function recipients(service: Service, orgId: string, profileIds: string[]): Promise<Map<string, Recipient>> {
   if (profileIds.length === 0) return new Map();
-  const { data, error } = await service
-    .from("profiles")
-    .select("id, email, first_name, preferred_name, role, email_supper_club, has_login")
-    .eq("org_id", orgId)
-    .in("id", profileIds);
-  if (error) throw new Error("Failed to load Supper club recipients");
-  const people = (data ?? []).filter((p) => p.role !== "pending");
+  const chunks = Array.from({ length: Math.ceil(profileIds.length / PEOPLE_CHUNK) }, (_, i) =>
+    profileIds.slice(i * PEOPLE_CHUNK, (i + 1) * PEOPLE_CHUNK),
+  );
+  const reads = await Promise.all(
+    chunks.map((ids) =>
+      service
+        .from("profiles")
+        .select("id, email, first_name, preferred_name, role, email_supper_club, has_login")
+        .eq("org_id", orgId)
+        .in("id", ids),
+    ),
+  );
+  if (reads.some((r) => r.error)) throw new Error("Failed to load Supper club recipients");
+  const people = reads.flatMap((r) => r.data ?? []).filter((p) => p.role !== "pending");
   const pushOff = await pushChoiceOff(
     service,
     orgId,
@@ -429,4 +443,42 @@ export async function prepareDateDeletedEmails(
       }),
   );
   return () => send(orgId, messages);
+}
+
+/** What supper_rotation_delete() answers: the rotation that went, and who to tell why. */
+export interface DeletedRotation {
+  groupId: string;
+  title: string;
+  people: { profileId: string; notice: RotationOffNotice }[];
+}
+
+/** One notice per person a deleted rotation leaves with something off. */
+export async function notifyRotationDeleted(orgId: string, deleted: DeletedRotation): Promise<Notified> {
+  if (deleted.people.length === 0) return NOTHING;
+  const service = await createServiceClient();
+  const to = await recipients(
+    service,
+    orgId,
+    deleted.people.map((p) => p.profileId),
+  );
+  const messages = deleted.people.flatMap(({ profileId, notice }): Message[] => {
+    const person = to.get(profileId);
+    if (!person) return [];
+    return [
+      {
+        to: person,
+        groupId: deleted.groupId,
+        push: rotationOffPush(deleted.title, notice),
+        build: (brand) =>
+          rotationOffEmail({
+            ...brand,
+            name: person.name,
+            rotationTitle: deleted.title,
+            notice,
+            pageUrl: pageUrl(deleted.groupId),
+          }),
+      },
+    ];
+  });
+  return send(orgId, messages);
 }

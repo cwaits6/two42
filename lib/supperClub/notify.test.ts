@@ -66,7 +66,7 @@ vi.mock("@/supabase/functions/_shared/expo-push", () => ({
   }),
 }));
 
-const { notifySuppersMoved, notifyTablesPublished, prepareDateDeletedEmails } = await import("@/lib/supperClub/notify");
+const { notifyRotationDeleted, notifySuppersMoved, notifyTablesPublished, prepareDateDeletedEmails } = await import("@/lib/supperClub/notify");
 
 const ORG = "org-a";
 const OTHER_ORG = "org-b";
@@ -348,6 +348,64 @@ describe("prepareDateDeletedEmails", () => {
     createServiceClient.mockResolvedValue(fakeClient(seed()).client);
     expect((await (await prepareDateDeletedEmails(ORG, "rd-none", "mover"))()).result).toEqual({ sent: 0, failed: 0 });
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("notifyRotationDeleted", () => {
+  const deleted = (people: [string, "signed_up" | "supper" | "waiting"][]) => ({
+    groupId: "g1",
+    title: "Supper Club",
+    people: people.map(([profileId, notice]) => ({ profileId, notice })),
+  });
+
+  beforeEach(() => {
+    send.mockReset().mockResolvedValue({ data: { id: "x" }, error: null });
+  });
+
+  it("tells each person once why, by push first, reading only who can be reached in this church", async () => {
+    h.outcomes = { gina: "reached", partner: "refused" };
+    const { client, chains } = fakeClient(withAccounts(["gina", "partner"]));
+    createServiceClient.mockResolvedValue(client);
+
+    const { result } = await notifyRotationDeleted(
+      ORG,
+      deleted([["gina", "supper"], ["partner", "waiting"], ["olga", "signed_up"], ["oscar", "supper"], ["pat", "supper"], ["xavier", "supper"]]),
+    );
+
+    expect(h.pushed.map(({ notice }) => [notice.profileId, notice.title, notice.body, notice.data])).toEqual([
+      ["gina", "Your suppers are off", "Supper Club won't go ahead, so your suppers still to come are off.", { kind: "supper_club", groupId: "g1" }],
+      ["partner", "Supper club is off", "Supper Club won't go ahead, so you're no longer waiting for a table.", { kind: "supper_club", groupId: "g1" }],
+    ]);
+    expect(sentTo()).toEqual(["olga@hillside.church", "partner@hillside.church"]);
+    const toOlga = send.mock.calls.map(([m]) => m as { to: string; subject: string; html: string }).find((m) => m.to.startsWith("olga"));
+    expect(toOlga?.subject).toBe("Supper Club is off");
+    expect(toOlga?.html).toContain("Your sign-up has been deleted");
+    expect(toOlga?.html).toContain("/g/g1/supper-club");
+    // Oscar turned email off and has no account, Pat is pending: neither counts as missed.
+    expect(result).toEqual({ sent: 3, failed: 0 });
+    expect(new Set(chains.map((c) => c.table))).toEqual(new Set(["profiles", "notification_choices"]));
+    for (const chain of chains) expect(chain.orgIds, chain.table).toEqual([ORG]);
+  });
+
+  it("counts a person neither a push nor an email reached as missed", async () => {
+    send.mockResolvedValue({ data: null, error: { name: "validation_error", message: "rejected" } });
+    createServiceClient.mockResolvedValue(fakeClient(seed()).client);
+    expect((await notifyRotationDeleted(ORG, deleted([["gina", "supper"]]))).result).toEqual({ sent: 0, failed: 1 });
+  });
+
+  it("reads a whole rotation's people in parts, and tells every one", async () => {
+    const ids = Array.from({ length: 230 }, (_, i) => `p${i}`);
+    const { client, chains } = fakeClient({ profiles: ids.map((id) => person(id)) });
+    createServiceClient.mockResolvedValue(client);
+    const { result } = await notifyRotationDeleted(ORG, deleted(ids.map((id) => [id, "signed_up"])));
+    expect(chains.filter((c) => c.table === "profiles")).toHaveLength(3);
+    expect(result).toEqual({ sent: 230, failed: 0 });
+  });
+
+  it("reads and sends nothing when there is nobody to tell", async () => {
+    createServiceClient.mockClear();
+    expect((await notifyRotationDeleted(ORG, deleted([]))).result).toEqual({ sent: 0, failed: 0 });
+    expect(createServiceClient).not.toHaveBeenCalled();
   });
 });
 

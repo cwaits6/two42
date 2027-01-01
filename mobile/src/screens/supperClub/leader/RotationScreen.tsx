@@ -7,6 +7,7 @@ import { managesSupperClub } from "@/data/supperReads";
 import type { SupperEmailed } from "@/data/supperLeaderTypes";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
+import { rotationDeleteText, type RotationDeleteRows } from "@/shared/rotationDelete";
 import { useStore } from "@/shared/store";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
@@ -67,6 +68,8 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
   const read = state.status === "ready" ? state.data : null;
   const page: RotationPageView | null =
     read?.rotation && read.data ? rotationPage({ ...read, rotation: read.rotation, data: read.data }, viewer.timeZone, new Date()) : null;
+  const deleteRows: RotationDeleteRows | null =
+    read?.rotation && read.data ? { ...read.data, status: read.rotation.status, format: read.rotation.format } : null;
   const base = `/g/${group.groupId}/group/supper-club`;
   const go = (path: string) => router.push(`${base}/${path}` as Href);
 
@@ -83,14 +86,22 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
   return (
     <>
       <Stack.Screen options={{ title }} />
-      {manages && page ? <RotationMenu page={page} busy={busy} rotationId={rotationId} go={go} run={run} /> : null}
+      {manages && page && deleteRows ? (
+        <RotationMenu page={page} deleteRows={deleteRows} busy={busy} rotationId={rotationId} base={base} go={go} run={run} />
+      ) : null}
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {!manages ? <Empty message="Only a leader or someone who manages the Supper club runs a rotation." /> : null}
         {manages && state.status === "loading" ? <Loading label="Loading the rotation" /> : null}
         {manages && state.status === "failed" ? (
           <Failed what="this rotation" reference={state.reference} onRetry={reload} />
         ) : null}
-        {manages && read && !page ? <Empty message="This rotation was deleted." /> : null}
+        {manages && read && !page ? (
+          <>
+            {/* Someone else's delete can land first: the failure is why this page is empty. */}
+            {session.notice?.kind === "error" ? <Notice notice={session.notice} /> : null}
+            <Empty message="This rotation was deleted." />
+          </>
+        ) : null}
         {manages && page ? (
           <>
             <Text variant="callout" color={colors.muted}>
@@ -282,22 +293,25 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
 /** Edit rotation, End rotation and Delete rotation, in the header's `…` menu. */
 function RotationMenu({
   page,
+  deleteRows,
   busy,
   rotationId,
+  base,
   go,
   run,
 }: {
   page: RotationPageView;
+  deleteRows: RotationDeleteRows;
   busy: boolean;
   rotationId: string;
+  base: string;
   go: (path: string) => void;
-  run: (write: () => Promise<WriteResult>, success: string | null) => Promise<boolean>;
+  run: (write: () => Promise<WriteResult | SupperEmailed>, success: string | null) => Promise<boolean>;
 }) {
   const toolbarIcon = useToolbarIcon();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const { edit, end } = page.actions;
-  if (!edit && !end && !page.actions.delete) return null;
   return (
     <Stack.Toolbar placement="right">
       <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Rotation actions" disabled={busy}>
@@ -322,19 +336,17 @@ function RotationMenu({
             End rotation
           </Stack.Toolbar.MenuAction>
         ) : null}
-        {page.actions.delete ? (
-          <Stack.Toolbar.MenuAction
-            icon={toolbarIcon("delete")}
-            destructive
-            onPress={() =>
-              confirm("Delete this rotation?", "Its dates go with it. This can't be undone.", "Delete rotation", true, async () => {
-                if (await run(() => backend.supperRotationDelete(viewer, rotationId), "Rotation deleted.")) back();
-              })
-            }
-          >
-            Delete rotation
-          </Stack.Toolbar.MenuAction>
-        ) : null}
+        <Stack.Toolbar.MenuAction
+          icon={toolbarIcon("delete")}
+          destructive
+          onPress={() =>
+            confirm("Delete this rotation?", rotationDeleteText(deleteRows, viewer.userId, new Date()), "Delete rotation", true, async () => {
+              if (await run(() => backend.supperRotationDelete(rotationId, deleteRows.status), null)) back(base as Href);
+            })
+          }
+        >
+          Delete rotation
+        </Stack.Toolbar.MenuAction>
       </Stack.Toolbar.Menu>
     </Stack.Toolbar>
   );

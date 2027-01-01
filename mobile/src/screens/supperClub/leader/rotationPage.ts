@@ -35,7 +35,6 @@ export interface RotationPageView {
     edit: boolean;
     end: boolean;
     startNext: boolean;
-    delete: boolean;
   };
   attention: { cantHost: string[]; hostLeft: string[]; waiting: string | null; room: string | null } | null;
   about: { label: string; value: string }[];
@@ -143,7 +142,6 @@ export function rotationPage(
       edit: editable,
       end: published,
       startNext: status === "ended",
-      delete: status === "draft",
     },
     attention: needsAttention
       ? {

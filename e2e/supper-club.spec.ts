@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, test } from "./fixtures/auth";
+import { expect, openAs, test } from "./fixtures/auth";
 import { GROUP_B, GROUP_C, PERSONAS } from "./fixtures/personas";
 
 // The seed has no Supper club, so the hooks turn Group B's on and build a
@@ -274,5 +274,55 @@ test.describe("the group switch", () => {
     }
     await page.goto(PAGE);
     await expect(page.getByText(OTHER_ADDRESS)).toBeVisible();
+  });
+});
+
+// Ended, so the delete tells nobody and the suite sends nothing.
+test.describe("a deleted rotation", () => {
+  test.use({ persona: "leadsB" });
+  test.beforeAll(() => runSql(SETUP_SQL));
+  test.afterAll(() => runSql(SETUP_SQL));
+
+  test("leaves the member's page, Home and calendar link once the leader deletes it", async ({ page, browser, playwright, baseURL }) => {
+    const member = await openAs(browser, baseURL!, "oneGroup");
+    const calendar = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    try {
+      await member.page.goto(PAGE);
+      await member.page.getByRole("button", { name: "Get calendar link" }).click();
+      const link = member.page.getByRole("textbox", { name: "Your calendar link" });
+      await expect(link).toHaveValue(/\/api\/supper-club\/feed\.ics\?token=/);
+      const feed = await link.inputValue();
+      runSql(`update public.supper_rotations set status = 'ended' where id = '${ROTATION}';`);
+      expect(await (await calendar.get(feed)).text()).toContain("BEGIN:VEVENT");
+
+      await page.goto(`${PAGE}/rotations/${ROTATION}`);
+      await page.getByRole("button", { name: "Delete rotation" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText(/^5 people signed up\. .+ Nobody is told\. This can't be undone\.$/)).toBeVisible();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+
+      await page.getByRole("button", { name: "Delete rotation" }).click();
+      await dialog.getByRole("button", { name: "Delete rotation" }).click();
+      await expect(page.getByText("Rotation deleted.")).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
+      await expect(page.getByText(TITLE)).toHaveCount(0);
+
+      await member.page.goto(PAGE);
+      await expect(member.page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(member.page.getByText(TITLE)).toHaveCount(0);
+      await expect(member.page.getByText(OWN_ADDRESS)).toHaveCount(0);
+      await member.page.goto("/dashboard");
+      await expect(member.page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(member.page.getByText(NEXT_SUPPER)).toHaveCount(0);
+      const after = await calendar.get(feed);
+      expect(after.status()).toBe(200);
+      expect(await after.text()).not.toContain("VEVENT");
+    } finally {
+      await calendar.dispose();
+      await member.context.close();
+    }
   });
 });
