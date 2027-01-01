@@ -35,6 +35,7 @@ import type { GettingThereBackend } from "./gettingThere";
 import type { ListSpots } from "./eventSpots";
 import type { EventTellBackend } from "./eventTell";
 import type { EventWritesBackend } from "./eventWrites";
+import type { FamilyBackend } from "./familyBackend";
 import type { FundWritesBackend } from "./fundWrites";
 import type { LessonWritesBackend } from "./lessonWrites";
 import type { GroupSettingsBackend } from "./groupSettingsBackend";
@@ -234,7 +235,7 @@ export type Backend = {
   newPrayerCount(viewer: Viewer, groupId: string): Promise<number | null>;
   /** Whether the church lists groups a member may ask to join; false when it couldn't be read. */
   discoveryOn(viewer: Viewer): Promise<boolean>;
-  /** Households first-time setup offers the member to join, by last name. */
+  /** Households first-time setup offers the member to join, by their name or the last name of someone in them. */
   findHouseholds(lastName: string): Promise<HouseholdSearch>;
   /** Adds a household with the member in it. */
   addOwnHousehold(familyName: string): Promise<HouseholdAdded>;
@@ -307,4 +308,4 @@ export type Backend = {
   deletionReview(): Promise<DeletionReview>;
   /** Sends one delete and never a second: a delete with no answer may still have landed. */
   deleteOwnAccount(): Promise<DeletionResult>;
-} & AnnouncementResponsesBackend & ServingBackend & TeamPageBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventTellBackend & CoverPhotoBackend & CancelledEventsBackend & EventHostsBackend & AnswerNoticesBackend & HostMessagesBackend & AttendeeListBackend & EventItemsBackend & EventLocationsBackend & GettingThereBackend & LinkBackend & PeopleBackend & MemberAccountsBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;
+} & AnnouncementResponsesBackend & ServingBackend & TeamPageBackend & SupperBackend & SupperLeaderBackend & EventWritesBackend & EventTellBackend & CoverPhotoBackend & CancelledEventsBackend & EventHostsBackend & AnswerNoticesBackend & HostMessagesBackend & AttendeeListBackend & EventItemsBackend & EventLocationsBackend & GettingThereBackend & LinkBackend & PeopleBackend & FamilyBackend & MemberAccountsBackend & GroupSettingsBackend & LessonWritesBackend & FundWritesBackend & WebSignInBackend & ChurchAdminBackend & ChurchHouseholdsBackend & ChurchSettingsBackend & MessagesBackend & MessagesSafetyBackend & ContentReportsBackend;

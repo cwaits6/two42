@@ -18,6 +18,7 @@ import { mergeDirectory } from "@/components/directory/mergeDirectory";
 import { calendarDate } from "@/components/directory/utils";
 import type { ActiveGroup } from "@/lib/groups/active";
 import type { MemberDates } from "@/lib/directory/memberSince";
+import { familyOf, type FamilyMemberLine } from "@/lib/family/links";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 
 export interface DirectoryContextValue {
@@ -37,6 +38,8 @@ export interface DirectoryContextValue {
   profileMap: Record<string, DirectoryProfile>;
   listedProfileMap: Record<string, DirectoryProfile>;
   familyMap: Record<string, FamilyDirectoryFull>;
+  /** A person's parents and children in other households whom the viewer may see, in any scope. */
+  relativesOf: (personId: string) => FamilyMemberLine[];
   groupRosters: GroupRosters;
   groupsByProfile: Record<string, string[]>;
   /** Member since and Joined two42 by person, only while the scope is one group; empty otherwise. */
@@ -114,6 +117,8 @@ export function DirectoryProvider({
     () => (merged.families === data.families ? data.familyMap : Object.fromEntries(merged.families.map((f) => [f.id, f]))),
     [merged.families, data.families, data.familyMap],
   );
+  const { familyLinks } = data;
+  const relativesOf = useCallback((personId: string) => familyOf(personId, familyLinks), [familyLinks]);
   const { reload: reloadData } = data;
   const { reload: reloadLive } = live;
   const reload = useCallback(() => {
@@ -153,6 +158,7 @@ export function DirectoryProvider({
     profileMap,
     listedProfileMap,
     familyMap,
+    relativesOf,
     groupRosters: data.groupRosters,
     groupsByProfile: data.groupsByProfile,
     groupDates: groupDates.dates,

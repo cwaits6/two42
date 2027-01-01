@@ -21,7 +21,7 @@ describe("demo church admin", () => {
     expect(read.access?.map((r) => r.name)).toEqual(["Nora Testwell", "Owen Fauxley"]);
     expect(new Set(read.join?.map((r) => r.group.id))).toEqual(new Set(DEMO_GROUPS.slice(0, 2).map((g) => g.id)));
     expect(await backend.churchRequestsWaiting(viewer)).toBe(read.waiting);
-    expect(read.waiting).toBe(read.access!.length + read.group!.length + read.join!.length);
+    expect(read.waiting).toBe(read.access!.length + read.group!.length + read.join!.length + read.family!.length);
   });
 
   it("approves and declines once; a second decision is already reviewed", async () => {

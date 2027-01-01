@@ -533,6 +533,20 @@ insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
 insert into public.team_join_requests (id, org_id, team_id, profile_id, status, answered_at, answered_by)
   values (pg_temp.fx('answered_ask'), pg_temp.fx('org'), pg_temp.fx('ask_team'), pg_temp.fx('spouse_b'), 'declined', now(), pg_temp.fx('spouse_a'));
 
+-- ── Family links ────────────────────────────────────────────────────────────
+-- A link, a request each way with a notice, and a decline, each with the
+-- person deleted below, and one link that has nothing to do with them.
+insert into public.family_links (org_id, parent_id, child_id) values
+  (pg_temp.fx('org'), pg_temp.fx('leader'), pg_temp.fx('spouse_a')),
+  (pg_temp.fx('org'), pg_temp.fx('leader'), pg_temp.fx('spouse_b'));
+insert into public.family_link_requests (org_id, asker_id, asked_id, asked_is) values
+  (pg_temp.fx('org'), pg_temp.fx('spouse_a'), pg_temp.fx('solo'), 'child'),
+  (pg_temp.fx('org'), pg_temp.fx('solo'), pg_temp.fx('spouse_a'), 'child');
+insert into public.family_link_notices (org_id, kind, recipient_id, subject_id, request_id)
+  select org_id, 'asked', asked_id, asker_id, id from public.family_link_requests where org_id = pg_temp.fx('org');
+insert into public.family_link_declines (org_id, asker_id, decliner_id)
+  values (pg_temp.fx('org'), pg_temp.fx('solo'), pg_temp.fx('spouse_a'));
+
 -- ── The delete itself ───────────────────────────────────────────────────────
 select is(pg_temp.delete_person('spouse_a', pg_temp.fx('org'),
             array[pg_temp.h(1), pg_temp.h(3), pg_temp.h(4), pg_temp.h(5), pg_temp.h(6), pg_temp.h(7)]),
@@ -597,6 +611,12 @@ select is((select array_agg(id order by id) from public.prayer_requests where id
   'a request not passed in, another church''s, and one that is by name or names its author all stay');
 select is((select count(*) from public.group_members where profile_id = pg_temp.fx('spouse_a')), 0::bigint, 'their group memberships go');
 select is((select count(*) from public.team_members where profile_id = pg_temp.fx('spouse_a')), 0::bigint, 'their team memberships go');
+select is((select array_agg(child_id) from public.family_links where org_id = pg_temp.fx('org')), array[pg_temp.fx('spouse_b')],
+  'their family links go, and nobody else''s');
+select is((select count(*) from public.family_link_requests where org_id = pg_temp.fx('org'))
+    + (select count(*) from public.family_link_notices where org_id = pg_temp.fx('org'))
+    + (select count(*) from public.family_link_declines where org_id = pg_temp.fx('org')), 0::bigint,
+  'with every request they sent or got, its notice and what they declined');
 select is((select count(*) from public.team_join_requests where id = pg_temp.fx('own_ask')), 0::bigint,
   'their own request to join a team goes');
 select is((select count(*) from public.team_join_notices where request_id = pg_temp.fx('own_ask')), 0::bigint,

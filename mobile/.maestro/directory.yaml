@@ -145,6 +145,29 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - assertNotVisible: "Joined two42.*"
+# His grown daughter in another household: her entry opens over his and names him, and Back returns.
+- scrollUntilVisible:
+    element:
+      id: "family-a0000000-0000-0000-0000-000000000116"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-4a-family
+- tapOn:
+    id: "family-a0000000-0000-0000-0000-000000000116"
+- scrollUntilVisible:
+    element:
+      id: "family-a0000000-0000-0000-0000-000000000111"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-4b-relative
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "family-a0000000-0000-0000-0000-000000000116"
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: "save-contact"
@@ -160,6 +183,10 @@ appId: app.two42.mobile
     direction: UP
     timeout: 30000
     visibilityPercentage: 100
+# The scroll can stop with the photo under the header, which would take the tap.
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 60%"
 - tapOn: "View photo of Henry Mockingham"
 - extendedWaitUntil:
     visible:

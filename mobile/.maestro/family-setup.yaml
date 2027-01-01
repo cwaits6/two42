@@ -1,0 +1,135 @@
+# Signs in to the demo build as the member who has first-time setup still to do, adds a
+# household of their own beside the one found, and answers the question about family: a parent
+# chosen and one cleared again. Then finishes setup and finds the request in My profile.
+# setup.yaml joins the household instead. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+    env:
+      EMAIL: riley.sampleton@example.test
+- extendedWaitUntil:
+    visible: "Step 1 of 5"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "setup-continue"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-continue"
+- extendedWaitUntil:
+    visible: "Step 2 of 5"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      text: "Female"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Female"
+- scrollUntilVisible:
+    element:
+      id: "setup-continue"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-continue"
+- extendedWaitUntil:
+    visible: "Step 3 of 5"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "setup-continue"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-continue"
+- scrollUntilVisible:
+    element:
+      id: "setup-find-household"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-find-household"
+- scrollUntilVisible:
+    element:
+      id: "setup-own-household"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertNotVisible:
+    id: "family-question"
+- tapOn:
+    id: "setup-own-household"
+- scrollUntilVisible:
+    element:
+      id: "family-choice-a0000000-0000-0000-0000-000000000102-parent"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-1-family-question
+- tapOn:
+    id: "family-choice-a0000000-0000-0000-0000-000000000102-parent"
+- extendedWaitUntil:
+    visible: "You'll show as their daughter\\."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-2-parent-chosen
+# A second tap clears the choice.
+- tapOn:
+    id: "family-choice-a0000000-0000-0000-0000-000000000102-parent"
+- extendedWaitUntil:
+    visible:
+      id: "family-choice-a0000000-0000-0000-0000-000000000102-parent"
+      selected: false
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "family-choice-a0000000-0000-0000-0000-000000000101-parent"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "family-choice-a0000000-0000-0000-0000-000000000101-parent"
+- scrollUntilVisible:
+    element:
+      id: "setup-continue"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-continue"
+- scrollUntilVisible:
+    element:
+      id: "setup-finish"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "setup-finish"
+- runFlow: steps/wait-for-tab.yaml
+# The request went with Finish setup.
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Cancel request to Ava Sampleton"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Waiting for Ava to accept"
+- assertNotVisible: "Waiting for Noah to accept"
+- takeScreenshot: ${SHOT}-3-request-sent

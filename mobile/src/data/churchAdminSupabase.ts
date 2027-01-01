@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError, logWarn } from "@/log";
 import { failureMessage, NETWORK_ERROR } from "@/shared/errorCopy";
+import type { FamilySide, WaitingFamilyRequest } from "@/shared/familyLinks";
 import { fetchAll } from "@/shared/fetchAll";
 import { groupCreationErrorMessage } from "@/shared/groupCreation";
 import type { InvitePersonErrors, InvitePersonInput } from "@/shared/inviteForm";
@@ -78,9 +79,40 @@ export async function readRequestsWaiting(client: SupabaseClient, viewer: Viewer
     }
     return count;
   };
-  const [access, group, join] = await Promise.all([count("access"), count("group"), count("join")]);
-  return totalWaiting({ access, group, join });
+  const countFamily = async (): Promise<number | null> => {
+    const { data, error } = await client.rpc("admin_family_requests_count");
+    if (error || typeof data !== "number") {
+      logWarn("Request count failed", error ?? undefined, { route: REQUESTS, step: "admin_family_requests_count" });
+      return null;
+    }
+    return data;
+  };
+  const [access, group, join, family] = await Promise.all([count("access"), count("group"), count("join"), countFamily()]);
+  return totalWaiting({ access, group, join, family });
 }
+
+type FamilyRequestRow = { id: string; created_at: string; asked_is: FamilySide } & Record<
+  `${"asker" | "asked"}_${"first_name" | "last_name" | "preferred_name" | "suffix"}`,
+  string | null
+>;
+
+const waitingFamilyRequest = (r: FamilyRequestRow): WaitingFamilyRequest => ({
+  id: r.id,
+  created_at: r.created_at,
+  asked_is: r.asked_is,
+  asker: {
+    first_name: r.asker_first_name,
+    last_name: r.asker_last_name,
+    preferred_name: r.asker_preferred_name,
+    suffix: r.asker_suffix,
+  },
+  asked: {
+    first_name: r.asked_first_name,
+    last_name: r.asked_last_name,
+    preferred_name: r.asked_preferred_name,
+    suffix: r.asked_suffix,
+  },
+});
 
 /** A many-to-one embed through a composite key may come back as an array. */
 function one<T>(value: T | T[] | null | undefined): T | null {
@@ -104,7 +136,7 @@ async function readJoinQueue(client: SupabaseClient, groups: { id: string; name:
 }
 
 export async function readChurchRequests(client: SupabaseClient, viewer: Viewer): Promise<ChurchRequests> {
-  const [access, group, groups, waiting] = await Promise.all([
+  const [access, group, groups, family, waiting] = await Promise.all([
     client
       .from("access_requests")
       .select("id, name, email, message, created_at, group_id")
@@ -118,11 +150,13 @@ export async function readChurchRequests(client: SupabaseClient, viewer: Viewer)
       .eq("status", "pending")
       .order("created_at", { ascending: true }),
     client.from("groups").select("id, name").eq("org_id", viewer.orgId).order("name", { ascending: true }),
+    client.rpc("admin_family_requests_waiting"),
     readRequestsWaiting(client, viewer),
   ]);
   const failed: ChurchRequests["failed"] = {};
   if (access.error) failed.access = logError("Access requests read failed", access.error, { route: REQUESTS, step: "access_requests" });
   if (group.error) failed.group = logError("Group requests read failed", group.error, { route: REQUESTS, step: "group_requests" });
+  if (family.error) failed.family = logError("Family requests read failed", family.error, { route: REQUESTS, step: "admin_family_requests_waiting" });
   // Without the groups there is nothing to read, and an empty queue would misreport the failure.
   if (groups.error) failed.join = logError("Groups read failed", groups.error, { route: REQUESTS, step: "groups" });
   const join = groups.error ? null : await readJoinQueue(client, (groups.data ?? []) as { id: string; name: string }[]);
@@ -134,6 +168,7 @@ export async function readChurchRequests(client: SupabaseClient, viewer: Viewer)
       ? null
       : ((group.data ?? []) as GroupRow[]).map((row) => ({ ...row, requester: one(row.requester) })),
     join: typeof join === "string" ? null : join,
+    family: family.error ? null : ((family.data ?? []) as FamilyRequestRow[]).map(waitingFamilyRequest),
     waiting,
     failed,
   };

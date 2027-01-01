@@ -3,6 +3,7 @@ import { Platform, StyleSheet, useWindowDimensions, View, type TextInputInstance
 
 import { SETUP_STEPS, type SetupErrors, type SetupStep } from "@/screens/setupForm";
 import type { DateParts } from "@/shared/birthday";
+import { SETUP_NOTICE } from "@/shared/familyLinks";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { Field } from "@/ui/Field";
@@ -20,9 +21,9 @@ export function StepIntro({ step, intro }: { step: SetupStep; intro: string }) {
         {intro}
       </Text>
       <Text variant="callout" color={colors.muted}>
-        Everything you add here shows in the directory, except a birth year, which can only go into a phone contact
-        someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household. Leave
-        out anything you don’t want shown.
+        {step === "Household"
+          ? SETUP_NOTICE
+          : "Everything you add here shows in the directory, except a birth year, which can only go into a phone contact someone saves. Gender shows there only as Son or Daughter, for someone listed as a child in a household or under Family. Leave out anything you don’t want shown."}
       </Text>
     </View>
   );

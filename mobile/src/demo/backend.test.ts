@@ -358,8 +358,8 @@ describe("demo first-time setup", () => {
         id: "f0000000-0000-0000-0000-000000000001",
         family_name: "Sampleton",
         members: [
-          { name: "Ava Sampleton", relationship: "primary" },
-          { name: "Noah Sampleton", relationship: "spouse" },
+          { id: "a0000000-0000-0000-0000-000000000101", name: "Ava Sampleton", relationship: "primary", can_link: true, in_family: false },
+          { id: "a0000000-0000-0000-0000-000000000102", name: "Noah Sampleton", relationship: "spouse", can_link: true, in_family: false },
         ],
       },
     ]);
@@ -370,7 +370,7 @@ describe("demo first-time setup", () => {
       anniversary: null,
       people: [],
     });
-    expect(finished).toEqual({ ok: true, birthdayKept: false });
+    expect(finished).toEqual({ ok: true, birthdayKept: false, familyFailed: false });
     await expect(backend.joinMayBeStored(viewer, search.matches[0].id)).resolves.toBe(true);
     const after = (await backend.viewer())!;
     expect(after.setupCompleted).toBe(true);

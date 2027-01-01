@@ -41,6 +41,7 @@ declare
   _series uuid;
   _fund uuid;
   _serving_group uuid;
+  _kin uuid;
   _signup uuid;
   _request uuid;
   _group uuid;
@@ -227,6 +228,19 @@ begin
   )
   insert into public.team_join_notices (org_id, request_id, kind, recipient_id)
   select _org, a.id, 'asked', _owner from asked a;
+  -- A family link needs two people, and an org has only its owner here.
+  insert into public.access_requests (org_id, name, email, status)
+    values (_org, _tag, _tag || '-kin@leak.example.test', 'approved');
+  insert into auth.users (id, email) values (gen_random_uuid(), _tag || '-kin@leak.example.test') returning id into _kin;
+  insert into public.family_links (org_id, parent_id, child_id) values (_org, _owner, _kin);
+  insert into public.family_link_declines (org_id, asker_id, decliner_id) values (_org, _owner, _kin);
+  with asked as (
+    insert into public.family_link_requests (org_id, asker_id, asked_id, asked_is)
+    values (_org, _owner, _kin, 'child')
+    returning id
+  )
+  insert into public.family_link_notices (org_id, kind, recipient_id, subject_id, request_id)
+  select _org, 'asked', _kin, _owner, a.id from asked a;
   insert into public.team_pages (org_id, team_id, about) values (_org, _serving_group, _tag || ' about');
   insert into public.team_page_items (org_id, team_id, kind, title, url, position)
     values (_org, _serving_group, 'link', _tag || ' link', 'https://example.test/l', 1);
@@ -620,7 +634,9 @@ begin
                          'event_invitations', 'event_invitation_people',
                          'group_member_since', 'account_dates',
                          'event_items', 'event_item_dates', 'event_item_signups',
-                         'event_item_notices', 'team_join_notices') then
+                         'event_item_notices', 'team_join_notices',
+                         'family_links', 'family_link_requests', 'family_link_declines',
+                         'family_link_notices') then
       -- Service-role-only tables (restrictive policy, ALL privileges
       -- revoked — org_email_usage / org_email_limits /
       -- org_domain_worker_events / serving_reminder_passes /
@@ -641,7 +657,8 @@ begin
       -- event_invitation_people / group_member_since /
       -- account_dates / event_items / event_item_dates /
       -- event_item_signups / event_item_notices /
-      -- team_join_notices): a privilege denial is the intended,
+      -- team_join_notices / family_links / family_link_requests /
+      -- family_link_declines / family_link_notices): a privilege denial is the intended,
       -- stronger-than-row-filtering isolation outcome, not a broken check.
       -- Scoped to exactly those tables so a normal tenant table losing
       -- authenticated read access still fails.

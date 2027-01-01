@@ -4,11 +4,13 @@ import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Inbox } from "lucide-react";
 import { PendingAccessRequests, type PendingAccessRequest } from "@/components/admin/PendingAccessRequests";
+import { PendingFamilyRequests } from "@/components/admin/PendingFamilyRequests";
 import { PendingGroupRequests } from "@/components/admin/PendingGroupRequests";
 import { PendingJoinRequests } from "@/components/admin/PendingJoinRequests";
 import { EmptyState } from "@/components/states/EmptyState";
 import { ErrorState } from "@/components/states/ErrorState";
 import { requestsWaiting, totalWaiting } from "@/lib/admin/requestsWaiting";
+import { REQUESTS_HEADING, REQUESTS_HELP, type WaitingFamilyRequest } from "@/lib/family/links";
 import type { PendingJoinRequest } from "@/lib/groups/joinQueue";
 import type { PendingGroupRequest } from "@/lib/groups/requests";
 
@@ -17,13 +19,15 @@ interface RequestsBoardProps {
   access: PendingAccessRequest[] | null;
   group: PendingGroupRequest[] | null;
   join: PendingJoinRequest[] | null;
+  /** Family requests that wait for a member without an account. */
+  family: WaitingFamilyRequest[] | null;
   /** The church's count of requests waiting, as the menu reads it; null when it could not be counted. */
   waiting: number | null;
   timeZone: string;
 }
 
 /** Every request waiting on a church admin. A kind shows only while it has something waiting. */
-export function RequestsBoard({ access, group, join, waiting, timeZone }: RequestsBoardProps) {
+export function RequestsBoard({ access, group, join, family, waiting, timeZone }: RequestsBoardProps) {
   // What was decided here since the server read. Kept apart from the lists so
   // a re-read after "Try again" still reaches the page.
   const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
@@ -39,6 +43,7 @@ export function RequestsBoard({ access, group, join, waiting, timeZone }: Reques
   const accessRows = undecided(access);
   const groupRows = undecided(group);
   const joinRows = undecided(join);
+  const familyRows = undecided(family);
 
   const kinds: { key: string; title: string; about: string; thing: string; count: number | null; queue: ReactNode }[] = [
     {
@@ -70,12 +75,21 @@ export function RequestsBoard({ access, group, join, waiting, timeZone }: Reques
       count: joinRows?.length ?? null,
       queue: joinRows && <PendingJoinRequests requests={joinRows} onRemove={remove} timeZone={timeZone} />,
     },
+    {
+      key: "family",
+      title: REQUESTS_HEADING,
+      about: REQUESTS_HELP,
+      thing: "the family requests",
+      count: familyRows?.length ?? null,
+      queue: familyRows && <PendingFamilyRequests requests={familyRows} onRemove={remove} timeZone={timeZone} />,
+    },
   ];
 
   const listed = totalWaiting({
     access: kinds[0].count,
     group: kinds[1].count,
     join: kinds[2].count,
+    family: kinds[3].count,
   });
   if (listed === 0) return <EmptyState icon={Inbox} message={requestsWaiting(0)} />;
 
@@ -85,6 +99,7 @@ export function RequestsBoard({ access, group, join, waiting, timeZone }: Reques
     access: access?.length ?? null,
     group: group?.length ?? null,
     join: join?.length ?? null,
+    family: family?.length ?? null,
   });
   const total = read === null || listed === null || waiting === null ? null : waiting - (read - listed);
 

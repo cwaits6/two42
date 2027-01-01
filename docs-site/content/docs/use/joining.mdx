@@ -22,6 +22,8 @@ sources:
   - "lib/groups/discovery.ts"
   - "app/profile/setup/**"
   - "app/api/profile/resolve-family/**"
+  - "lib/family/links.ts"
+  - "mobile/src/screens/family/FamilyQuestion.tsx"
   - "mobile/src/screens/links/JoinGroup.tsx"
   - "mobile/src/screens/links/JoinHousehold.tsx"
   - "mobile/src/app/(member)/find-a-group/**"
@@ -113,13 +115,20 @@ A household is the people who live together and are listed together in the direc
 
 On the **Household** step of **Set up your profile**:
 
-1. Select **Find my household**. two42 looks for a household under your last name, and lists the people with an account in each one it finds by name, with any suffix such as Jr.
+1. Select **Find my household**. two42 looks for households named for your last name, and households with someone who has that last name, up to five. It lists the members in each one it finds by name, with any suffix such as Jr.
 2. If one is yours, select **Join this household**, then choose your **Relationship** to it: **Child**, **Spouse**, **Parent**, **Sibling** or **Other**. Choose **Child** if you live with your parents, whatever your age. Nothing is chosen for you, and **Continue** shows "Choose your relationship." until you do.
 3. If none is yours, or you have a home of your own, select **I have my own household**, or **Add household** when none was found. That makes a new household with you as its **Primary**, even when another has the same name.
 
 Joined the wrong one? Select **Choose a different household** to go back to the list. You join when you select **Finish setup**. If finishing fails after your household was saved, the household and relationship stay as they are; select **Finish setup** again. If two42 couldn't tell whether it was saved, for example because you were offline, go back to **Household** once you're connected; when nothing was saved, you can change them again. After setup, its **Primary** or **Spouse**, or a church admin, can change your relationship.
 
 Nothing about your household is sent to your church's office, even if you tick **Share my details with** your church's name **'s office** on the **Contact** step; that sends only your name, email and phone. See [Set up your profile](/docs/use/sign-in#set-up-your-profile).
+
+If you add your own household and two42 found others, the step then asks **Are you related to anyone here?** It's for a parent or a grown child who lives in another household.
+
+- Choose **My parent** or **My child** beside a person, or leave it empty. Select the same choice again to clear it. It names a household's **Primary** and **Spouse**, or everyone two42 found there when the household has neither.
+- When you choose **My parent**, a line says how you'll show on their entry, such as "You'll show as their son."
+- The requests go when you select **Finish setup**. You show as family once each person accepts. See [Add family](/docs/use/profile#add-family).
+- If a request can't be sent, setup still finishes and says "Couldn't send your family request. You can add family in My profile."
 
 When you add a household, or join one as its **Spouse**, you can add the people you live with on the same step. If you then change your relationship or choose a different household, two42 asks "Remove the people you added?" first: **Remove them** clears them, and **Cancel** changes nothing. As a child, parent, sibling or other, you aren't offered that; the household's Primary or Spouse adds people to it. If it lists you as a child, your entry in the directory says **Son** or **Daughter** when you chose a gender on the **Gender** step, and **Child** when you skipped it. See [Profile](/docs/use/profile#your-household) for managing it later, and [Details from your church's records](/docs/use/profile#details-from-your-churchs-records) for an anniversary your church fills in.
 
@@ -158,7 +167,7 @@ If you already have a two42 account, the leader asks to link that member to it i
 
 1. Select **Review request**. If you aren't signed in, select **Sign in** and sign in to the account the email was sent to.
 2. The page, **Is this you?**, names who asked, the member and the group. If you have no household and the member has one, it names that household too.
-3. Select **Link to my account** if the member is you. The member's groups, teams and serving dates move to your account, the member without an account is deleted, and you go to that group's Home. If the page named a household, you're added to it, with the member's relationship. A member listed as a child reads **Son** or **Daughter** on your entry when your profile has a gender, and **Child** when it doesn't. This can't be undone.
+3. Select **Link to my account** if the member is you. The member's groups, teams, serving dates and family links move to your account, the member without an account is deleted, and you go to that group's Home. If the page named a household, you're added to it, with the member's relationship. A member listed as a child reads **Son** or **Daughter** on your entry when your profile has a gender, and **Child** when it doesn't. This can't be undone.
 4. Select **Don't link** if it isn't you. The page says "Not linked. Nothing changed on your account."
 
 You also become a co-host of every event the member co-hosted, so you can edit it. An event you made stays yours, and you aren't listed as its co-host too. See [Co-hosts](/docs/administer/events#co-hosts).

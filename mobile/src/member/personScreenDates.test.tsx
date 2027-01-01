@@ -33,6 +33,8 @@ jest.mock("@/screens/useDirectory", () => ({
   useDirectory: () => ({
     state: { status: "ready", data: { people: [{ id: "p1", first_name: "Ava" } as DirectoryPerson], orgName: "Sample Organization" } },
     controls: {},
+    relativesOf: () => [],
+    relativesFailed: null,
     reload: () => {},
     refresh: () => {},
     refreshing: false,

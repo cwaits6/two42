@@ -68,7 +68,7 @@ export function photosNotRemovedMessage(count: number, subject: DeletionSubject)
 }
 
 export const DOWNLOAD_COVERS =
-  "The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, the notes, food needs and answers you gave with them, the messages you sent about events as a host and the ones hosts sent you, for the groups you are in now, the notes you sent when you changed, cancelled or restored an event, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, your requests to join a team, the message you sent with your request for access, and the conversations you're in in Messages, with when you joined each and the phones you use it on.";
+  "The file holds your profile, your household and anyone listed in it without their own account, your groups, RSVPs, the notes, food needs and answers you gave with them, the messages you sent about events as a host and the ones hosts sent you, for the groups you are in now, the notes you sent when you changed, cancelled or restored an event, serving turns, Supper club sign-ups with their address and food notes, Supper club replies, prayer requests, comments on prayer requests, comments on and reactions to announcements, the funds you receive, your feedback, your requests for a new group, your requests to join a team, your family links and the requests you sent or got, the message you sent with your request for access, and the conversations you're in in Messages, with when you joined each and the phones you use it on.";
 
 export const DOWNLOAD_LEAVES_OUT =
   "It doesn't include your photo, prayers you responded to, funds you're second on, events you co-host, requests to join a group, your teacher listing, your calendar links, anything you added for a group, like events and announcements, or what was said in Messages, which only your phone can open: export that in the iPhone app.";
@@ -137,6 +137,7 @@ export function deletionCopy(summary: DeletionSummary, subject: DeletionSubject)
         "Your Supper club replies, and your Supper club sign-ups unless someone else signed up with you",
         "Your prayer requests and comments, including anonymous ones",
         "Your comments on and reactions to announcements",
+        "Your family links. You no longer show on your parents' or children's entries.",
       ]
     : [
         "Their profile, photo and sign-in",
@@ -144,6 +145,7 @@ export function deletionCopy(summary: DeletionSummary, subject: DeletionSubject)
         "Their Supper club replies, and their Supper club sign-ups unless someone else signed up with them",
         "Their prayer requests and comments, including anonymous ones",
         "Their comments on and reactions to announcements",
+        "Their family links. They no longer show on their parents' or children's entries.",
       ];
   if (household && !household.shared) goes.push(householdGoes(household));
 

@@ -20,6 +20,8 @@ export interface NoticeChoices {
   push_supper_club: boolean;
   push_team_requests: boolean;
   email_team_requests: boolean;
+  push_family_requests: boolean;
+  email_family_requests: boolean;
   email_group_announcements: boolean;
   email_announcements: boolean;
   email_supper_club: boolean;
@@ -69,9 +71,19 @@ export const SERVING_NOTICES: readonly NoticeRow[] = [
   { label: "Supper club", push: "push_supper_club", email: "email_supper_club" },
 ];
 
-/** Last, and apart: an announcement goes by both, so the line about push does not cover it. */
+/** Apart: an announcement goes by both, so the line about push does not cover it. */
 export const ANNOUNCEMENT_NOTICES: readonly NoticeRow[] = [
   { label: "Announcements", push: "push_announcements", email: "email_group_announcements" },
+];
+
+/** Last, under no heading: it belongs to none of the other kinds. */
+export const FAMILY_NOTICES: readonly NoticeRow[] = [
+  {
+    label: "Family requests",
+    push: "push_family_requests",
+    email: "email_family_requests",
+    help: "When someone adds you as a parent or a child, and when they accept your request.",
+  },
 ];
 
 /** Shown once, above the event, serving and Supper club rows. */
@@ -83,7 +95,7 @@ export const switchName = (row: NoticeRow, channel: "Push" | "Email") => `${row.
 
 /** The columns to read from each table. */
 export const NOTICE_COLUMNS =
-  "push_new_events, email_new_events, push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_item_assignments, email_item_assignments, push_announcements, push_serving, push_supper_club, push_team_requests, email_team_requests";
+  "push_new_events, email_new_events, push_reminders, email_reminders, push_requests, email_requests, push_changes, email_changes, push_host_messages, email_host_messages, push_answers, email_answers, push_item_assignments, email_item_assignments, push_announcements, push_serving, push_supper_club, push_team_requests, email_team_requests, push_family_requests, email_family_requests";
 export const PROFILE_NOTICE_COLUMNS = "email_group_announcements, email_announcements, email_supper_club";
 
 /** Whether a choice is saved on the person's profile rather than with their other choices. */

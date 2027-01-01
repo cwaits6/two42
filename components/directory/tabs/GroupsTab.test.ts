@@ -15,6 +15,7 @@ const directory = {
   groupRosters: { b: new Set(["ava"]), c: new Set(["ava"]) },
   profileMap: { ava },
   familyMap: {},
+  relativesOf: () => [],
   orgName: "Hillside",
   currentUserId: "me",
   reload: () => {},

@@ -14,11 +14,13 @@
  * an event nor who else got it, and for an item of an event's list never who else
  * signed up. What a group wrote, such as an event's title or its own name, is
  * included only for a group they are in now.
- * The notes they sent as a host come from a function that answers only the signed-in
- * person, so those are read as them.
+ * The notes they sent as a host and their family links come from functions that answer
+ * only the signed-in person, so those are read as them. A family link or
+ * request names the other person.
  */
 import type { PostgrestError } from "@supabase/supabase-js";
 import { NOTICE_COLUMNS } from "@/lib/notifications/choices";
+import { displayName } from "@/lib/names";
 import { decryptBody } from "@/lib/prayer/crypto";
 import { hashedCommentsOf, type HashedCommentRow } from "@/lib/prayer/commentThread";
 import { hashedRequestsOf } from "@/lib/prayer/hashedRequests";
@@ -118,7 +120,7 @@ export async function buildAccountExport(orgId: string, personId: string) {
     "account dates",
   );
 
-  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, removals, notices, answerChoices, sentNotes, hostMessages, gotMessages, itemSignUps, householdItemSignUps, itemsAdded, teamRequests] = await Promise.all([
+  const [groups, teams, rsvps, serving, namedPrayers, hashedPrayers, namedComments, hiddenComments, funds, feedback, households, entries, groupRequests, accessRequests, supperParties, supperReplies, announcementComments, announcementReactions, conversations, phones, headCounts, eventNotes, shortAnswers, choiceAnswers, foodNeeds, everyAnswers, everyCounts, everyNotes, everyShorts, everyChoices, everyFood, removals, notices, answerChoices, sentNotes, hostMessages, gotMessages, itemSignUps, householdItemSignUps, itemsAdded, teamRequests, familyLinks] = await Promise.all([
     // Paged: a membership cut off at the row cap would read as a group they left.
     fetchAll((from, to) =>
       service
@@ -454,6 +456,8 @@ export async function buildAccountExport(orgId: string, personId: string) {
         .order("id")
         .range(from, to),
     ),
+    // As them: it says "declined" only to the person who declined, and leaves out a request a block holds.
+    asThemself.rpc("family_links_export"),
   ]);
 
   const named = (row: { name?: string } | null | undefined) => row?.name ?? null;
@@ -806,6 +810,22 @@ export async function buildAccountExport(orgId: string, personId: string) {
       asked_at: r.created_at,
       answer: r.status === "pending" ? null : r.status,
       answered_at: r.answered_at,
+    })),
+    family: rowsOf<{
+      kind: string;
+      person_is: string;
+      first_name: string | null;
+      last_name: string | null;
+      preferred_name: string | null;
+      suffix: string | null;
+      status: string;
+      created_at: string;
+    }>(familyLinks, "family links").map((f) => ({
+      name: displayName(f),
+      they_are_your: f.person_is,
+      asked_by: f.kind === "sent" ? "you" : f.kind === "got" ? "them" : null,
+      status: f.status,
+      since: f.created_at,
     })),
     messages: {
       note: MESSAGES_NOTE,

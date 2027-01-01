@@ -165,7 +165,9 @@ select is(
       -- Count a person with a profile as a kid at an event; they hide nobody.
       and p.proname not in ('event_yes_people', 'event_series_yes_people')
       -- Names a household's adults on an event's list, as events count kids; it hides nobody.
-      and p.proname <> 'event_item_household'),
+      and p.proname <> 'event_item_household'
+      -- Say which side of a family link between two households someone is on; no household lists them so.
+      and p.proname not in ('family_link_ask', 'admin_family_link_add', 'family_rows', 'family_links_export')),
   0::bigint, 'no function but is_child_without_account() spells out the child rule');
 select is(
   (select count(*) from pg_policies

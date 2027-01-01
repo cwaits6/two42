@@ -5,9 +5,22 @@ import { Alert, StyleSheet, View } from "react-native";
 import type { ChurchRequests } from "@/data/churchAdminBackend";
 import type { ReviewResult } from "@/data/peopleBackend";
 import { useViewer } from "@/member/MemberContext";
+import { familyChanged } from "@/screens/family/familyChanges";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
 import { backend } from "@/services";
 import { NETWORK_ERROR } from "@/shared/errorCopy";
+import {
+  ACCEPT_FAILED,
+  answerName,
+  DECLINE_FAILED,
+  declineForBody,
+  declineTitle,
+  REQUEST_ACCEPTED,
+  REQUEST_DECLINED,
+  requestLine,
+  REQUESTS_HEADING,
+  REQUESTS_HELP,
+} from "@/shared/familyLinks";
 import { displayName } from "@/shared/names";
 import { requestsWaiting, totalWaiting } from "@/shared/requestsWaiting";
 import { useLoad } from "@/shared/useLoad";
@@ -26,9 +39,17 @@ const ROUTE = "/profile/admin/requests";
 
 const day = (createdAt: string, zone: string) => formatInZone(createdAt, zone, { month: "short", day: "numeric", year: "numeric" });
 
-type Row = { id: string; title: string; subtitle: string | null; quote: string | null; meta: string };
+type Row = {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  quote: string | null;
+  meta: string;
+  /** What approving is called here, and each button's own name when the title doesn't make one. */
+  approve?: { label: string; name: string; declineName: string };
+};
 
-/** One request waiting, with Approve and Decline side by side until the text is too large for both. */
+/** One request waiting, with Approve, or what it is called here, and Decline side by side until the text is too large for both. */
 function RequestCard({
   row,
   busy,
@@ -58,8 +79,8 @@ function RequestCard({
       </View>
       <AdaptiveRow style={styles.actions}>
         <Button
-          label="Approve"
-          accessibilityLabel={`Approve ${row.title}`}
+          label={row.approve?.label ?? "Approve"}
+          accessibilityLabel={row.approve?.name ?? `Approve ${row.title}`}
           busy={busy}
           disabled={disabled}
           onPress={onApprove}
@@ -69,7 +90,7 @@ function RequestCard({
         <Button
           kind="danger"
           label="Decline"
-          accessibilityLabel={`Decline ${row.title}`}
+          accessibilityLabel={row.approve?.declineName ?? `Decline ${row.title}`}
           disabled={disabled}
           onPress={onDecline}
           style={adaptiveText}
@@ -133,14 +154,32 @@ function Board() {
     setNotice(result.ok ? { ok: true, message: success } : { ok: false, message: result.message });
   }
 
+  /** Answers for the member without an account. One already answered leaves the list, as anything decided elsewhere does. */
+  const answerFamily = (id: string, accept: boolean) =>
+    decide(
+      id,
+      async () => {
+        const result = await (accept ? backend.acceptFamily(id) : backend.declineFamily(id));
+        familyChanged();
+        return result.ok ? result : { ok: false, message: accept ? ACCEPT_FAILED : DECLINE_FAILED, gone: result.gone === true };
+      },
+      accept ? REQUEST_ACCEPTED : REQUEST_DECLINED,
+    );
+
   const read: ChurchRequests | null = state.status === "ready" ? state.data : null;
   const undecided = <T extends { id: string }>(rows: T[] | null | undefined) => (rows ? rows.filter((r) => !decided.has(r.id)) : null);
   const access = undecided(read?.access);
   const group = undecided(read?.group);
   const join = undecided(read?.join);
-  const listed = totalWaiting({ access: access?.length ?? null, group: group?.length ?? null, join: join?.length ?? null });
+  const family = undecided(read?.family);
+  const listed = totalWaiting({ access: access?.length ?? null, group: group?.length ?? null, join: join?.length ?? null, family: family?.length ?? null });
   const readCount = read
-    ? totalWaiting({ access: read.access?.length ?? null, group: read.group?.length ?? null, join: read.join?.length ?? null })
+    ? totalWaiting({
+        access: read.access?.length ?? null,
+        group: read.group?.length ?? null,
+        join: read.join?.length ?? null,
+        family: read.family?.length ?? null,
+      })
     : null;
   // A decided row leaves the count while the read still holds it; once read again, the count has dropped it too.
   const total = read && readCount !== null && listed !== null && read.waiting !== null ? read.waiting - (readCount - listed) : null;
@@ -149,6 +188,7 @@ function Board() {
     { key: "access", count: access?.length ?? null },
     { key: "group", count: group?.length ?? null },
     { key: "join", count: join?.length ?? null },
+    { key: "family", count: family?.length ?? null },
   ];
   const shown = kinds.filter((k) => k.count !== 0);
   const busy = (id: string) => busyId === id;
@@ -251,6 +291,31 @@ function Board() {
                           );
                         })}
                     </View>
+                  ))
+                )}
+              </Kind>
+            ) : null}
+            {family?.length !== 0 ? (
+              <Kind title={REQUESTS_HEADING} about={REQUESTS_HELP}>
+                {family === null ? (
+                  <Failed what="the family requests" reference={read.failed.family ?? ""} onRetry={reload} />
+                ) : (
+                  family.map((r) => (
+                    <RequestCard
+                      key={r.id}
+                      row={{
+                        id: r.id,
+                        title: requestLine(r),
+                        subtitle: null,
+                        quote: null,
+                        meta: `Requested ${day(r.created_at, viewer.timeZone)}`,
+                        approve: { label: "Accept", name: answerName("Accept", r.asker), declineName: answerName("Decline", r.asker) },
+                      }}
+                      busy={busy(r.id)}
+                      disabled={busyId !== null}
+                      onApprove={() => void answerFamily(r.id, true)}
+                      onDecline={() => confirmDecline(declineTitle(r.asker), declineForBody(r.asker, r.asked), () => void answerFamily(r.id, false))}
+                    />
                   ))
                 )}
               </Kind>

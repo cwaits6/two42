@@ -6,6 +6,7 @@ sources:
   - "app/g/[groupId]/directory/**"
   - "components/directory/**"
   - "lib/directory/**"
+  - "lib/family/links.ts"
   - "lib/people/**"
   - "app/api/members/[id]/vcard/**"
   - "app/api/groups/[groupId]/contacts/**"
@@ -17,6 +18,7 @@ sources:
   - "mobile/src/app/(member)/g/[groupId]/directory/**"
   - "mobile/src/screens/DirectoryViews.tsx"
   - "mobile/src/screens/PersonDetail.tsx"
+  - "mobile/src/screens/family/FamilySection.tsx"
   - "mobile/src/screens/CelebrationList.tsx"
   - "mobile/src/screens/saveContact.ts"
   - "mobile/src/screens/contactFromPerson.ts"
@@ -57,7 +59,7 @@ Without that church setting, you only ever see people who share a group with you
 
 Use **Search by name** to narrow the **Members** or **Households** list. It finds a person by the name the list shows, which is their preferred name with their last name, and by their first, last and preferred names. On **Households** it also finds a household by its name or by anyone listed in it. When one group is chosen and it has teams or labels, a filter button on **Members** narrows the list to people on chosen **Teams** or with chosen **Labels**.
 
-**Members** also has **All**, **Male** and **Female**, each with the number of people it shows. They work within the list you've chosen and searched. Someone who hasn't set a gender on their profile, or who [hides their details](#hide-my-details-from-the-directory), shows under **All** only. A person's gender shows on their entry only as **Son** or **Daughter**, when their household lists them as a child.
+**Members** also has **All**, **Male** and **Female**, each with the number of people it shows. They work within the list you've chosen and searched. Someone who hasn't set a gender on their profile, or who [hides their details](#hide-my-details-from-the-directory), shows under **All** only. A person's gender shows on their entry only as **Son** or **Daughter**, when their household or a [**Family**](#family-in-other-households) section lists them as a child.
 
 ## What a person's entry shows
 
@@ -75,11 +77,24 @@ A person's entry shows whatever they've added to their profile:
 - **Member since**, as a month and year such as "Member since Sep 2015": when they started coming to the group. See [Member since and Joined two42](#member-since-and-joined-two42).
 - Their **Work email**, their website's domain labeled **Website** or **Business**, and each social profile with the service's name, when they've added them. A social profile link always goes to that service's own site.
 
+- **Family**: their parents and children in other households. See [Family in other households](#family-in-other-households).
+
 Select a person's photo to see it full size. **Close**, the Esc key or a click outside the photo closes it. A person with no photo shows their initials, which don't open anything. The photos beside the names in a list don't open; open the person's entry first.
 
 When your church has Messages on, **Message** opens the [Messages](/docs/use/messages#message-group-chat-team-chat-and-event-chat-on-the-web) page, which explains Messages and links to the iPhone app in the App Store. For now it opens that page on every device, not your conversation with them in the app. It shows for people who have an account, and not on your own entry.
 
 Select **Save to my phone contacts** to download them as a contact card. On your own entry, **Edit my details** opens your [profile](/docs/use/profile).
+
+### Family in other households
+
+**Family** on a person's entry lists their parents and their children who live in another household and are in two42, each with **Parent**, **Son**, **Daughter** or **Child**. Select a name to open that person's entry.
+
+- The two people agreed to it: one asked and the other accepted. See [Add family](/docs/use/profile#add-family) to add yours. For a member without an account, a church admin answers.
+- You see a family link only when you can see both people in the directory. When you can see one of them, nothing on their entry says there is another. With no family you can see, the entry has no **Family** heading.
+- While either person hides their details from the directory, their family links show only to the two of them, to the hidden person's household and to church admins.
+- People who live in the same household don't show under **Family**; the household already lists them together. If the two later live in one household, the link stops showing, and it shows again if one of them moves out.
+
+A family link changes nothing else: it doesn't put anyone in a household, and neither person can edit the other's details or answer an event for them. It isn't in a contact you save or in a printed list.
 
 ### What a saved contact holds
 
@@ -222,6 +237,8 @@ People in your groups still see your name and photo, and that you're in the grou
 - Everywhere else in your groups, your name and photo show as anyone's do: on prayer requests and comments you post with your name, announcement comments and reactions, serving dates and teams, events, Give, Supper club, Messages, and as someone who joined on Home.
 - A leader can put you on a team or a serving date, or choose you anywhere else they choose a member of the group.
 
+Your [family links](#family-in-other-households) don't show to other people either. They still show to you, to the people in your household and to church admins, and come back for everyone when you stop hiding your details.
+
 When everyone in a household who has an account and isn't pending is hidden, the household leaves the directory too, with its address and phone and the people only listed in it, such as children. A member marked **No account** stays on their group's member list, without the household's address or phone.
 
 Hiding your details doesn't take you out of your groups. On an event, your name shows when you answer **Going** or **Maybe**, unless the host has hidden who's coming, and to an event's hosts whatever you answer, or if you haven't answered. No name on an event opens a page. When you leave a group, its people stop seeing your name unless you share another group with them. On an event of the group you left, sharing another group doesn't show your name. You still see the directory and everything else in your groups.
@@ -233,7 +250,7 @@ A person's page has a **⋯** button with **Report profile** and **Block (their 
 - **Report profile** tells your church admins about their name or photo. Add a note if you like, and select **Send report**; "Thanks. A church admin will look at this." says it's sent. A church admin can delete the photo; the name stays. They aren't told, and never see who reported them.
 - **Block (their first name)** asks first: "Block (their first name)?" Their prayer requests and comments are then hidden from you, on the web and in the iPhone app. Anonymous requests and comments posted with the name hidden still show, and so do their posts in a group where you're a leader or have **Moderate prayer** or **Manage announcements**. They aren't told. Select **Block** to confirm.
 
-Once you've blocked someone, their page says you blocked them, with **Unblock**. If two42 can't check whether you blocked them, their page says "Couldn't check whether you blocked (their first name)." with **Try again**, and **Block** isn't offered until it can. Unblock is also under **Blocked people** in [Settings](/docs/use/settings#blocked-people). Blocking doesn't hide them from the directory. See [Safety](/docs/use/safety#block-someone).
+Once you've blocked someone, their page says you blocked them, with **Unblock**. If two42 can't check whether you blocked them, their page says "Couldn't check whether you blocked (their first name)." with **Try again**, and **Block** isn't offered until it can. Unblock is also under **Blocked people** in [Settings](/docs/use/settings#blocked-people). Blocking doesn't hide them from the directory, or end a [family link](#family-in-other-households) you have with them. See [Safety](/docs/use/safety#block-someone).
 
 ## Who isn't in the directory
 
@@ -248,6 +265,7 @@ The two42 iPhone app is in testing with a closed group through TestFlight. **Dir
 - With one group chosen under **Show people from**, **Members** shows each person's labels in that group under their name.
 - A person's entry has **Call**, **Text** and **Email** buttons, except for someone who hides their details, whose page has their name and photo only. When your church has Messages on, it also has **Message**, which opens a direct message with them; it isn't shown on your own entry, for someone who hides their details, or for someone without a two42 account. See [Messages](/docs/use/messages). Its **…** button at the top has **Report profile** and, for someone with an account, **Block (their first name)**; see [Report or block someone](#report-or-block-someone).
 - Tap the photo at the top of a person's or a household's entry to see it full screen. Pinch or double tap to zoom, and swipe down or tap **Close** to go back. Initials don't open anything.
+- An entry has the same **Family** section as on the web, under the person's details. Tap a name to open that person's entry, and the back button returns. If the family links can't load, the entry says "Couldn't load the family links." with **Try again**, and the rest of it still shows.
 - **Save to my phone contacts** opens the iPhone's new-contact form filled in with them, with the same details as on the web (see [What a saved contact holds](#what-a-saved-contact-holds)); it doesn't need access to your contacts. The Android app, which is not out yet, opens Android's new-contact form the same way.
 - The **…** (More) button at the top of **Directory** has **Save everyone to my contacts**. After the same notice as on the web, **Save contacts** opens the share sheet with the group's contact file; choose **Contacts** there to add them all. It's the same file as on the web (see [Save everyone in a group](#save-everyone-in-a-group)), and it doesn't need access to your contacts either. The Android app opens Android's share sheet instead; choose the phone's contacts app there.
 - The same **…** (More) button has **Print**, which prints a contact list as on the web (see [Print a contact list](#print-a-contact-list)). **Print** there makes the list as a PDF named "Contact list.pdf" and opens the share sheet, where you can print it, AirDrop it or save it. The app removes the PDF from the phone when the share sheet closes. If the PDF can't be made, the screen reads "Couldn't make the contact list. Try again." and no share sheet opens. **Print** needs a version of the app that has it; an older version has no **Print** item and works as before. The Android app has no **Print** item.

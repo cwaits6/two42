@@ -121,7 +121,7 @@ function fakeClient(tables: Record<string, Row[]>, options: FakeOptions = {}) {
   };
   function prune(fn: string, args: { _org_id: string; _before: string; _limit: number }) {
     const table = fn.slice(0, -"_prune".length);
-    if (table === "event_item_notices" || table === "team_join_notices") {
+    if (table === "event_item_notices" || table === "team_join_notices" || table === "family_link_notices") {
       // These functions take the church alone and keep their own cutoff.
       assertEquals(Object.keys(args), ["_org_id"]);
       queries.push({ table, op: "rpc", filters: [`eq org_id=${args._org_id}`] });
@@ -601,6 +601,28 @@ Deno.test("team_join_notices: the church's old notices go by its own function, a
   assertEquals(third.failures, [{ step: "team_join_notices", error: "the delete returned no count" }]);
 });
 
+Deno.test("family_link_notices: the church's old notices go by its own function, and a refusal or a missing count is a failure", async () => {
+  const rows = () => [
+    { id: "old", org_id: ORG, old: true },
+    { id: "recent", org_id: ORG, old: false },
+    { id: "theirs", org_id: OTHER_ORG, old: true },
+  ];
+  const { client, tables } = fakeClient({ organizations: [org()], family_link_notices: rows() });
+  const { removed, failures } = await cleanUpOrg(client, ORG, NOW);
+  assertEquals(failures, []);
+  assertEquals(removed.familyNotices, 1);
+  assertEquals(ids(tables.family_link_notices), ["recent", "theirs"]);
+
+  const refused = fakeClient({ organizations: [org()], family_link_notices: rows() }, { failDelete: ["family_link_notices"] });
+  const second = await cleanUpOrg(refused.client, ORG, NOW);
+  assertEquals(second.failures, [{ step: "family_link_notices", error: "family_link_notices delete refused" }]);
+  assertEquals(second.removed.familyNotices, 0);
+
+  const uncounted = fakeClient({ organizations: [org()], family_link_notices: rows() }, { nullCount: ["family_link_notices"] });
+  const third = await cleanUpOrg(uncounted.client, ORG, NOW);
+  assertEquals(third.failures, [{ step: "family_link_notices", error: "the delete returned no count" }]);
+});
+
 Deno.test("usage_counts: a count older than 13 months goes, one on the cutoff stays", async () => {
   const { client, tables } = fakeClient({
     organizations: [org()],
@@ -677,6 +699,7 @@ Deno.test("every query is bound to the org being cleaned, and another church's r
     eventNotices: 0,
     itemNotices: 0,
     teamRequestNotices: 0,
+    familyNotices: 0,
     usageCounts: 0,
   });
   for (const table of ["access_requests", "family_invites", "group_invites", "feedback", "prayer_requests", "serving_reminder_passes", "event_reminder_passes", "supper_reminder_passes", "usage_counts"]) {
@@ -780,7 +803,7 @@ for (
 }
 
 Deno.test("a clean run summarizes with no failures", () => {
-  const removed = { accessRequests: 1, familyInvites: 2, groupInvites: 3, feedback: 4, prayerRequests: 5, reminderPasses: 6, eventReminderPasses: 7, supperReminderPasses: 9, answerChanges: 10, eventNotices: 11, itemNotices: 12, teamRequestNotices: 13, usageCounts: 8 };
+  const removed = { accessRequests: 1, familyInvites: 2, groupInvites: 3, feedback: 4, prayerRequests: 5, reminderPasses: 6, eventReminderPasses: 7, supperReminderPasses: 9, answerChanges: 10, eventNotices: 11, itemNotices: 12, teamRequestNotices: 13, familyNotices: 14, usageCounts: 8 };
   assertEquals(summarizeCleanup([{ orgId: ORG, removed, failures: [] }]), {
     orgs: 1,
     removed: [{ org: ORG, ...removed }],

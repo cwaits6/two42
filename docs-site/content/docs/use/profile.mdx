@@ -5,6 +5,8 @@ sources:
   - "app/profile/**"
   - "components/profile/**"
   - "components/household/**"
+  - "components/family/**"
+  - "lib/family/**"
   - "components/ui/photo-viewer.tsx"
   - "mobile/src/ui/PhotoViewer.tsx"
   - "app/household/**"
@@ -24,6 +26,8 @@ sources:
   - "mobile/src/app/(member)/profile/household*.tsx"
   - "mobile/src/app/(member)/profile/household-member/**"
   - "mobile/src/screens/ProfileEditForm.tsx"
+  - "mobile/src/screens/family/**"
+  - "mobile/src/app/(member)/profile/add-family.tsx"
   - "mobile/src/screens/MoreDetailsCard.tsx"
   - "lib/profile/**"
   - "mobile/src/screens/SuggestedChildrenCard.tsx"
@@ -59,7 +63,7 @@ Select **Remove photo** beside **Change photo**, then **Remove photo** again to 
 
 ## Edit your details
 
-Everything you add on this page shows in the directory, except a birth year, which is only included when someone saves you as a phone contact. Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household. Leave out anything you don't want shown.
+Everything you add on this page shows in the directory, except a birth year, which is only included when someone saves you as a phone contact. Title isn't shown there. Gender shows only as Son or Daughter, for someone listed as a child in a household or under Family. Leave out anything you don't want shown.
 
 You can edit:
 
@@ -68,7 +72,7 @@ You can edit:
 - **Mobile phone**, **Home phone** and **Work phone**.
 - **Birthday**: a month and day, with an optional year.
 - Your address: **Street address**, **Apt / unit**, **City**, **State** and **ZIP**. If your household has an address, these show only when you turn on **My address is different from my household's**; otherwise the household's address is used.
-- **Gender**: **Male** or **Female**. It lets people filter the directory by Male or Female. Someone listed as a child in a household shows as Son or Daughter. Select the chosen one again to clear it, and the entry says Child again.
+- **Gender**: **Male** or **Female**. It lets people filter the directory by Male or Female. Someone listed as a child in a household or under Family shows as Son or Daughter. Select the chosen one again to clear it, and the entry says Child again.
 - **Occupation** and **Employer**, so people in your groups can find help from someone they know.
 
 **First name** and **Last name** are required, marked \*. Select **Save changes** when you're done.
@@ -126,7 +130,37 @@ While **Hide my details from the directory** is on, the field says "Your details
 - Turn on **Hide my email from the directory** to keep your email off your directory entry. If you send a message as an event's host, the people who get it by email can still see your address.
 - Turn on **Hide my details from the directory** to show people in your groups only your name and photo.
 
-Select **Save changes** after either one. What each does, and what happens to your household, is in [Directory](/docs/use/directory).
+Select **Save changes** after either one. What each does, and what happens to your household, is in [Directory](/docs/use/directory). Your family links don't show while you are hidden.
+
+## Add family
+
+**Family** on the **Me** tab names your parents and your grown children who are in another household. They show on your entry, and you show on theirs, after they accept. Someone in your own household doesn't need it.
+
+1. Select **Add family**.
+2. Under **Person**, choose someone under **People with your last name**, or type at least two letters of a name. The list holds people you can see in the directory, and people in your groups who hide their details.
+3. Under **Relationship**, choose **My parent** or **My child**.
+4. Select **Send request**.
+
+Until they answer, **Family** shows "Waiting for" their first name "to accept", with **Cancel request**. For a member without an account, a church admin answers. If they already asked you for the same thing, you show as family at once.
+
+If the person can't be asked, the line under their name says why: they're already in your family, they're in your household, you already asked them, or you blocked them.
+
+### Answer a request
+
+When someone asks you, **Family** says, for example, "Leo Marsh says you are their parent." You also hear by push or email; see [Family requests](/docs/use/settings#family-requests).
+
+- **Accept** shows you on each other's entries.
+- **Decline** asks first: "They aren't told, and they can't ask you again. You can still add them later." Their own page keeps saying it's waiting for you.
+
+If you blocked someone, their request doesn't reach you, and they aren't told.
+
+### Remove someone
+
+Select **Remove** beside a person, then **Remove** again to confirm. You stop showing on each other's entries, and they aren't told. Either of you can ask again later.
+
+When one of you hides their details, the row says "Hidden from the directory. Other people don't see this." or "You're hidden from the directory. Other people don't see this."
+
+In the iPhone app, **Family** is on **My profile** too, with the same steps. **Add family** opens a page of its own.
 
 ## Your household
 

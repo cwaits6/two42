@@ -58,7 +58,7 @@ export interface CleanupClient {
   ): PromiseLike<{ data: number | null; error: QueryError }>;
   /** Keeps its own cutoff, and its table is small enough to clear in one call. */
   rpc(
-    fn: "event_item_notices_prune" | "team_join_notices_prune",
+    fn: "event_item_notices_prune" | "team_join_notices_prune" | "family_link_notices_prune",
     args: { _org_id: string },
   ): PromiseLike<{ data: number | null; error: QueryError }>;
 }
@@ -76,6 +76,7 @@ export interface RemovedCounts {
   eventNotices: number;
   itemNotices: number;
   teamRequestNotices: number;
+  familyNotices: number;
   usageCounts: number;
 }
 
@@ -158,6 +159,7 @@ export async function cleanUpOrg(
     eventNotices: 0,
     itemNotices: 0,
     teamRequestNotices: 0,
+    familyNotices: 0,
     usageCounts: 0,
   };
   const failures: OrgCleanupResult["failures"] = [];
@@ -333,6 +335,13 @@ export async function cleanUpOrg(
     if (error) throw new Error(error.message);
     if (data === null) throw new Error("the delete returned no count");
     removed.teamRequestNotices += data;
+  });
+  await attempt("family_link_notices", async () => {
+    const { data, error } = await supabase.rpc("family_link_notices_prune", { _org_id: orgId });
+    if (error) logError("cleanup delete failed", error, { step: "family_link_notices", ids: { org: orgId } });
+    if (error) throw new Error(error.message);
+    if (data === null) throw new Error("the delete returned no count");
+    removed.familyNotices += data;
   });
   await prune("usageCounts", "usage_counts", usageCutoff(now));
 

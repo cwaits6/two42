@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useEffect, useRef } from "react";
 
 import { useGroup } from "@/member/GroupContext";
@@ -33,7 +33,7 @@ export default function PersonScreen() {
   const blockPerson = useBlockPerson();
   const openReport = useOpenReport();
   const toolbarIcon = useToolbarIcon();
-  const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
+  const { state, controls, relativesOf, relativesFailed, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
   const directory = state.status === "ready" ? state.data : null;
   const person = directory?.people.find((p) => p.id === personId);
   // `scope` is the one group the directory showed when this person was opened; without it no dates show.
@@ -48,6 +48,14 @@ export default function PersonScreen() {
     latestRefresh.current = refreshAll;
   });
   useEffect(() => rosterChanges.subscribe(() => latestRefresh.current()), []);
+  /** Opened on the same terms as this entry: the same group's dates, member actions and saved contact. */
+  const openRelative = (relativeId: string) => {
+    if (!directory?.people.some((p) => p.id === relativeId)) return undefined;
+    const kept = new URLSearchParams(
+      Object.entries({ group: groupId, from, churchWide, scope }).flatMap(([key, value]) => (value ? [[key, value]] : [])),
+    ).toString();
+    return () => router.push(`/g/${group.groupId}/directory/person/${relativeId}${kept ? `?${kept}` : ""}` as Href);
+  };
   const block = person ? blockPerson(person) : undefined;
   // As on the web: anyone else listed can be reported; Block needs an account, so blockPerson() leaves it out otherwise.
   const reportable = !!person && person.id !== viewer.userId;
@@ -90,6 +98,9 @@ export default function PersonScreen() {
               timeZone: viewer.timeZone,
             })}
             onMessage={messagePerson(person.id)}
+            relatives={relativesOf(person.id)}
+            relativesFailed={relativesFailed}
+            onOpenRelative={openRelative}
             blocked={block?.blocked ? { firstName: block.firstName, onUnblock: block.unblock } : undefined}
           />
         ) : null}

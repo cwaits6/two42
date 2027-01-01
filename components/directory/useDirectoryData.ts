@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/client";
 import { hiddenDirectoryRow, type HiddenPerson } from "@/lib/people/hiddenPeople";
 import { fetchHiddenPeople } from "@/lib/people/hiddenPeopleClient";
 import { mintSignedUrls } from "@/lib/storage/upload";
+import type { VisibleFamilyLink } from "@/lib/family/links";
+import { readVisibleFamilyLinks } from "@/lib/family/reads";
 import type { GroupRosters } from "@/components/directory/scope";
 import type { DirectoryProfile, FamilyDirectoryFull } from "@/lib/types";
 import { logError } from "@/lib/log";
@@ -70,6 +72,7 @@ export function useDirectoryData(membershipGroupIds: readonly string[]) {
   const [members, setMembers] = useState<DirectoryProfile[]>([]);
   const [hidden, setHidden] = useState<DirectoryProfile[]>([]);
   const [families, setFamilies] = useState<FamilyDirectoryFull[]>([]);
+  const [familyLinks, setFamilyLinks] = useState<VisibleFamilyLink[]>([]);
   const [rosterRows, setRosterRows] = useState<RosterRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -84,7 +87,7 @@ export function useDirectoryData(membershipGroupIds: readonly string[]) {
 
     async function load() {
       try {
-        const [profilesResult, familiesResult, rostersResult, hiddenResult] = await Promise.all([
+        const [profilesResult, familiesResult, rostersResult, hiddenResult, linksResult] = await Promise.all([
           supabase
             .from("profiles_directory")
             .select("*")
@@ -97,6 +100,7 @@ export function useDirectoryData(membershipGroupIds: readonly string[]) {
             ? Promise.resolve({ data: [] as RosterRow[], error: null })
             : supabase.from("group_members").select("group_id, profile_id").in("group_id", groupIds),
           fetchHiddenPeople(),
+          readVisibleFamilyLinks(),
         ]);
 
         const failed = (
@@ -105,6 +109,7 @@ export function useDirectoryData(membershipGroupIds: readonly string[]) {
             ["families_directory_full", familiesResult.error],
             ["group_members", rostersResult.error],
             ["hidden_group_people", hiddenResult.error],
+            ["visible_family_links", linksResult.error],
           ] as const
         ).find(([, err]) => err);
         if (failed) {
@@ -128,6 +133,7 @@ export function useDirectoryData(membershipGroupIds: readonly string[]) {
         setMembers(signed.members.filter((m) => !hiddenIds.has(m.id)));
         setHidden(signed.hidden.map(hiddenDirectoryRow));
         setFamilies(signed.families);
+        setFamilyLinks(linksResult.data ?? []);
         setRosterRows((rostersResult.data || []) as RosterRow[]);
         setError(false);
         setLoading(false);
@@ -184,6 +190,7 @@ export function useDirectoryData(membershipGroupIds: readonly string[]) {
     members,
     hidden,
     families,
+    familyLinks,
     loading,
     error,
     reload,

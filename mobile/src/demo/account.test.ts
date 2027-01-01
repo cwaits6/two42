@@ -128,7 +128,8 @@ describe("demo account settings", () => {
     expect(review).toMatchObject({ kind: "review", copy: { title: "Delete your account?" } });
     if (review.kind !== "review") return;
     expect(review.copy.stays[0]).toBe("The Mockingham household, and everyone else's details in it");
-    expect(review.copy.goes).toHaveLength(5);
+    expect(review.copy.goes).toHaveLength(6);
+    expect(review.copy.goes.join(" ")).toMatch(/family/i);
   });
 
   it("names the group a leader would leave with no leader", async () => {

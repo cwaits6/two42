@@ -26,6 +26,10 @@ _Avoid_: visitor, newcomer, first-timer
 The people who live together and are listed together in the directory. A surname may label one ("The Okafor family"), but the thing is always a household.
 _Avoid_: family (as the name of the thing)
 
+**Family link**:
+Two people in different households shown as parent and child on each other's directory entries, once one asked and the other accepted. On screens the section is "Family" and the action is "Add family". It is apart from the household: it puts nobody in one and lets neither person edit the other.
+_Avoid_: relative, extended family, household (for people who live apart)
+
 ### Roles
 
 **Leader**:

@@ -102,6 +102,7 @@ import { createSupabaseEventLocations } from "./eventLocations";
 import { createSupabaseGettingThere } from "./gettingThere";
 import { createSupabaseEventTell } from "./eventTell";
 import { createSupabaseEventWrites } from "./eventWrites";
+import { createSupabaseFamily } from "./familyLinks";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
@@ -1093,6 +1094,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
     ...createSupabaseMemberAccounts(client),
+    ...createSupabaseFamily(client),
     ...createSupabaseGroupSettings(client),
     ...createSupabaseLessonWrites(client),
     ...createSupabaseFundWrites(client),

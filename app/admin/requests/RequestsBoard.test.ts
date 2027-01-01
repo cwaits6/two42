@@ -15,6 +15,7 @@ const queue = ({ requests, onRemove }: QueueProps) =>
 vi.mock("@/components/admin/PendingAccessRequests", () => ({ PendingAccessRequests: queue }));
 vi.mock("@/components/admin/PendingGroupRequests", () => ({ PendingGroupRequests: queue }));
 vi.mock("@/components/admin/PendingJoinRequests", () => ({ PendingJoinRequests: queue }));
+vi.mock("@/components/admin/PendingFamilyRequests", () => ({ PendingFamilyRequests: queue }));
 
 const { RequestsBoard } = await import("./RequestsBoard");
 
@@ -24,17 +25,23 @@ let host: HTMLDivElement;
 
 const listed = (...kinds: Rows[]) => kinds.reduce((sum, rows) => sum + (rows?.length ?? 0), 0);
 
-const render = (access: Rows, group: Rows, join: Rows, waiting: number | null) =>
+const render = (access: Rows, group: Rows, join: Rows, waiting: number | null, family: Rows = []) =>
   act(async () => {
-    root.render(h(RequestsBoard, { access, group, join, waiting, timeZone: "America/Chicago" } as never));
+    root.render(h(RequestsBoard, { access, group, join, family, waiting, timeZone: "America/Chicago" } as never));
   });
 
 /** `waiting` is the server's count; it agrees with the lists unless a test says otherwise. */
-async function mount(access: Rows, group: Rows, join: Rows, waiting: number | null = listed(access, group, join)) {
+async function mount(
+  access: Rows,
+  group: Rows,
+  join: Rows,
+  waiting: number | null = listed(access, group, join),
+  family: Rows = [],
+) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await render(access, group, join, waiting);
+  await render(access, group, join, waiting, family);
 }
 
 const headings = () => [...host.querySelectorAll("h2")].map((heading) => heading.textContent);
@@ -58,6 +65,25 @@ describe("RequestsBoard", () => {
 
     expect(headings()).toEqual(["Access requests", "Join requests"]);
     expect(status()).toBe("3 requests waiting.");
+  });
+
+  it("lists family requests as a fourth kind, last, and counts them", async () => {
+    await mount([{ id: "a1" }], [], [{ id: "j1" }], 3, [{ id: "f1" }]);
+
+    expect(headings()).toEqual(["Access requests", "Join requests", "Family requests"]);
+    expect(host.textContent).toContain("Requests that wait for a member without an account.");
+    expect(status()).toBe("3 requests waiting.");
+
+    await decide("f1");
+    expect(headings()).toEqual(["Access requests", "Join requests"]);
+    expect(status()).toBe("2 requests waiting.");
+  });
+
+  it("says the family requests couldn't be read, with no total", async () => {
+    await mount([{ id: "a1" }], [], [], null, null);
+
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load the family requests.");
+    expect(status()).toBeUndefined();
   });
 
   it("says once that nothing is waiting", async () => {
@@ -110,10 +136,10 @@ describe("RequestsBoard", () => {
   });
 
   it("claims nothing about the rest when no kind could be read", async () => {
-    await mount(null, null, null, null);
+    await mount(null, null, null, null, null);
 
-    expect(headings()).toEqual(["Access requests", "Group requests", "Join requests"]);
-    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(3);
+    expect(headings()).toEqual(["Access requests", "Group requests", "Join requests", "Family requests"]);
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(4);
     expect(host.textContent).not.toContain("requests waiting.");
   });
 

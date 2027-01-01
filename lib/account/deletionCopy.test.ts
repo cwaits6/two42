@@ -44,7 +44,12 @@ describe("deletionCopy", () => {
   });
 
   it("names the person's requests to join a team in the download, after their requests for a new group", () => {
-    expect(DOWNLOAD_COVERS).toContain("your requests for a new group, your requests to join a team, the message you sent");
+    expect(DOWNLOAD_COVERS).toContain("your requests for a new group, your requests to join a team, your family links and the requests you sent or got, the message you sent");
+  });
+
+  it("says family links go, and what that ends", () => {
+    expect(deletionCopy(base, "self").goes).toContain("Your family links. You no longer show on your parents' or children's entries.");
+    expect(deletionCopy(base, "other").goes).toContain("Their family links. They no longer show on their parents' or children's entries.");
   });
 
   it("says what was added to a team's page stays", () => {

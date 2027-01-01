@@ -1,11 +1,13 @@
 ---
 title: Approve people
-description: How church admins and leaders review access requests, requests for a new group, requests to join a group, and pending people.
+description: How church admins and leaders review access requests, requests for a new group, requests to join a group, family requests, and pending people.
 sources:
   - "app/admin/requests/**"
   - "components/admin/PendingAccessRequests.tsx"
   - "components/admin/PendingGroupRequests.tsx"
   - "components/admin/PendingJoinRequests.tsx"
+  - "components/admin/PendingFamilyRequests.tsx"
+  - "components/admin/useFamilyAnswers.tsx"
   - "components/admin/ApprovalQueue.tsx"
   - "lib/admin/**"
   - "app/api/admin/approve/**"
@@ -37,6 +39,7 @@ Church admins review every kind of request on **Requests** in the church admin p
 | **Access requests** | People asking to join the church | Nobody |
 | **Group requests** | Members asking to start a group | Nobody |
 | **Join requests** | People asking to join a group, listed under each group's name | The group's leaders and members with **Manage members**, in **Group settings** → **Requests** |
+| **Family requests** | Requests to be family with a member without an account | Nobody |
 
 When nothing is waiting, the page says "No requests waiting."
 
@@ -81,7 +84,16 @@ Someone who uses an invite link with **Ask before letting people in** turned on 
 
 The two42 iPhone app is in testing with a closed group through TestFlight. In the app, leaders and members with **Manage members** review their group's requests in **Group settings** › **Requests**, with **Approve** and **Decline**, including people new to two42 who asked through an invite link, with the **New to two42** tag. A leader's **To do** on Home opens the same list, and its row goes away once no request is waiting. Back in **Group settings**, the number waiting on the right of the **Requests** row is current. See [iPhone app](/docs/run/iphone-app#group-settings).
 
-Church admins also have **Requests** in the app, under **Church admin** in the profile menu, with the same three kinds, **Approve** and **Decline**, and the same confirmations. Their **To do** on Home starts with **Church requests**, which opens it. A pending person's page in the app's **Members** has **Role**, showing "Choose a role"; choosing a role approves them. The same page has **Delete account**, to delete them instead. A member without an account has no role to choose; their page has **Invite to two42** and **Link to account** instead, and nobody needs to approve them afterwards. See [iPhone app](/docs/run/iphone-app#church-admin).
+Church admins also have **Requests** in the app, under **Church admin** in the profile menu, with the same four kinds, the same buttons and the same confirmations. Their **To do** on Home starts with **Church requests**, which opens it. A pending person's page in the app's **Members** has **Role**, showing "Choose a role"; choosing a role approves them. The same page has **Delete account**, to delete them instead. A member without an account has no role to choose; their page has **Invite to two42** and **Link to account** instead, and nobody needs to approve them afterwards. See [iPhone app](/docs/run/iphone-app#church-admin).
+
+## Answer a family request
+
+A member can ask someone to show as their parent or child in the directory. Someone with an account answers for themselves. When the person asked is a member without an account, the request waits here for a church admin, and reads, for example, "Mia Carter says Rowan Carter is their parent."
+
+- **Accept** shows the two on each other's entries.
+- **Decline** asks first, then **Decline request**. The person who asked isn't told, and can't ask again.
+
+You can also answer it in **Edit member**; see [See and add family for a member](/docs/administer/members-and-households#see-and-add-family-for-a-member).
 
 ## Approve a pending person
 

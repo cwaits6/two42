@@ -85,6 +85,11 @@ jest.mock("@/services", () => ({
     adminHousehold: jest.fn(),
     invitePerson: jest.fn(),
     ownProfileRecords: jest.fn(),
+    memberFamily: jest.fn(),
+    acceptFamily: jest.fn(),
+    declineFamily: jest.fn(),
+    cancelFamily: jest.fn(),
+    removeFamily: jest.fn(),
     groupToDo: jest.fn(),
   },
 }));
@@ -100,6 +105,7 @@ const requests = (): ChurchRequests => ({
   join: [
     { id: "j1", first_name: "Sam", last_name: "Rivers", preferred_name: null, suffix: null, email: null, created_at: "2026-12-03T15:00:00Z", group: { id: "g1", name: "Group A" } },
   ],
+  family: [],
   waiting: 3,
   failed: {},
 });
@@ -147,6 +153,7 @@ beforeEach(() => {
   mockViewer = admin;
   mockScreenOptions = {};
   b.churchRequestsWaiting.mockResolvedValue(3);
+  b.memberFamily.mockResolvedValue([]);
 });
 
 describe("only church admins", () => {
@@ -257,8 +264,57 @@ describe("Requests", () => {
     expect(await screen.findByText("Sam Rivers joined Group A.")).toBeTruthy();
   });
 
+  describe("a family request", () => {
+    const person = (first_name: string, last_name: string) => ({ first_name, last_name, preferred_name: null, suffix: null });
+    const waiting = (): ChurchRequests => ({
+      ...requests(),
+      family: [{ id: "f1", created_at: "2026-12-04T15:00:00Z", asked_is: "parent", asker: person("Mia", "Lee"), asked: person("Rowan", "Nologin") }],
+      waiting: 4,
+    });
+
+    it("shows last, with who says what and Accept", async () => {
+      b.churchRequests.mockResolvedValue(waiting());
+      b.acceptFamily.mockResolvedValue({ ok: true });
+      await render(<Requests />);
+      expect(await screen.findByText("4 requests waiting.")).toBeTruthy();
+      expect(screen.getByText("Family requests")).toBeTruthy();
+      expect(screen.getByText("Requests that wait for a member without an account.")).toBeTruthy();
+      expect(screen.getByText("Mia Lee says Rowan Nologin is their parent.")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Accept Mia Lee's request"));
+      expect(b.acceptFamily).toHaveBeenCalledWith("f1");
+      expect(await screen.findByText("Request accepted.")).toBeTruthy();
+      expect(screen.queryByText("Family requests")).toBeNull();
+      expect(screen.getByText("3 requests waiting.")).toBeTruthy();
+    });
+
+    it("asks before declining, and nothing happens on Cancel", async () => {
+      b.churchRequests.mockResolvedValue(waiting());
+      b.declineFamily.mockResolvedValue({ ok: true });
+      const alert = answerAlerts("Cancel");
+      await render(<Requests />);
+      await fireEvent.press(await screen.findByLabelText("Decline Mia Lee's request"));
+      expect(alert).toHaveBeenCalledWith("Decline Mia Lee's request?", "Mia Lee isn't told, and can't ask Rowan again.", expect.any(Array));
+      expect(b.declineFamily).not.toHaveBeenCalled();
+      answerAlerts("Decline request");
+      await fireEvent.press(screen.getByLabelText("Decline Mia Lee's request"));
+      await waitFor(() => expect(b.declineFamily).toHaveBeenCalledWith("f1"));
+      expect(await screen.findByText("Request declined.")).toBeTruthy();
+    });
+
+    it("drops one already answered, and keeps one whose answer failed", async () => {
+      b.churchRequests.mockResolvedValue(waiting());
+      b.acceptFamily.mockResolvedValueOnce({ ok: false, code: "XX000" }).mockResolvedValueOnce({ ok: false, gone: true });
+      await render(<Requests />);
+      await fireEvent.press(await screen.findByLabelText("Accept Mia Lee's request"));
+      expect(await screen.findByText("Couldn't accept the request. Try again.")).toBeTruthy();
+      expect(screen.getByText("Mia Lee says Rowan Nologin is their parent.")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Accept Mia Lee's request"));
+      await waitFor(() => expect(screen.queryByText("Mia Lee says Rowan Nologin is their parent.")).toBeNull());
+    });
+  });
+
   it("says when nothing is waiting", async () => {
-    b.churchRequests.mockResolvedValue({ access: [], group: [], join: [], waiting: 0, failed: {} });
+    b.churchRequests.mockResolvedValue({ access: [], group: [], join: [], family: [], waiting: 0, failed: {} });
     await render(<Requests />);
     expect(await screen.findByText("No requests waiting.")).toBeTruthy();
   });
@@ -578,6 +634,86 @@ describe("Edit member", () => {
     b.churchHouseholds.mockResolvedValue([{ id: "f1", family_name: "Sampleton" }]);
     b.ownProfileRecords.mockResolvedValue(records);
     b.householdsWithPrimary.mockResolvedValue([]);
+  });
+
+  describe("the Family card", () => {
+    const row = {
+      id: "l1",
+      person_id: "p9",
+      person_is: "parent" as const,
+      first_name: "Ruth",
+      last_name: "Faker",
+      preferred_name: null,
+      suffix: null,
+      avatar_url: null,
+      gender: null,
+      has_login: true,
+    };
+
+    it("only lists and removes for a member with an account", async () => {
+      b.churchMember.mockResolvedValue(detail());
+      b.memberFamily.mockResolvedValue([{ ...row, kind: "link" }]);
+      b.removeFamily.mockResolvedValue({ ok: true });
+      const alert = answerAlerts("Remove");
+      await render(<EditMember memberId="p1" />);
+      expect(await screen.findByText("Ruth Faker")).toBeTruthy();
+      expect(b.memberFamily).toHaveBeenCalledWith("p1");
+      expect(screen.queryByTestId("add-family")).toBeNull();
+      await fireEvent.press(screen.getByTestId("family-remove-l1"));
+      expect(alert).toHaveBeenCalledWith(
+        "Remove this family link?",
+        "Ann Lee and Ruth Faker no longer show as family. Neither is told.",
+        expect.any(Array),
+      );
+      await waitFor(() => expect(b.removeFamily).toHaveBeenCalledWith("l1"));
+      expect(b.saveChurchMember).not.toHaveBeenCalled();
+    });
+
+    it("adds and answers for a member without an account", async () => {
+      b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
+      b.memberFamily.mockResolvedValue([{ ...row, id: "r1", kind: "got", person_is: "child" }]);
+      b.acceptFamily.mockResolvedValue({ ok: true });
+      await render(<EditMember memberId="p1" />);
+      expect(await screen.findByText("Ruth Faker says Ann is their parent.")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("family-accept-r1"));
+      expect(await screen.findByText("Request accepted.")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("add-family"));
+      expect(mockPush).toHaveBeenCalledWith("/profile/add-family?member=p1");
+    });
+
+    it("asks before a decline, and says it was declined", async () => {
+      b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
+      b.memberFamily.mockResolvedValue([{ ...row, id: "r1", kind: "got", person_is: "child" }]);
+      b.declineFamily.mockResolvedValue({ ok: true });
+      const alert = answerAlerts("Decline request");
+      await render(<EditMember memberId="p1" />);
+      await fireEvent.press(await screen.findByTestId("family-decline-r1"));
+      expect(alert).toHaveBeenCalledWith(
+        "Decline Ruth Faker's request?",
+        "Ruth Faker isn't told, and can't ask Ann again.",
+        expect.any(Array),
+      );
+      expect(await screen.findByText("Request declined.")).toBeTruthy();
+      expect(b.declineFamily).toHaveBeenCalledWith("r1");
+      expect(b.acceptFamily).not.toHaveBeenCalled();
+    });
+
+    it("cancels a request made for them", async () => {
+      b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null }));
+      b.memberFamily.mockResolvedValue([{ ...row, id: "r2", kind: "sent" }]);
+      b.cancelFamily.mockResolvedValue({ ok: true });
+      await render(<EditMember memberId="p1" />);
+      await fireEvent.press(await screen.findByTestId("family-cancel-r2"));
+      await waitFor(() => expect(b.cancelFamily).toHaveBeenCalledWith("r2"));
+      expect(b.removeFamily).not.toHaveBeenCalled();
+    });
+
+    it("offers no Add family for someone pending", async () => {
+      b.churchMember.mockResolvedValue(detail({ hasLogin: false, email: null, role: "pending" }));
+      await render(<EditMember memberId="p1" />);
+      expect(await screen.findByText("No family added.")).toBeTruthy();
+      expect(screen.queryByTestId("add-family")).toBeNull();
+    });
   });
 
   it("requires an email of someone who can sign in", async () => {

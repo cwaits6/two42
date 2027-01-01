@@ -72,7 +72,7 @@ export default function Directory() {
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const saveEveryone = useSaveEveryone(group.groupId);
-  const { state, controls, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
+  const { state, controls, relativesOf, relativesFailed, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
   // Tab screens stay mounted across the church's midnight and while the app sleeps, so the date is read
   // again each minute, on return, and on a pull to refresh; it changes only when the day does.
   const [dateChecks, setDateChecks] = useState(0);
@@ -146,9 +146,9 @@ export default function Directory() {
     selection.clear();
   };
 
-  const [openKind, openId, openFrom] = selection.selected?.split(":") ?? [];
-  // On Members the open entry closes when a search or filter leaves that person out of the list.
-  const openable = view === "members" ? members.list : (directory?.people ?? []);
+  const [openKind, openId, openFrom, openAs] = selection.selected?.split(":") ?? [];
+  // On Members the open entry closes when a search or filter leaves that person out of the list, unless it was opened from a relative's entry.
+  const openable = view === "members" && openAs !== "family" ? members.list : (directory?.people ?? []);
   const openPerson = openKind === "person" ? openable.find((p) => p.id === openId) : undefined;
   const openHousehold = openKind === "household" ? directory?.households.find((h) => h.id === openId) : undefined;
   const openRoster = openKind === "roster" ? groups.find((g) => g.groupId === openId) : undefined;
@@ -161,6 +161,11 @@ export default function Directory() {
   const openPersonRow = (person: DirectoryPerson) => selection.open(`person:${person.id}`);
   const openRosterPerson = (rosterGroupId: string) => (person: DirectoryPerson) =>
     selection.open(`person:${person.id}:${rosterGroupId}`);
+
+  const openRelative = (personId: string) =>
+    directory?.people.some((p) => p.id === personId)
+      ? () => selection.open(`person:${personId}:${openFrom ?? ""}:family`)
+      : undefined;
 
   function list() {
     if (!directory || !scoped) return null;
@@ -376,10 +381,13 @@ export default function Directory() {
                     dates={paneDates(groupDates.dates, openPerson.id, openFrom, scopedGroupId)}
                     onEdit={() => router.push("/profile/my-profile", { withAnchor: true })}
                     onSaveContact={saveFromDirectory(directory, {
-                      group: groups.find((g) => g.groupId === (openFrom ?? contactGroupId)) ?? null,
+                      group: groups.find((g) => g.groupId === (openFrom || contactGroupId)) ?? null,
                       timeZone: viewer.timeZone,
                     })}
                     onMessage={messagePerson(openPerson.id)}
+                    relatives={relativesOf(openPerson.id)}
+                    relativesFailed={relativesFailed}
+                    onOpenRelative={openRelative}
                   />
                 </DetailPane>
               ) : openHousehold ? (

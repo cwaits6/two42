@@ -59,6 +59,7 @@ function FamiliesTabInner() {
     profileMap,
     listedProfileMap,
     familyMap,
+    relativesOf,
     basePath,
     currentUserId,
     currentFamilyId,
@@ -277,6 +278,11 @@ function FamiliesTabInner() {
                 family={panel.fromFamily}
                 groupId={contactGroupId}
                 dates={groupDates[panel.profile.id]}
+                relatives={relativesOf(panel.profile.id)}
+                relativeOpener={(id) => {
+                  const profile = profileMap[id];
+                  return profile && (() => openPanel({ kind: "person", profile, fromFamily: null }));
+                }}
               />
             </>
           )

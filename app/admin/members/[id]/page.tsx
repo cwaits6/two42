@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
+import { MemberFamilyCard } from "@/components/admin/MemberFamilyCard";
 import { ProfileForm } from "@/components/profile/ProfileForm";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -192,6 +193,17 @@ export default async function EditMemberPage({ params }: EditMemberPageProps) {
         records={records.byProfile[profile.id]}
         withoutAccount={!hasLogin}
         householdsWithPrimary={primaries?.data?.flatMap((p) => p.family_id ?? []) ?? null}
+      />
+
+      <MemberFamilyCard
+        member={{
+          id: profile.id,
+          first_name: profile.first_name,
+          last_name: profile.last_name,
+          preferred_name: profile.preferred_name,
+          suffix: profile.suffix,
+        }}
+        canAct={!hasLogin && profile.role !== "pending"}
       />
     </PageContainer>
   );

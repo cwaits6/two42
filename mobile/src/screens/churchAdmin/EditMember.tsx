@@ -12,6 +12,7 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 import { AdminOnly } from "./AdminOnly";
+import { MemberFamily } from "./MemberFamily";
 
 const ROUTE = "/profile/admin/members/edit/[id]";
 const HEADER_ROOM = MIN_TARGET + space.xxl * 2;
@@ -51,6 +52,7 @@ function Form({ memberId }: { memberId: string }) {
             admin={{
               households: data.households,
               withoutAccount: !data.member.hasLogin,
+              family: <MemberFamily member={data.member.profile} canAct={!data.member.hasLogin && data.member.role !== "pending"} />,
               householdsWithPrimary: data.householdsWithPrimary,
               listings: async (householdId) => {
                 const chosen = await backend.adminHousehold(viewer, householdId);

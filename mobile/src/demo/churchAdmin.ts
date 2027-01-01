@@ -15,6 +15,7 @@ import type { JoinRequest, ReviewResult } from "@/data/peopleBackend";
 import type { FamilyMemberRelationship, OwnProfile, UserRole, Viewer } from "@/data/types";
 import { deletionCopy, type DeletionSummary, LAST_CHURCH_ADMIN_MESSAGE } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
+import type { WaitingFamilyRequest } from "@/shared/familyLinks";
 import { groupCreationErrorMessage } from "@/shared/groupCreation";
 import { validateInvitePerson } from "@/shared/inviteForm";
 import { displayName, type NameParts } from "@/shared/names";
@@ -45,6 +46,8 @@ export type DemoChurchAdminHooks = {
   /** Requests for a new group that members sent, oldest first. */
   groupRequests: () => { id: string; name: string; by: string }[];
   groupRequestDecided: (id: string, approved: boolean) => void;
+  /** Family requests that wait for a member without an account. */
+  familyRequests: () => WaitingFamilyRequest[];
   named: (id: string) => NameParts;
   /** What deleting this account would leave: its funds, the groups it leads alone, and its household's fate. */
   deletionOutcome: (id: string) => {
@@ -161,16 +164,17 @@ export function createDemoChurchAdmin(hooks: DemoChurchAdminHooks, adminId: stri
     async churchRequestsWaiting(viewer) {
       if (!isAdmin(viewer)) return 0;
       const join = await Promise.all(hooks.groups().map((g) => hooks.joinRequests(g.id)));
-      return pending().length + hooks.groupRequests().length + join.flat().length;
+      return pending().length + hooks.groupRequests().length + join.flat().length + hooks.familyRequests().length;
     },
 
     async churchRequests(viewer) {
-      if (!isAdmin(viewer)) return { access: [], group: [], join: [], waiting: 0, failed: {} };
+      if (!isAdmin(viewer)) return { access: [], group: [], join: [], family: [], waiting: 0, failed: {} };
       const groups = hooks.groups();
       const join = await Promise.all(groups.map(async (group) => (await hooks.joinRequests(group.id)).map((r) => ({ ...r, group }))));
       const group = hooks.groupRequests().map((r, i) => ({ id: r.id, name: r.name, description: null, created_at: ago(i + 1), requester: hooks.named(r.by) }));
       const rows = pending().map(({ status: _, ...r }) => r);
-      return { access: rows, group, join: join.flat(), waiting: rows.length + group.length + join.flat().length, failed: {} };
+      const family = hooks.familyRequests();
+      return { access: rows, group, join: join.flat(), family, waiting: rows.length + group.length + join.flat().length + family.length, failed: {} };
     },
 
     async approveAccessRequest(request) {

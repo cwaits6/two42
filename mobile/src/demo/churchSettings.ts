@@ -37,7 +37,7 @@ const USAGE_90: UsageTotal[] = [
 
 const ok: WriteResult = { ok: true };
 
-export function createDemoChurchSettings(hooks: DemoChurchSettingsHooks): ChurchSettingsBackend {
+export function createDemoChurchSettings(hooks: DemoChurchSettingsHooks): ChurchSettingsBackend & { directoryOpen(): boolean } {
   const held: Held = {
     directoryOrgWide: false,
     discoveryOn: true,
@@ -56,6 +56,8 @@ export function createDemoChurchSettings(hooks: DemoChurchSettingsHooks): Church
   };
 
   return {
+    /** Whether members see everyone, for the demo's other reads. */
+    directoryOpen: () => held.directoryOrgWide,
     async churchSettings() {
       return {
         directoryOrgWide: held.directoryOrgWide,

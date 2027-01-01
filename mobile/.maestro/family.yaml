@@ -1,0 +1,152 @@
+# Signs in to the demo build as a member with a parent, a grown child and a request to
+# answer, and walks the Family card in My profile: accepts the request, asks someone new,
+# cancels that, removes a link, and then opens a relative from the member's directory entry.
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+    env:
+      EMAIL: henry.mockingham@example.test
+- runFlow: wait-for-home.yaml
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "family-accept-fc000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Leo Loremsworth says you are their parent\\."
+- takeScreenshot: ${SHOT}-1-family-card
+# Decline asks first; Cancel leaves the request to accept.
+- tapOn:
+    id: "family-decline-fc000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    visible: "Decline Leo Loremsworth's request\\?"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-2-decline
+- tapOn: "Cancel"
+- tapOn:
+    id: "family-accept-fc000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    notVisible:
+      id: "family-accept-fc000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Remove Leo Loremsworth"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-3-accepted
+# Add family: a search, the person, what they are, and the request.
+- scrollUntilVisible:
+    element:
+      id: "add-family"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "add-family"
+- extendedWaitUntil:
+    visible:
+      id: "family-search"
+    timeout: 30000
+- tapOn:
+    id: "family-search"
+- inputText: "Mia"
+- extendedWaitUntil:
+    visible:
+      id: "family-person-a0000000-0000-0000-0000-000000000105"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-4-add-family-search
+- tapOn:
+    id: "family-person-a0000000-0000-0000-0000-000000000105"
+# On a phone the first tap can go to closing the keyboard.
+- runFlow:
+    when:
+      visible:
+        id: "family-search"
+    commands:
+      - tapOn:
+          id: "family-person-a0000000-0000-0000-0000-000000000105"
+- extendedWaitUntil:
+    visible:
+      id: "family-change"
+    timeout: 10000
+- runFlow: steps/keyboard-closed.yaml
+- tapOn:
+    id: "family-side-child"
+- takeScreenshot: ${SHOT}-5-add-family-chosen
+- scrollUntilVisible:
+    element:
+      id: "family-send"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "family-send"
+# Sending goes back to the card, where the request waits.
+- extendedWaitUntil:
+    notVisible:
+      id: "family-send"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Cancel request to Mia Fakeworth"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- assertVisible: "Waiting for Mia to accept"
+- takeScreenshot: ${SHOT}-6-request-sent
+- tapOn: "Cancel request to Mia Fakeworth"
+- extendedWaitUntil:
+    notVisible: "Cancel request to Mia Fakeworth"
+    timeout: 30000
+# Remove asks first, and the link leaves the card.
+- scrollUntilVisible:
+    element:
+      id: "family-remove-fb000000-0000-0000-0000-000000000001"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "family-remove-fb000000-0000-0000-0000-000000000001"
+- extendedWaitUntil:
+    visible: "Remove Isaac Seedly from your family\\?"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-7-remove
+- tapOn: "Remove"
+- extendedWaitUntil:
+    notVisible:
+      id: "family-remove-fb000000-0000-0000-0000-000000000001"
+    timeout: 30000
+# The preview shows the section others see, without the person just removed.
+- scrollUntilVisible:
+    element:
+      id: "preview-entry"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "preview-entry"
+- scrollUntilVisible:
+    element:
+      id: "family-a0000000-0000-0000-0000-000000000116"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertNotVisible:
+    id: "family-a0000000-0000-0000-0000-000000000118"
+- takeScreenshot: ${SHOT}-8-preview

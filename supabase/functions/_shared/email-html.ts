@@ -431,6 +431,33 @@ ${stopEmails("Requests to join a team", opts.settingsUrl)}`,
   };
 }
 
+/** To a person someone named as their parent or child, to accept or decline. */
+export function familyRequestEmail(opts: {
+  orgName: string;
+  accent: string;
+  /** Who asked. */
+  name: string;
+  /** What the recipient is to them. */
+  recipientIs: "parent" | "child";
+  /** Where the recipient accepts. */
+  familyUrl: string;
+  settingsUrl: string;
+}): RenderedEmail {
+  const headline = `${opts.name} added you as family`;
+  return {
+    // The name is free text, and the subject is a header.
+    // deno-lint-ignore no-control-regex
+    subject: `${headline} on two42`.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " "),
+    html: emailLayout(
+      opts.orgName,
+      `${heading(headline)}
+${paragraph(`${strong(opts.name)} says you are their ${opts.recipientIs}. Accept or decline in two42.`)}
+${button(opts.familyUrl, "Open two42", opts.accent)}
+${stopEmails("Family requests", opts.settingsUrl)}`,
+    ),
+  };
+}
+
 /** To someone who moved in from a waiting list, or to the household of someone without an account who did. */
 export function spotNoticeEmail(opts: {
   orgName: string;

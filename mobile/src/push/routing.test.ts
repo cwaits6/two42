@@ -52,6 +52,11 @@ describe("pushTarget", () => {
     expect(pushTarget({ kind: "team_request", groupId: GROUP, teamId: TEAM }, OTHER_GROUP)).toBe(target);
   });
 
+  it("opens My profile for a family request, whichever group is open", () => {
+    expect(pushTarget({ kind: "family_request" })).toBe("/profile/my-profile");
+    expect(pushTarget({ kind: "family_request" }, OTHER_GROUP)).toBe("/profile/my-profile");
+  });
+
   it("opens the group's Supper club page for a Supper club notice", () => {
     expect(pushTarget({ kind: "supper_club", groupId: GROUP })).toBe(`/g/${GROUP}/group/supper-club`);
   });

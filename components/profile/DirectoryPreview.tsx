@@ -11,6 +11,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Eye, EyeOff } from "lucide-react";
+import { familyOthersSee, type FamilyMemberLine } from "@/lib/family/links";
+import { readMyFamily } from "@/lib/family/reads";
 import { toast } from "sonner";
 import { failureMessage } from "@/lib/errorCopy";
 import { PersonCard } from "@/components/directory/PersonCard";
@@ -75,6 +77,7 @@ export function DirectoryPreview() {
   const [entry, setEntry] = useState<DirectoryProfile | null>(null);
   const [unlisted, setUnlisted] = useState(false);
   const [family, setFamily] = useState<FamilyDirectoryFull | null>(null);
+  const [relatives, setRelatives] = useState<FamilyMemberLine[]>([]);
   const supabase = createClient();
 
   async function openPreview() {
@@ -88,16 +91,17 @@ export function DirectoryPreview() {
     }
 
     // Fetch fresh so the preview reflects the latest saved profile
-    const [{ data: row, error }, { data: ownEmail, error: emailError }, { data: groupRows }] = await Promise.all([
+    const [{ data: row, error }, { data: ownEmail, error: emailError }, { data: groupRows }, myFamily] = await Promise.all([
       supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", user.id).single<ProfileColumns>(),
       supabase.rpc("get_own_email"),
       supabase
         .from("team_members")
         .select("teams(id, name, color, icon, display_order)")
         .eq("profile_id", user.id),
+      readMyFamily(),
     ]);
 
-    if (error || emailError || !row) {
+    if (error || emailError || myFamily.error || !row) {
       toast.error(failureMessage("load your directory entry"));
       setLoading(false);
       return;
@@ -110,6 +114,7 @@ export function DirectoryPreview() {
       .sort((a, b) => a.display_order - b.display_order);
 
     let familyRow: FamilyDirectoryFull | null = null;
+    let sharesHousehold = new Set<string>();
     // Unlisted profiles render the hidden state — no family card to fetch
     if (!profile.is_unlisted && profile.family_id) {
       const { data: f } = await supabase
@@ -118,6 +123,7 @@ export function DirectoryPreview() {
         .eq("id", profile.family_id)
         .maybeSingle<FamilyDirectoryFull>();
       familyRow = f ?? null;
+      sharesHousehold = new Set((familyRow?.members ?? []).map((m) => m.id));
     }
 
     // Private buckets: exchange stored URLs for signed ones before
@@ -145,6 +151,7 @@ export function DirectoryPreview() {
     setUnlisted(profile.is_unlisted);
     setEntry(profile.is_unlisted ? null : directoryEntry(profile, groups));
     setFamily(familyRow);
+    setRelatives(familyOthersSee(myFamily.data, sharesHousehold));
     setLoading(false);
     setOpen(true);
   }
@@ -183,7 +190,7 @@ export function DirectoryPreview() {
           ) : (
             entry && (
               <div className="px-4 pb-6 pt-2 overflow-y-auto flex-1">
-                <PersonCard profile={entry} family={family} />
+                <PersonCard profile={entry} family={family} relatives={relatives} />
               </div>
             )
           )}

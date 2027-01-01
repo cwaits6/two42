@@ -18,6 +18,7 @@ import {
   ANNOUNCEMENT_NOTICES,
   EVENT_NOTICES,
   EVENT_NOTICES_HELP,
+  FAMILY_NOTICES,
   SERVING_NOTICES,
   SERVING_NOTICES_HEADING,
   switchName,
@@ -409,6 +410,8 @@ describe("Notifications", () => {
     email_group_announcements: true,
     email_announcements: true,
     email_supper_club: true,
+    push_family_requests: true,
+    email_family_requests: true,
   };
   const NOT_LOADED = "Couldn’t load your notification settings. Pull down to try again.";
   const value = (name: string) => screen.getByLabelText(name).props.value as boolean;
@@ -425,7 +428,7 @@ describe("Notifications", () => {
   it("lists the web's rows with a Push and an Email switch, while the phone's notifications are off too", async () => {
     await render(<Notifications />);
     expect(await screen.findByText("Turn on notifications")).toBeTruthy();
-    for (const row of [...EVENT_NOTICES, ...SERVING_NOTICES, ...ANNOUNCEMENT_NOTICES]) {
+    for (const row of [...EVENT_NOTICES, ...SERVING_NOTICES, ...ANNOUNCEMENT_NOTICES, ...FAMILY_NOTICES]) {
       expect(screen.getByText(row.label)).toBeTruthy();
       expect(value(switchName(row, "Email"))).toBe(CHOICES[row.email]);
       if (row.push) expect(value(switchName(row, "Push"))).toBe(CHOICES[row.push]);
@@ -448,12 +451,13 @@ describe("Notifications", () => {
     expect(value("Serving reminders and open dates, Push")).toBe(true);
     expect(value("Supper club, Push")).toBe(false);
     const shown = screen.getAllByTestId(/^notice-push_/).map((node) => node.props.testID as string);
-    expect(shown.slice(-5)).toEqual([
+    expect(shown.slice(-6)).toEqual([
       "notice-push_item_assignments",
       "notice-push_serving",
       "notice-push_team_requests",
       "notice-push_supper_club",
       "notice-push_announcements",
+      "notice-push_family_requests",
     ]);
   });
 
@@ -469,6 +473,13 @@ describe("Notifications", () => {
     expect(mocked.saveNoticeChoice).toHaveBeenCalledWith(expect.anything(), "email_team_requests", false);
     await fireEvent(screen.getByLabelText("Requests to join a team, Push"), "valueChange", false);
     expect(mocked.saveNoticeChoice).toHaveBeenCalledWith(expect.anything(), "push_team_requests", false);
+  });
+
+  it("ends with Family requests, with its line and both switches", async () => {
+    await render(<Notifications />);
+    expect(await screen.findByText("When someone adds you as a parent or a child, and when they accept your request.")).toBeTruthy();
+    await fireEvent(screen.getByLabelText("Family requests, Email"), "valueChange", false);
+    expect(mocked.saveNoticeChoice).toHaveBeenCalledWith(expect.anything(), "email_family_requests", false);
   });
 
   it("saves the serving Push choice with the person's other choices", async () => {

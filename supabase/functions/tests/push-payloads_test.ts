@@ -13,6 +13,7 @@ import { spotPushNotice } from "../_shared/event-spot-notices.ts";
 import { messageNotice } from "../_shared/message-pushes.ts";
 import { servingPushNotice } from "../_shared/serving-push.ts";
 import { supperPushNotice } from "../_shared/supper-push.ts";
+import { type FamilyNotice, familyPush } from "../_shared/family-notices.ts";
 import { type TeamRequestNotice, teamRequestPush } from "../_shared/team-request-notices.ts";
 import type { PushData } from "../_shared/expo-push.ts";
 // Resolves only while routing.ts imports nothing; if it gains an import, move PushPayload to a file of its own.
@@ -32,7 +33,8 @@ type Drifted =
   | { kind: "message"; conversationId: string; seq: number; ciphertext?: string }
   | { kind: "serving"; groupId: string; teamId: string }
   | { kind: "supper_club"; groupId: string }
-  | { kind: "team_request"; groupId: string; teamId: number };
+  | { kind: "team_request"; groupId: string; teamId: string }
+  | { kind: "family_request"; groupId: string };
 // @ts-expect-error Drifted is not the sender's format
 true satisfies Same<PushData, Drifted>;
 
@@ -210,5 +212,26 @@ Deno.test("each notice about a request to join a team carries the example team_r
       asker_preferred_name: null,
     };
     assertEquals<unknown>(teamRequestPush(notice).data, example);
+  }
+});
+
+Deno.test("each notice about a family link carries the example family_request payload", () => {
+  for (const kind of ["asked", "accepted"] as const) {
+    const notice: FamilyNotice = {
+      id: "n",
+      kind,
+      recipient_id: "ann",
+      email: null,
+      push_on: true,
+      email_on: false,
+      can_push: true,
+      waited: false,
+      recipient_is: kind === "asked" ? "child" : null,
+      person_first_name: "Sam",
+      person_last_name: "Lee",
+      person_preferred_name: null,
+      person_suffix: null,
+    };
+    assertEquals<unknown>(familyPush(notice).data, payloads.family_request);
   }
 });

@@ -7,7 +7,10 @@
 // group: a push, or else an email. Tells each person a host put down for an item
 // on an event's list, once: a push, or else an email. Tells the people who can
 // answer a request to join a team, and then the person who asked, once: a push,
-// and for an approval alone an email when no push reached them. Pushes each announcement, once, to the phones of its group's members who
+// and for an approval alone an email when no push reached them. Tells a person
+// that someone named them as a parent or a child, once: a push, or else an
+// email; and then the person who asked that it was accepted, by push alone.
+// Pushes each announcement, once, to the phones of its group's members who
 // have Announcements on, and queues its email to those with Email
 // for Announcements on. Pushes each new comment on an announcement, once, to the
 // person who wrote the announcement. Tells each person whose account got a
@@ -19,8 +22,8 @@
 // _shared/announcement-pushes.ts, _shared/announcement-comment-pushes.ts,
 // _shared/event-spot-notices.ts, _shared/event-answer-notices.ts,
 // _shared/event-invitations.ts, _shared/event-item-notices.ts,
-// _shared/team-request-notices.ts, _shared/passkey-notices.ts and
-// _shared/email-queue.ts.
+// _shared/team-request-notices.ts, _shared/family-notices.ts,
+// _shared/passkey-notices.ts and _shared/email-queue.ts.
 //
 // Runs with the service key (BYPASSRLS), so tenant isolation lives in the
 // query text: iterates every active organization and filters each query on
@@ -50,6 +53,7 @@ import {
   teamRequestEmails,
   type TeamRequestNoticesClient,
 } from "../_shared/team-request-notices.ts";
+import { familyRequestEmails, type FamilyNoticesClient, runFamilyNotices } from "../_shared/family-notices.ts";
 import { announcementEmail, greetingName, passkeyAddedEmail, spotNoticeEmail } from "../_shared/email-html.ts";
 import { type QueuedEmailsClient, runQueuedEmails } from "../_shared/email-queue.ts";
 import {
@@ -183,6 +187,13 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       email: (org) => teamRequestEmails(org, BRANDING_DEFAULTS, SITE_URL),
       send: (email) => spaced({ apiKey: RESEND_API_KEY, ...email }),
     });
+    const familyRun = await runFamilyNotices(supabase as unknown as FamilyNoticesClient, orgs, {
+      now: new Date(startedAt),
+      pusher,
+      remainingMs,
+      email: (org) => familyRequestEmails(org, BRANDING_DEFAULTS, SITE_URL),
+      send: (email) => spaced({ apiKey: RESEND_API_KEY, ...email }),
+    });
     const answerRun = await runEachAnswerNotices(supabase as unknown as AnswerNoticesClient, orgs, {
       now: new Date(startedAt),
       pusher,
@@ -209,17 +220,19 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       pusher,
       remainingMs,
     });
-    // The receipts are read once, for all four. Before the queue is sent, so an
+    // The receipts are read once, for all of them. Before the queue is sent, so an
     // email in place of a refused push goes now.
     const undelivered = await pusher.finish();
     await answerRun.settleLate(undelivered);
     await invitationRun.settleLate(undelivered);
     await itemRun.settleLate(undelivered);
     await teamRequestRun.settleLate(undelivered);
+    await familyRun.settleLate(undelivered);
     const answers = answerRun.summary;
     const invitations = invitationRun.summary;
     const items = itemRun.summary;
     const teamRequests = teamRequestRun.summary;
+    const family = familyRun.summary;
 
     const queue = await runQueuedEmails(supabase as unknown as QueuedEmailsClient, orgs, {
       now: new Date(),
@@ -241,12 +254,14 @@ Deno.serve(serviceKeyCallerOnly(async () => {
       invitations.failed.length > 0 || invitations.failedItems.length > 0 ||
       items.failed.length > 0 || items.failedItems.length > 0 ||
       teamRequests.failed.length > 0 || teamRequests.failedItems.length > 0 ||
+      family.failed.length > 0 || family.failedItems.length > 0 ||
       queue.failed.length > 0 || queue.failedItems.length > 0 || passkeys.failed || passkeys.refused > 0;
     // One line at most, and none for a firing that did nothing.
     if (
       run.announcements > 0 || comments.comments > 0 || spots.notices > 0 || answers.notices > 0 ||
       invitations.invitations > 0 || invitations.emailsWaiting > 0 || items.notices > 0 ||
-      items.emailsWaiting > 0 || teamRequests.notices > 0 || teamRequests.emailsWaiting > 0 || run.emailsQueued > 0 ||
+      items.emailsWaiting > 0 || teamRequests.notices > 0 || teamRequests.emailsWaiting > 0 ||
+      family.notices > 0 || family.emailsWaiting > 0 || run.emailsQueued > 0 ||
       spots.emailsQueued > 0 || queue.sent > 0 || queue.expired > 0 || queue.deferred > 0 || queue.dropped > 0 ||
       passkeys.sent > 0 || passkeys.waiting > 0 || failed || pushesFailed
     ) {
@@ -266,12 +281,15 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           teamRequestNotices: teamRequests.notices,
           teamRequestEmails: teamRequests.emailsSent,
           teamRequestEmailsWaiting: teamRequests.emailsWaiting,
+          familyNotices: family.notices,
+          familyEmails: family.emailsSent,
+          familyEmailsWaiting: family.emailsWaiting,
           pushed: pusher.totals.sent,
           pushesFailed: pusher.totals.failed,
           pushesUnconfirmed: pusher.totals.unknown,
           phonesForgotten: pusher.totals.forgotten,
           orgsFailed: run.failed.length + comments.failed.length + spots.failed.length + answers.failed.length +
-            invitations.failed.length + items.failed.length + teamRequests.failed.length + queue.failed.length,
+            invitations.failed.length + items.failed.length + teamRequests.failed.length + family.failed.length + queue.failed.length,
           announcementsFailed: run.failedItems.length,
           commentsFailed: comments.failedItems.length,
           spotNoticesFailed: spots.failedItems.length,
@@ -279,6 +297,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
           invitationsFailed: invitations.failedItems.length,
           itemNoticesFailed: items.failedItems.length,
           teamRequestNoticesFailed: teamRequests.failedItems.length,
+          familyNoticesFailed: family.failedItems.length,
           passkeyEmails: passkeys.sent,
           passkeyEmailsRefused: passkeys.refused,
           passkeyEmailsWaiting: passkeys.waiting,
@@ -291,7 +310,7 @@ Deno.serve(serviceKeyCallerOnly(async () => {
         },
       });
     }
-    return new Response(JSON.stringify({ ...run, comments, spots, answers, invitations, items, teamRequests, passkeys, pushes: pusher.totals, queue }), {
+    return new Response(JSON.stringify({ ...run, comments, spots, answers, invitations, items, teamRequests, family, passkeys, pushes: pusher.totals, queue }), {
       status: failed || pushesFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     });

@@ -3,6 +3,7 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PhotoButton } from "@/components/ui/photo-viewer";
 import { ProfileForm, type OwnMemberSince } from "@/components/profile/ProfileForm";
+import { FamilyCard } from "@/components/family/FamilyCard";
 import { DirectoryPreview } from "@/components/profile/DirectoryPreview";
 import { displayName, initials } from "@/lib/names";
 import { formatPhone } from "@/lib/sanitize";
@@ -78,6 +79,8 @@ export function MyProfileView({ profile, family, records = null, memberSince }: 
           />
         </PhotoButton>
       )}
+
+      <FamilyCard hidden={profile.is_unlisted} />
 
       {/* Personal details editor */}
       <ProfileForm

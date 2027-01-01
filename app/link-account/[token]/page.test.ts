@@ -31,7 +31,7 @@ describe("the page where an account holder confirms a link", () => {
     const shown = await text();
     expect(shown).toContain("The Okafor Family household");
     expect(shown).toContain(
-      "If you link, that member's groups, teams and serving dates move to your account, and you're added to the household named The Okafor Family. The member without an account is deleted. This can't be undone.",
+      "If you link, that member's groups, teams, serving dates and family links move to your account, and you're added to the household named The Okafor Family. The member without an account is deleted. This can't be undone.",
     );
   });
 
@@ -39,7 +39,7 @@ describe("the page where an account holder confirms a link", () => {
     const shown = await text();
     expect(shown).not.toContain("household");
     expect(shown).toContain(
-      "If you link, that member's groups, teams and serving dates move to your account and the member without an account is deleted. This can't be undone.",
+      "If you link, that member's groups, teams, serving dates and family links move to your account and the member without an account is deleted. This can't be undone.",
     );
   });
 });

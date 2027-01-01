@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { createContext, useContext, useState, type ReactNode } from "react";
 
-import type { HouseholdMatch } from "@/data/setupWrites";
+import type { HouseholdMatch, SetupFamily } from "@/data/setupWrites";
 import type { OwnProfile, Viewer } from "@/data/types";
 import { profileLocks, type ProfileLocks } from "@/screens/profileForm";
 import {
@@ -14,6 +14,7 @@ import {
   type SetupRelationship,
 } from "@/screens/setupForm";
 import type { DateParts } from "@/shared/birthday";
+import { questionHouseholds, type FamilyChoices, type QuestionHousehold } from "@/shared/familyLinks";
 import type { JoinRelationship } from "@/shared/household";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 
@@ -60,6 +61,12 @@ export type Setup = {
   matches: HouseholdMatch[] | null;
   /** `surname` is the one the search was sent with. */
   setMatches: (surname: string, matches: HouseholdMatch[]) => void;
+  /** Whom the family question lists: nobody unless the member added their own household beside ones two42 found. */
+  familyHouseholds: QuestionHousehold[];
+  familyChoices: FamilyChoices;
+  setFamilyChoices: (choices: FamilyChoices) => void;
+  /** The requests Finish setup sends, one for each person chosen. */
+  family: SetupFamily;
   people: PendingPerson[];
   addPerson: (draft: PersonDraft, relationship: SetupRelationship) => void;
   removePerson: (key: string) => void;
@@ -90,9 +97,13 @@ export function SetupProvider({ start, children }: { start: SetupStart; children
   );
   const [joinStored, setJoinStored] = useState(false);
   const [found, setFound] = useState<{ surname: string; matches: HouseholdMatch[] } | null>(null);
+  const [familyChoices, setFamilyChoices] = useState<FamilyChoices>({});
   const [people, setPeople] = useState<PendingPerson[]>([]);
   const [stored, setStored] = useState<ReadonlySet<string>>(new Set());
   const [anniversary, setAnniversary] = useState<DateParts>(NO_DATE);
+
+  // Kept apart from `matches`, which a changed last name clears: the question stays about the people it listed.
+  const asksAboutFamily = household?.added && found !== null;
 
   const value: Setup = {
     viewer: start.viewer,
@@ -111,6 +122,13 @@ export function SetupProvider({ start, children }: { start: SetupStart; children
     // answers after the name changed is never offered.
     matches: found && found.surname === setupSurname(fields.last_name) ? found.matches : null,
     setMatches: (surname, matches) => setFound({ surname, matches }),
+    familyHouseholds: asksAboutFamily ? questionHouseholds(found.matches) : [],
+    familyChoices,
+    setFamilyChoices,
+    family: {
+      lastName: found?.surname ?? "",
+      asks: asksAboutFamily ? Object.entries(familyChoices).map(([personId, is]) => ({ personId, is })) : [],
+    },
     people,
     addPerson: (draft, relationship) => {
       // Made once per listed person and sent with every save, so a repeated save can't add them twice.

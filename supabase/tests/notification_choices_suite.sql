@@ -277,6 +277,25 @@ select is(pg_temp.team_requests('bob'), '01', 'only that switch moved');
 select is(pg_temp.run_as('bob', format('update public.notification_choices set email_team_requests = false where profile_id = %L', pg_temp.id('bob'))), '1', 'and the person turns Email off too');
 select is(pg_temp.team_requests('bob'), '00', 'both are off');
 
+-- ── Requests to join a team ─────────────────────────────────────────────────
+create function pg_temp.family_requests(_who text) returns text language sql stable as $$
+  select concat(push_family_requests::int, email_family_requests::int)
+  from public.notification_choices where profile_id = pg_temp.id(_who);
+$$;
+select is((select concat(column_default, ' ', is_nullable) from information_schema.columns
+            where table_schema = 'public' and table_name = 'notification_choices' and column_name = 'push_family_requests')
+  || ' / ' || (select concat(column_default, ' ', is_nullable) from information_schema.columns
+            where table_schema = 'public' and table_name = 'notification_choices' and column_name = 'email_family_requests'),
+  'true NO / true NO', 'a new person starts with Push and Email for family requests on');
+select is((select count(*) from public.notification_choices where not (push_family_requests and email_family_requests)), 0::bigint,
+  'and so did everyone who was here before');
+select is(pg_temp.run_as('bob', format('update public.notification_choices set push_family_requests = false where profile_id = %L', pg_temp.id('bob'))), '1', 'a person turns Push for family requests off');
+select is(pg_temp.run_as('ann', format('update public.notification_choices set email_family_requests = false where profile_id = %L', pg_temp.id('bob'))), '0', 'their household changes neither switch');
+select is(pg_temp.run_as('far', format('update public.notification_choices set email_family_requests = false where profile_id = %L', pg_temp.id('bob'))), '0', 'nor does another church');
+select is(pg_temp.family_requests('bob'), '01', 'only that switch moved');
+select is(pg_temp.run_as('bob', format('update public.notification_choices set email_family_requests = false where profile_id = %L', pg_temp.id('bob'))), '1', 'and the person turns Email off too');
+select is(pg_temp.family_requests('bob'), '00', 'both are off');
+
 -- ── Gone with the person ────────────────────────────────────────────────────
 do $$ begin
   perform public.delete_person(_org_id => pg_temp.id('org_a'), _person_id => pg_temp.id('cam'));

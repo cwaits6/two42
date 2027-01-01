@@ -111,6 +111,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/eventReminderSchedule.ts": "supabase/functions/_shared/event-reminder-schedule.ts",
   "shared/eventReminders.ts": "lib/events/reminders.ts",
   "shared/eventTimes.ts": "components/events/eventTimes.ts",
+  "shared/familyLinks.ts": "lib/family/links.ts",
   "shared/fetchAll.ts": "lib/supabase/fetchAll.ts",
   "shared/genderFilter.ts": "components/directory/genderFilter.ts",
   "shared/givingFunds.ts": "lib/giving/funds.ts",

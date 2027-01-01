@@ -53,6 +53,8 @@ const STARTING: NoticeChoices = {
   push_team_requests: true,
   email_team_requests: true,
   push_supper_club: true,
+  push_family_requests: true,
+  email_family_requests: true,
   email_group_announcements: true,
   email_announcements: true,
   email_supper_club: true,
