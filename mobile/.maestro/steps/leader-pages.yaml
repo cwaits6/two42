@@ -352,6 +352,29 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 60
 - takeScreenshot: ${SHOT}-26-edit-about
+# At the largest text size Summary fills the middle of the iPhone's screen and
+# takes every swipe scrollUntilVisible makes there, so the page is scrolled by
+# its left margin until a leader shows, and once more to lift that row clear of
+# the bottom edge.
+- runFlow:
+    when:
+      notVisible:
+        id: "about-leader-menu-.*"
+    commands:
+      - repeat:
+          times: 15
+          while:
+            notVisible:
+              id: "about-leader-menu-.*"
+          commands:
+            - swipe:
+                start: "6%, 65%"
+                end: "6%, 40%"
+                duration: 1000
+      - swipe:
+          start: "6%, 60%"
+          end: "6%, 45%"
+          duration: 1000
 - scrollUntilVisible:
     element:
       id: "about-leader-menu-.*"
