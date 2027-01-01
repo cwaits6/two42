@@ -1,11 +1,19 @@
 # The Group tab's pages: Prayer, Serving, Supper club, Lessons, Give, About and
-# Find a group, as the church admin, who leads the demo group that has them all,
-# and as a member with no permission. Their own groups work through each page in
-# light, so a pull request adds only what those don't show: every page in dark,
-# and at the largest text size.
+# Find a group. The church admin leads the demo group that has teams and a
+# published rotation, in two runs so that neither is too long. The leader's group
+# has a rotation taking sign-ups, hidden funds and no team. The member has no
+# permission. Together they open every page. Each page's own group already walks
+# most of them in light, so a pull request adds only the runs in dark and at the
+# largest text size.
 full|group-pages-church-admin|group-pages.yaml|admin
 pr|group-pages-church-admin-dark-mode|group-pages-dark.yaml|admin
 largest|group-pages-church-admin-largest-text|group-pages.yaml|admin
+full|group-pages-serving-church-admin|group-pages-serving.yaml|admin
+pr|group-pages-serving-church-admin-dark-mode|group-pages-serving-dark.yaml|admin
+largest|group-pages-serving-church-admin-largest-text|group-pages-serving.yaml|admin
 full|group-pages-member|group-pages-member.yaml|member
 pr|group-pages-member-dark-mode|group-pages-member-dark.yaml|member
 largest|group-pages-member-largest-text|group-pages-member.yaml|member
+full|group-pages-leader|group-pages-leader.yaml|leader
+pr|group-pages-leader-dark-mode|group-pages-leader-dark.yaml|leader
+largest|group-pages-leader-largest-text|group-pages-leader.yaml|leader

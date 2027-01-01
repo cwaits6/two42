@@ -1,8 +1,10 @@
-# Walks the Group tab's pages as the church admin, who leads the demo group that
-# has teams, a published rotation, lessons and two funds, and takes a screenshot
-# of each. It saves nothing: every form is left with Cancel, and every menu with
-# Android's own Back. Each row and button is scrolled into view first, since at
-# the largest text size little fits on a screen. SHOT names the screenshots.
+# Walks Supper club, Lessons and Give as the church admin, who leads the demo
+# group that has a published rotation, lessons and two funds, and takes a
+# screenshot of each page. Every form is left with Cancel, and every menu with
+# Android's own Back. It saves one thing: it ends the rotation, since only then
+# does Supper club offer Add rotation. Each row and button is scrolled into view
+# first, since at the largest text size little fits on a screen. SHOT names the
+# screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -12,388 +14,6 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible:
       id: "group-prayer"
-    timeout: 30000
-- takeScreenshot: ${SHOT}-01-group
-- scrollUntilVisible:
-    element:
-      id: "group-prayer"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-- tapOn:
-    id: "group-prayer"
-- extendedWaitUntil:
-    visible:
-      id: "prayer-add"
-    timeout: 30000
-- takeScreenshot: ${SHOT}-02-prayer
-- scrollUntilVisible:
-    element:
-      id: "prayer-add"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-- tapOn:
-    id: "prayer-add"
-- extendedWaitUntil:
-    visible:
-      text: "Share with"
-    timeout: 30000
-- takeScreenshot: ${SHOT}-03-add-request
-- runFlow: back.yaml
-- extendedWaitUntil:
-    visible:
-      id: "prayer-add"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      text: ".*(Grateful that the new job came through|Starting a new shift pattern).*"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 40
-    centerElement: true
-- tapOn:
-    text: ".*(Grateful that the new job came through|Starting a new shift pattern).*"
-- extendedWaitUntil:
-    visible:
-      text: "Request actions"
-    timeout: 30000
-- takeScreenshot: ${SHOT}-04-request
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn:
-          text: "Request actions"
-      - extendedWaitUntil:
-          visible:
-            text: "Delete request"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-05-request-menu
-      - back
-      - extendedWaitUntil:
-          notVisible:
-            text: "Delete request"
-          timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "prayer-comment-post"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-06-request-comment
-- runFlow: back.yaml
-- extendedWaitUntil:
-    visible:
-      text: ".*(Grateful that the new job came through|Starting a new shift pattern).*"
-    timeout: 30000
-- runFlow: back.yaml
-- extendedWaitUntil:
-    visible:
-      id: "group-prayer"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "group-serving"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-- tapOn:
-    id: "group-serving"
-- extendedWaitUntil:
-    visible:
-      id: "serving-team-b0000000-0000-0000-0000-000000000001"
-    timeout: 30000
-- takeScreenshot: ${SHOT}-07-serving
-- scrollUntilVisible:
-    element:
-      id: "serving-team-b0000000-0000-0000-0000-000000000002"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- tapOn:
-    id: "serving-team-b0000000-0000-0000-0000-000000000002"
-- scrollUntilVisible:
-    element:
-      id: "team-request-decline-.*"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-08-team-requests
-- scrollUntilVisible:
-    element:
-      id: "team-about-edit"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- takeScreenshot: ${SHOT}-09-team-about
-- tapOn:
-    id: "team-about-edit"
-- scrollUntilVisible:
-    element:
-      id: "team-about-text"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-10-edit-about
-- tapOn:
-    text: "Cancel"
-- extendedWaitUntil:
-    notVisible:
-      id: "team-about-text"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "team-item-more-1"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn:
-          id: "team-item-more-1"
-      - extendedWaitUntil:
-          visible:
-            text: "Move down"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-11-file-menu
-      - back
-      - extendedWaitUntil:
-          notVisible:
-            text: "Move down"
-          timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "team-add-link"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- takeScreenshot: ${SHOT}-12-team-files
-- tapOn:
-    id: "team-add-link"
-- scrollUntilVisible:
-    element:
-      id: "team-item-link"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-13-add-link
-- tapOn:
-    text: "Cancel"
-- extendedWaitUntil:
-    notVisible:
-      id: "team-item-link"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "team-add-pdf"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- tapOn:
-    id: "team-add-pdf"
-- scrollUntilVisible:
-    element:
-      id: "team-item-choose-pdf"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-14-add-pdf
-- tapOn:
-    text: "Cancel"
-- extendedWaitUntil:
-    notVisible:
-      id: "team-item-choose-pdf"
-    timeout: 30000
-- runFlow: back.yaml
-- extendedWaitUntil:
-    visible:
-      id: "serving-team-b0000000-0000-0000-0000-000000000002"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "serving-team-b0000000-0000-0000-0000-000000000001"
-    direction: UP
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- tapOn:
-    id: "serving-team-b0000000-0000-0000-0000-000000000001"
-- scrollUntilVisible:
-    element:
-      id: "serving-email-team"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-15-team
-- scrollUntilVisible:
-    element:
-      text: "Remove .* from .*"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- takeScreenshot: ${SHOT}-16-team-dates
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn:
-          text: "Remove .* from .*"
-          index: 0
-      - extendedWaitUntil:
-          visible:
-            text: "Keep serving"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-17-remove-from-date
-      - back
-      - extendedWaitUntil:
-          notVisible:
-            text: "Keep serving"
-          timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "serving-email-team"
-    direction: UP
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- tapOn:
-    id: "serving-email-team"
-- scrollUntilVisible:
-    element:
-      id: "email-team-note"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-18-ask-the-team
-- tapOn:
-    text: "Cancel"
-- extendedWaitUntil:
-    notVisible:
-      id: "email-team-note"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "serving-team-settings"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- tapOn:
-    id: "serving-team-settings"
-- scrollUntilVisible:
-    element:
-      id: "team-settings-enabled"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-19-team-settings
-- scrollUntilVisible:
-    element:
-      id: "team-settings-hour"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-20-team-settings-reminder
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn:
-          id: "team-settings-hour"
-      - extendedWaitUntil:
-          visible:
-            text: "7:00 AM"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-21-reminder-times
-      - back
-      - extendedWaitUntil:
-          notVisible:
-            text: "7:00 AM"
-          timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "team-settings-chat"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-22-team-settings-chat
-- tapOn:
-    text: "Cancel"
-- extendedWaitUntil:
-    notVisible:
-      id: "team-settings-chat"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "roster-add"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- takeScreenshot: ${SHOT}-23-team-roster
-- scrollUntilVisible:
-    element:
-      id: "roster-menu-.*"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn:
-          id: "roster-menu-.*"
-          index: 0
-      - extendedWaitUntil:
-          visible:
-            text: "Remove from team"
-          timeout: 30000
-      - takeScreenshot: ${SHOT}-24-roster-menu
-      - back
-      - extendedWaitUntil:
-          notVisible:
-            text: "Remove from team"
-          timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "roster-add"
-    direction: UP
-    timeout: 60000
-    visibilityPercentage: 100
-    centerElement: true
-- tapOn:
-    id: "roster-add"
-- scrollUntilVisible:
-    element:
-      id: "roster-add-.*"
-    direction: DOWN
-    timeout: 60000
-    visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-25-add-person
-- runFlow: back.yaml
-- extendedWaitUntil:
-    visible:
-      id: "roster-add"
-    timeout: 30000
-- runFlow: back.yaml
-- extendedWaitUntil:
-    visible:
-      id: "serving-team-b0000000-0000-0000-0000-000000000001"
-    timeout: 30000
-- runFlow: back.yaml
-- extendedWaitUntil:
-    visible:
-      id: "group-serving"
     timeout: 30000
 - scrollUntilVisible:
     element:
@@ -410,14 +30,43 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-26-supper-club
+- takeScreenshot: ${SHOT}-01-supper-club
+- scrollUntilVisible:
+    element:
+      text: "Join the waiting list"
+      below: "The tables are set\\..*"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    text: "Join the waiting list"
+    below: "The tables are set\\..*"
+- extendedWaitUntil:
+    visible:
+      text: "Who.s coming"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-02-join-the-waiting-list
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      text: "Who.s coming"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "supper-manage"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
 - tapOn:
     id: "supper-manage"
 - extendedWaitUntil:
     visible:
       text: "Rotation actions"
     timeout: 30000
-- takeScreenshot: ${SHOT}-27-rotation
+- takeScreenshot: ${SHOT}-03-rotation
 - runFlow:
     when:
       platform: Android
@@ -428,7 +77,7 @@ appId: app.two42.mobile
           visible:
             text: "End rotation"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-28-rotation-menu
+      - takeScreenshot: ${SHOT}-04-rotation-menu
       - back
       - extendedWaitUntil:
           notVisible:
@@ -441,7 +90,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-29-rotation-dates
+- takeScreenshot: ${SHOT}-05-rotation-dates
 - runFlow:
     when:
       platform: Android
@@ -453,7 +102,7 @@ appId: app.two42.mobile
           visible:
             text: "Move date"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-30-date-menu
+      - takeScreenshot: ${SHOT}-06-date-menu
       - back
       - extendedWaitUntil:
           notVisible:
@@ -466,7 +115,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-31-rotation-counts
+- takeScreenshot: ${SHOT}-07-rotation-counts
 - scrollUntilVisible:
     element:
       id: "party-menu-.*"
@@ -474,7 +123,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-32-rotation-parties
+- takeScreenshot: ${SHOT}-08-rotation-parties
 - scrollUntilVisible:
     element:
       id: "rotation-tables"
@@ -489,7 +138,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-33-tables
+- takeScreenshot: ${SHOT}-09-tables
 - scrollUntilVisible:
     element:
       id: "seat-.*"
@@ -497,7 +146,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-34-tables-waiting
+- takeScreenshot: ${SHOT}-10-tables-waiting
 - scrollUntilVisible:
     element:
       text: "Table 1"
@@ -505,7 +154,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-35-table
+- takeScreenshot: ${SHOT}-11-table
 - scrollUntilVisible:
     element:
       text: "Host on .*"
@@ -513,7 +162,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-36-table-hosts
+- takeScreenshot: ${SHOT}-12-table-hosts
 - runFlow:
     when:
       platform: Android
@@ -525,7 +174,7 @@ appId: app.two42.mobile
           visible:
             text: "Cancel"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-37-host-choices
+      - takeScreenshot: ${SHOT}-13-host-choices
       - back
       - extendedWaitUntil:
           notVisible:
@@ -538,7 +187,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-38-published-suppers
+- takeScreenshot: ${SHOT}-14-published-suppers
 - runFlow: back.yaml
 - extendedWaitUntil:
     visible:
@@ -558,7 +207,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-39-edit-rotation
+- takeScreenshot: ${SHOT}-15-edit-rotation
 - scrollUntilVisible:
     element:
       id: "rotation-starts"
@@ -566,7 +215,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-40-edit-rotation-dates
+- takeScreenshot: ${SHOT}-16-edit-rotation-dates
 - scrollUntilVisible:
     element:
       id: "rotation-closes"
@@ -574,17 +223,88 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-41-edit-rotation-end
+- takeScreenshot: ${SHOT}-17-edit-rotation-end
 - tapOn:
     text: "Cancel"
 - extendedWaitUntil:
     notVisible:
       id: "rotation-closes"
     timeout: 30000
-- runFlow: back.yaml
+- tapOn:
+    text: "Rotation actions"
 - extendedWaitUntil:
     visible:
-      id: "supper-manage"
+      text: "End rotation"
+    timeout: 30000
+- tapOn:
+    text: "End rotation"
+- extendedWaitUntil:
+    visible:
+      text: "End this rotation\\?"
+    timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "End rotation"
+# The question's button, not the menu's.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "android:id/button1"
+          text: "End rotation"
+- extendedWaitUntil:
+    notVisible:
+      text: "End this rotation\\?"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Start next rotation"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-18-rotation-ended
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "supper-add-rotation"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-19-supper-club-ended
+- tapOn:
+    id: "supper-add-rotation"
+- scrollUntilVisible:
+    element:
+      id: "rotation-title"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-20-add-rotation
+- scrollUntilVisible:
+    element:
+      id: "rotation-starts"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-21-add-rotation-dates
+- scrollUntilVisible:
+    element:
+      id: "rotation-closes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-22-add-rotation-end
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "rotation-closes"
     timeout: 30000
 - runFlow: back.yaml
 - extendedWaitUntil:
@@ -603,14 +323,14 @@ appId: app.two42.mobile
     visible:
       text: "Recordings and lesson summaries from.*"
     timeout: 30000
-- takeScreenshot: ${SHOT}-42-lessons
+- takeScreenshot: ${SHOT}-23-lessons
 - tapOn:
     text: "Add"
 - extendedWaitUntil:
     visible:
       text: "Add series"
     timeout: 30000
-- takeScreenshot: ${SHOT}-43-add-choices
+- takeScreenshot: ${SHOT}-24-add-choices
 - tapOn:
     text: "Add lesson"
 - scrollUntilVisible:
@@ -619,7 +339,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-44-add-lesson
+- takeScreenshot: ${SHOT}-25-add-lesson
 - scrollUntilVisible:
     element:
       id: "lesson-video-url"
@@ -630,7 +350,7 @@ appId: app.two42.mobile
 - tapOn:
     id: "lesson-video-url"
 - runFlow: keyboard-open.yaml
-- takeScreenshot: ${SHOT}-45-add-lesson-keyboard
+- takeScreenshot: ${SHOT}-26-add-lesson-keyboard
 - tapOn:
     text: "Cancel"
 - extendedWaitUntil:
@@ -653,14 +373,14 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-46-edit-lesson-date
+- takeScreenshot: ${SHOT}-27-edit-lesson-date
 - scrollUntilVisible:
     element:
       id: "lesson-summary"
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 50
-- takeScreenshot: ${SHOT}-47-edit-lesson-summary
+- takeScreenshot: ${SHOT}-28-edit-lesson-summary
 - tapOn:
     text: "Cancel"
 - extendedWaitUntil:
@@ -682,7 +402,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-48-lesson
+- takeScreenshot: ${SHOT}-29-lesson
 - scrollUntilVisible:
     element:
       id: "view-series"
@@ -696,7 +416,7 @@ appId: app.two42.mobile
     visible:
       text: "Current series.*"
     timeout: 30000
-- takeScreenshot: ${SHOT}-49-series-lessons
+- takeScreenshot: ${SHOT}-30-series-lessons
 - runFlow: back.yaml
 - extendedWaitUntil:
     visible:
@@ -721,7 +441,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-50-series
+- takeScreenshot: ${SHOT}-31-series
 - tapOn:
     id: "manage-series-menu-.*"
     index: 0
@@ -737,7 +457,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-51-edit-series
+- takeScreenshot: ${SHOT}-32-edit-series
 - tapOn:
     text: "Cancel"
 - extendedWaitUntil:
@@ -766,7 +486,7 @@ appId: app.two42.mobile
     visible:
       id: "give-fund-.*"
     timeout: 30000
-- takeScreenshot: ${SHOT}-52-give
+- takeScreenshot: ${SHOT}-33-give
 - tapOn:
     text: "Add fund"
 - scrollUntilVisible:
@@ -775,7 +495,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-53-add-fund
+- takeScreenshot: ${SHOT}-34-add-fund
 - scrollUntilVisible:
     element:
       id: "fund-role"
@@ -783,7 +503,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-54-add-fund-people
+- takeScreenshot: ${SHOT}-35-add-fund-people
 - scrollUntilVisible:
     element:
       id: "fund-retire-on"
@@ -791,7 +511,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-55-add-fund-retire
+- takeScreenshot: ${SHOT}-36-add-fund-retire
 - scrollUntilVisible:
     element:
       id: "fund-method-venmo-on"
@@ -799,7 +519,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-56-add-fund-methods
+- takeScreenshot: ${SHOT}-37-add-fund-methods
 - tapOn:
     text: "Cancel"
 - extendedWaitUntil:

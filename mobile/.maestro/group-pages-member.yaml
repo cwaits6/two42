@@ -1,7 +1,7 @@
-# Signs in to the demo build as EMAIL, a member, and takes a screenshot of
-# each page of the Group tab in light mode. Its group runs it at the default and
-# at the largest text size; nothing on them may be cut off at either. SHOT names
-# the screenshots.
+# Signs in to the demo build as EMAIL, a member, and takes screenshots of
+# the Group tab's pages in light mode. Its group runs it at the default
+# and at the largest text size; nothing on a page may be cut off at either. SHOT
+# names the screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:

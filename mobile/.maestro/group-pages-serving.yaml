@@ -1,0 +1,13 @@
+# Signs in to the demo build as EMAIL, the church admin, and takes screenshots of
+# the Group tab, Prayer, Serving and Teams in light mode. Its group runs it at the default
+# and at the largest text size; nothing on a page may be cut off at either. SHOT
+# names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: steps/group-pages-serving.yaml
+    env:
+      SHOT: ${SHOT}

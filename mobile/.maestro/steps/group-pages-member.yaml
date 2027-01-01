@@ -13,6 +13,13 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 40
 - takeScreenshot: ${SHOT}-01-home-supper-card
+- scrollUntilVisible:
+    element:
+      id: "home-serving-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-02-home-serving-card
 - runFlow:
     file: ../open-tab.yaml
     env:
@@ -21,7 +28,7 @@ appId: app.two42.mobile
     visible:
       id: "group-prayer"
     timeout: 30000
-- takeScreenshot: ${SHOT}-02-group
+- takeScreenshot: ${SHOT}-03-group
 - scrollUntilVisible:
     element:
       id: "group-prayer"
@@ -34,7 +41,7 @@ appId: app.two42.mobile
     visible:
       id: "prayer-add"
     timeout: 30000
-- takeScreenshot: ${SHOT}-03-prayer
+- takeScreenshot: ${SHOT}-04-prayer
 - runFlow: back.yaml
 - extendedWaitUntil:
     visible:
@@ -52,7 +59,7 @@ appId: app.two42.mobile
     visible:
       id: "serving-team-b0000000-0000-0000-0000-000000000001"
     timeout: 30000
-- takeScreenshot: ${SHOT}-04-serving
+- takeScreenshot: ${SHOT}-05-serving
 - tapOn:
     id: "serving-team-b0000000-0000-0000-0000-000000000001"
 - scrollUntilVisible:
@@ -62,7 +69,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-05-team-dates
+- takeScreenshot: ${SHOT}-06-team-dates
 # The iPhone closes this sheet with a swipe, and its picture is in serving-supper.yaml.
 - runFlow:
     when:
@@ -75,7 +82,7 @@ appId: app.two42.mobile
           visible:
             text: "Who.s serving .*\\?"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-06-sign-up-sheet
+      - takeScreenshot: ${SHOT}-07-sign-up-sheet
       - back
       - extendedWaitUntil:
           notVisible:
@@ -102,7 +109,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-07-team-to-join
+- takeScreenshot: ${SHOT}-08-team-to-join
 - scrollUntilVisible:
     element:
       id: "team-item-2"
@@ -110,7 +117,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-08-team-files
+- takeScreenshot: ${SHOT}-09-team-files
 - runFlow: back.yaml
 - extendedWaitUntil:
     visible:
@@ -133,7 +140,7 @@ appId: app.two42.mobile
     visible:
       id: "supper-5e000000-0000-0000-0000-000000000002"
     timeout: 30000
-- takeScreenshot: ${SHOT}-09-supper-club
+- takeScreenshot: ${SHOT}-10-supper-club
 - scrollUntilVisible:
     element:
       text: "Move supper"
@@ -150,7 +157,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-10-move-supper
+- takeScreenshot: ${SHOT}-11-move-supper
 # The day, then the time; Back in the second leaves the supper's own date.
 - runFlow:
     when:
@@ -162,14 +169,14 @@ appId: app.two42.mobile
           visible:
             text: "OK"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-11-move-supper-day
+      - takeScreenshot: ${SHOT}-12-move-supper-day
       - tapOn:
           text: "OK"
       - extendedWaitUntil:
           visible:
             text: "PM"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-12-move-supper-time
+      - takeScreenshot: ${SHOT}-13-move-supper-time
       - back
       - extendedWaitUntil:
           notVisible:
@@ -196,7 +203,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-13-change-length
+- takeScreenshot: ${SHOT}-14-change-length
 - tapOn:
     text: "Cancel"
 - extendedWaitUntil:
@@ -211,7 +218,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-14-supper-actions
+- takeScreenshot: ${SHOT}-15-supper-actions
 - tapOn:
     text: "What guests bring"
     below: "Change length"
@@ -221,7 +228,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-15-what-guests-bring
+- takeScreenshot: ${SHOT}-16-what-guests-bring
 - tapOn:
     text: "Cancel"
 - extendedWaitUntil:
@@ -245,7 +252,7 @@ appId: app.two42.mobile
           visible:
             text: "Can.t host this supper\\?"
           timeout: 30000
-      - takeScreenshot: ${SHOT}-16-cant-host
+      - takeScreenshot: ${SHOT}-17-cant-host
       - back
       - extendedWaitUntil:
           notVisible:
@@ -257,7 +264,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 10
-- takeScreenshot: ${SHOT}-17-calendar-link
+- takeScreenshot: ${SHOT}-18-calendar-link
 - runFlow: back.yaml
 - extendedWaitUntil:
     visible:
@@ -286,7 +293,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-18-lesson
+- takeScreenshot: ${SHOT}-19-lesson
 - runFlow: back.yaml
 - extendedWaitUntil:
     visible:
@@ -309,7 +316,7 @@ appId: app.two42.mobile
     visible:
       id: "give-fund-.*"
     timeout: 30000
-- takeScreenshot: ${SHOT}-19-give
+- takeScreenshot: ${SHOT}-20-give
 - scrollUntilVisible:
     element:
       id: "give-venmo-amount"
@@ -317,7 +324,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-20-give-venmo
+- takeScreenshot: ${SHOT}-21-give-venmo
 - runFlow: back.yaml
 - extendedWaitUntil:
     visible:
@@ -337,7 +344,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-21-about
+- takeScreenshot: ${SHOT}-22-about
 - runFlow: back.yaml
 - runFlow: wait-for-tab.yaml
 - runFlow: open-switcher.yaml
@@ -345,7 +352,7 @@ appId: app.two42.mobile
     visible:
       id: "group-row-.*"
     timeout: 30000
-- takeScreenshot: ${SHOT}-22-switch-group
+- takeScreenshot: ${SHOT}-23-switch-group
 - scrollUntilVisible:
     element:
       text: "Find a group"
@@ -360,7 +367,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 100
-- takeScreenshot: ${SHOT}-23-find-a-group
+- takeScreenshot: ${SHOT}-24-find-a-group
 - scrollUntilVisible:
     element:
       id: "add-or-request-group"
@@ -375,7 +382,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 60
-- takeScreenshot: ${SHOT}-24-request-a-group
+- takeScreenshot: ${SHOT}-25-request-a-group
 - runFlow: keyboard-open.yaml
 - scrollUntilVisible:
     element:
@@ -384,7 +391,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
     centerElement: true
-- takeScreenshot: ${SHOT}-25-request-a-group-keyboard
+- takeScreenshot: ${SHOT}-26-request-a-group-keyboard
 - tapOn:
     text: "Cancel"
 - extendedWaitUntil:
