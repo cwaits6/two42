@@ -89,7 +89,10 @@ export function TeamsAdmin() {
   // A move is read out from the list read after it, so another leader's move at the same time is counted too.
   const moved = useRef<{ teamId: string; before: ServingTeamsAdminRead } | null>(null);
   const read = state.status === "ready" ? state.data : null;
+  // A refresh can land while the menu or the write is open, so the menu's own list may not be the last one before the move.
+  const latest = useRef(read);
   useEffect(() => {
+    latest.current = read;
     const move = moved.current;
     if (!move || !read || (refreshing && read === move.before)) return;
     moved.current = null;
@@ -117,7 +120,7 @@ export function TeamsAdmin() {
     setBusy(false);
     if (result.message) setNotice(result);
     if (result.ok) {
-      moved.current = { teamId: team.id, before: read };
+      if (latest.current) moved.current = { teamId: team.id, before: latest.current };
       publishServingChange();
     }
     refresh();

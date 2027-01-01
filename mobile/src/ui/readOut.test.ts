@@ -38,6 +38,23 @@ it("says the same words again for a new occasion, and nothing once the page is g
   expect(said).toHaveBeenCalledTimes(2);
 });
 
+it("says a notice once on Android when a covered page draws it too, whichever page stays", async () => {
+  Platform.OS = "android";
+  const notice = { text: "Draft saved." };
+  const draw = () => renderHook(() => useReadOutOnAndroid(notice.text, notice));
+  const closed = await draw();
+  await draw();
+  await draw();
+  await closed.unmount();
+  jest.advanceTimersByTime(600);
+  await draw();
+  jest.advanceTimersByTime(600);
+  expect(said.mock.calls).toEqual([["Draft saved."]]);
+  await renderHook(() => useReadOutOnAndroid("Draft saved.", { text: "Draft saved." }));
+  jest.advanceTimersByTime(600);
+  expect(said).toHaveBeenCalledTimes(2);
+});
+
 it.each([
   ["ios", 0],
   ["android", 2],

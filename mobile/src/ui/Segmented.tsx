@@ -36,7 +36,7 @@ export function Segmented<T extends string>({
             style={[styles.option, chosen && styles.chosen, marked && styles.marked]}
           >
             {marked ? <Icon name="check" size={18} tintColor={colors.onEspresso} /> : null}
-            <Text variant="label" color={chosen ? colors.onEspresso : colors.subtle}>
+            <Text variant="label" color={chosen ? colors.onEspresso : colors.subtle} style={marked ? styles.markedLabel : undefined}>
               {option.label}
             </Text>
           </Pressable>
@@ -58,5 +58,7 @@ const useStyles = themedStyles((colors) =>
     },
     chosen: { backgroundColor: colors.espresso },
     marked: { flexDirection: "row", alignItems: "center", gap: space.sm },
+    // Wraps beside the icon; a row lets a long label run past the pill.
+    markedLabel: { flexShrink: 1 },
   }),
 );

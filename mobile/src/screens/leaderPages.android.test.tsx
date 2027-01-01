@@ -1,11 +1,12 @@
 import type { DatePickerDialogProps, TimePickerDialogProps } from "@expo/ui/jetpack-compose";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
-import { AccessibilityInfo, Alert, BackHandler, StyleSheet } from "react-native";
+import { AccessibilityInfo, Alert, BackHandler, Keyboard, StyleSheet, View, type HostInstance } from "react-native";
 
 import type { Backend } from "@/data/backend";
 import { backend } from "@/services";
 import { palette } from "@/theme/palette";
+import { space } from "@/theme/tokens";
 import { LightPages } from "@/theme/useColors";
 import { sheetRequest } from "@/ui/actionSheet.android";
 
@@ -243,6 +244,21 @@ describe("moving a row", () => {
     expect(teams()).toEqual(["Greeters", "Setup", "Meals"]);
   });
 
+  it("says the new place when a refresh lands between opening the menu and the move", async () => {
+    await open("Teams");
+    await press("Actions for Greeters");
+    const [scroller] = screen.container.queryAll((view) => view.type === "RCTScrollView");
+    const read = jest.spyOn(backend as Backend, "servingTeamsAdmin");
+    await act(async () => scroller.props.refreshControl.props.onRefresh());
+    expect(read).toHaveBeenCalledTimes(1);
+    await choose("Move down");
+    expect(await spoken()).toEqual(["Greeters, 2 of 3"]);
+    await press("Actions for Greeters");
+    await choose("Move up");
+    expect(await spoken()).toEqual(["Greeters, 2 of 3", "Greeters, 1 of 3"]);
+    read.mockRestore();
+  });
+
   it("says no place when the list cannot be read after the move, then or later", async () => {
     await open("Teams");
     const read = failing("servingTeamsAdmin");
@@ -465,6 +481,41 @@ it("marks the choices on the page with a check, not only a color", async () => {
 
   await open("Edit permissions");
   for (const row of screen.getAllByTestId(/^role-/)) expect(checks(row)).toBe(row.props.accessibilityState.selected ? 1 : 0);
+});
+
+it.each(["Add member", "Label members", "a leader to add to About"])("gives the search field of %s the dark mode's colors", async (name) => {
+  mode.mockReturnValue("dark");
+  shell.search = {};
+  await open(name);
+  const { espresso, muted, clayText } = palette.dark;
+  expect(shell.options.headerSearchBarOptions ?? shell.search).toMatchObject({ textColor: espresso, hintTextColor: muted, headerIconColor: clayText });
+});
+
+it("keeps the Labels button of Label members above the keyboard", async () => {
+  const shown: ((event: object) => void)[] = [];
+  const listen = jest.spyOn(Keyboard, "addListener").mockImplementation(((name: string, listener: (event: object) => void) => {
+    if (name === "keyboardDidShow") shown.push(listener);
+    return { remove: () => {} };
+  }) as never);
+  const measure = jest
+    .spyOn(View.prototype as unknown as HostInstance, "measureInWindow")
+    .mockImplementation((callback) => callback(0, 80, 360, 560));
+  await open("Label members");
+  const room = () => {
+    let view: Drawn | null = screen.getByTestId("label-members-bar");
+    while (view && view.props.collapsable !== false) view = view.parent;
+    return view && styleOf(view).paddingBottom;
+  };
+  await act(async () => shown.forEach((listener) => listener({ endCoordinates: { screenY: 400 } })));
+  expect(room()).toBe(80 + 560 - 400);
+  listen.mockRestore();
+  measure.mockRestore();
+});
+
+it("keeps Done on the Labels sheet above the navigation bar", async () => {
+  await open("Labels to apply");
+  const [scroller] = screen.container.queryAll((view) => view.type === "RCTScrollView");
+  expect(StyleSheet.flatten(scroller.props.contentContainerStyle).paddingBottom).toBe(space.lg + 24);
 });
 
 describe("the largest text on a small phone", () => {

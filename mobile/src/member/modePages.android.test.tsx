@@ -3,6 +3,9 @@ import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import * as ReactNative from "react-native";
 
+import HomeTab from "@/app/(member)/g/[groupId]/(home)/_layout";
+import DirectoryTab from "@/app/(member)/g/[groupId]/directory/_layout";
+import GroupTab from "@/app/(member)/g/[groupId]/group/_layout";
 import { palette } from "@/theme/palette";
 import { LightPages } from "@/theme/useColors";
 import { stackOptions } from "@/ui/stackOptions";
@@ -10,6 +13,16 @@ import { Text } from "@/ui/Text";
 
 import { MODE_PAGES, modePageLayout, useTabStackOptions } from "./modePages";
 
+const mockStack = jest.fn();
+jest.mock("expo-router", () => ({
+  Stack: Object.assign(
+    (props: object) => {
+      mockStack(props);
+      return null;
+    },
+    { Screen: () => null },
+  ),
+}));
 jest.mock("@/theme/tokens", () => {
   // Read as the module loads, so it is set before any other file reads a token.
   jest.requireActual("react-native").Platform.OS = "android";
@@ -37,6 +50,26 @@ it("names only pages the tabs have", () => {
 it("covers every page of Group settings", () => {
   const settings = routes("group").filter((name) => name.startsWith("settings/"));
   expect(settings.filter((name) => !MODE_PAGES.has(name))).toEqual([]);
+});
+
+it("covers the leader pages of the other tabs", () => {
+  const pages = [
+    ...["about-edit", "add-member", "add-without-account", "edit-member/[personId]", "label-members", "label-choices"],
+    ...["announcements/new", "announcements/edit/[id]", "announcements/drafts"],
+  ];
+  expect(pages.filter((name) => !MODE_PAGES.has(name))).toEqual([]);
+});
+
+it.each([
+  ["group", GroupTab],
+  ["directory", DirectoryTab],
+  ["(home)", HomeTab],
+])("gives the %s tab's stack the mode's pages and ground", async (_tab, Tab) => {
+  mode.mockReturnValue("dark");
+  await render(<Tab />);
+  const { screenLayout, screenOptions } = mockStack.mock.lastCall![0];
+  expect(screenLayout).toBe(modePageLayout);
+  expect(screenOptions({ route: { name: "settings/teams" } })).toMatchObject({ contentStyle: { backgroundColor: palette.dark.paper } });
 });
 
 it.each([

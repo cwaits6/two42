@@ -24,7 +24,26 @@ export function useReadOut(message: string | null, occasion: unknown = message) 
   }, [occasion]);
 }
 
-/** `useReadOut` on Android alone. TalkBack does not reliably read a live region that appears together with its words. */
-export function useReadOutOnAndroid(message: string | null, occasion?: unknown) {
-  useReadOut(Platform.OS === "android" ? message : null, occasion);
+/** The notices already read out. Pages kept under another draw the same notice from one store. */
+const said = new WeakSet<object>();
+
+/**
+ * `useReadOut` on Android alone, once for each `occasion` however many pages
+ * draw it. TalkBack does not reliably read a live region that appears together
+ * with its words.
+ */
+export function useReadOutOnAndroid(message: string | null, occasion: object | string | null = message) {
+  useEffect(() => {
+    if (Platform.OS !== "android" || !message) return;
+    const timer = setTimeout(() => {
+      if (occasion !== null && typeof occasion === "object") {
+        if (said.has(occasion)) return;
+        said.add(occasion);
+      }
+      AccessibilityInfo.announceForAccessibility(message);
+    }, WAIT_MS);
+    return () => clearTimeout(timer);
+    // As in useReadOut.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [occasion]);
 }

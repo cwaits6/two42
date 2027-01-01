@@ -116,6 +116,8 @@ it("draws the parts the iPhone's pages show only at times as before", async () =
 it("reads the iPhone's notices as before: the page notice of a write is left to its own role", async () => {
   jest.useFakeTimers();
   const said = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
+  // React Native's own mock, which still holds what an earlier test's notices said.
+  said.mockClear();
   await drawn(
     <>
       <SettingsNotice notice={{ ok: true, message: "Group saved." }} />

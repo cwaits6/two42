@@ -19,3 +19,9 @@ it("marks the choice made with a check, not only a color", async () => {
   expect([checks(now), checks(draft)]).toEqual([0, 1]);
   expect(draft.props.accessibilityState.selected).toBe(true);
 });
+
+it("lets a long choice wrap beside its check instead of running past the pill", async () => {
+  const name = "Tuesday evening prayer and care team";
+  await render(<Segmented options={[{ value: "team", label: name }, { value: "all", label: "Everyone" }]} value="team" onChange={() => {}} />);
+  expect(screen.getByText(name)).toHaveStyle({ flexShrink: 1 });
+});
