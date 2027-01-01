@@ -1,11 +1,15 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
-import { Alert, BackHandler, StyleSheet, type AlertButton } from "react-native";
+import { Alert, BackHandler, Dimensions, StyleSheet, type AlertButton } from "react-native";
 
 import { backend, session } from "@/services";
 import { palette } from "@/theme/palette";
 import { sheetRequest } from "@/ui/actionSheet.android";
 
+import { HOLD_MS, PHOTO_HOLD_MS } from "./holdLimits";
+import { PASSKEY_COPY } from "./passkeys/passkeyCopy";
+import { pickSquareJpeg } from "./pickPhoto";
+import { REPORT_THANKS } from "./ReportContent";
 import { drawnNow } from "./firstRunPages.testkit";
 import { SELF, shell } from "./memberPages.mocks";
 import {
@@ -339,6 +343,32 @@ describe("a message", () => {
   });
 });
 
+describe("a message too long for a dialog's title at the largest text on a small phone", () => {
+  it.each<[string, string, string | undefined, () => Promise<unknown>]>([
+    ["the thanks after a report", REPORT_THANKS, undefined, async () => {
+      spyOn("reportContent");
+      await open("Report");
+      await press("report-send");
+    }],
+    ["the last message of a deleted account", "This account was deleted.", undefined, () => {
+      answering("deletionReview", { kind: "gone", deleted: true, message: "This account was deleted." });
+      return open("Delete my account");
+    }],
+    ["the warning before a new passkey", PASSKEY_COPY.warnTitle, PASSKEY_COPY.warnBody, async () => {
+      jest.spyOn(backend.passkeys, "ready").mockResolvedValue({ on: true, can: true });
+      jest.spyOn(backend.passkeys, "state").mockResolvedValue({ passkeys: [], deletedOpensBackup: true, offerDue: false });
+      spyOn("backupOnHere", false);
+      await open("Passkeys");
+      await press("passkey-add");
+    }],
+  ])("keeps every word of %s", async (_what, title, message, show) => {
+    jest.spyOn(Dimensions, "get").mockReturnValue({ width: 360, height: 640, scale: 2, fontScale: 2 });
+    await show();
+    await settle();
+    expect(alert.mock.lastCall!.slice(0, 2)).toEqual(["two42", message ? `${title}\n\n${message}` : title]);
+  });
+});
+
 const held = () => backTaps.some((tap) => tap({} as never) === true);
 
 /** Each form that closes itself once it is saved: what a member types and taps, and the write it waits for. */
@@ -449,6 +479,44 @@ describe("the phone's Back", () => {
     await send();
     await settle();
     expect(held()).toBe(true);
+  });
+
+  describe("when the request never answers", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const expectReleasedAfter = async (limit: number) => {
+      await act(async () => jest.advanceTimersByTime(limit - 1_000));
+      expect(held()).toBe(true);
+      expect(shell.bar.headerBackVisible).toBe(false);
+      await act(async () => jest.advanceTimersByTime(1_000));
+      expect(held()).toBe(false);
+      expect(shell.bar.headerBackVisible).toBeUndefined();
+    };
+
+    it.each(FORMS)("is let go, with the top bar's arrow: %s", async (...form) => {
+      await saving(form);
+      await expectReleasedAfter(HOLD_MS);
+      expect(shell.router.back).not.toHaveBeenCalled();
+    });
+
+    it("is let go on Sign out", async () => {
+      jest.mocked(session.signOut).mockImplementationOnce(never);
+      await open("Sign out");
+      await press("sign-out-confirm");
+      await settle();
+      await expectReleasedAfter(HOLD_MS);
+    });
+
+    it("is held longer for a photo, counted from when it was chosen", async () => {
+      let choosePhoto: (jpeg: ArrayBuffer) => void = () => {};
+      jest.mocked(pickSquareJpeg).mockImplementationOnce(() => new Promise((done) => (choosePhoto = done)));
+      spyOn("uploadOwnPhoto").mockImplementation(never);
+      await open("Edit profile");
+      await fireEvent.press(screen.getByText("Change photo"));
+      await act(async () => jest.advanceTimersByTime(PHOTO_HOLD_MS * 2));
+      await act(async () => choosePhoto(new ArrayBuffer(1)));
+      await expectReleasedAfter(PHOTO_HOLD_MS);
+    });
   });
 
   it("is refused by the router while a report is sent", async () => {

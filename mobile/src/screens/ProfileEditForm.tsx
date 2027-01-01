@@ -30,6 +30,7 @@ import { MoreDetailsCard, moreDetailsInputOrder } from "@/screens/MoreDetailsCar
 import { changedDetails } from "@/screens/moreDetailsChanges";
 import { showMessage } from "@/screens/showMessage";
 import { RecordsNote } from "@/screens/RecordsNote";
+import { HOLD_MS, PHOTO_HOLD_MS } from "@/screens/holdLimits";
 import { useHoldForm } from "@/screens/useHoldForm";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
 import { useShortCell } from "@/screens/useShortCell";
@@ -124,6 +125,8 @@ const RESTORE_FAILED = "Couldn't use your church's value. Try again.";
 /** Follows the saved message when the household record kept the date. */
 export const CLAIMED_BIRTHDAY_KEPT = "The household still lists this birthday. A church admin can remove it.";
 
+type PhotoStep = "pick" | "upload" | "remove";
+
 /** Change and remove save at once and reload, as they do on the web. */
 function PhotoCard({
   profile,
@@ -135,7 +138,7 @@ function PhotoCard({
   onChanged: () => void;
   disabled: boolean;
   /** A photo write is in flight, which a restore of the church's photo must not race. */
-  onBusy: (busy: boolean) => void;
+  onBusy: (busy: PhotoStep | null) => void;
 }) {
   const colors = useColors();
   const viewer = useViewer();
@@ -148,11 +151,11 @@ function PhotoCard({
     write: () => Promise<WriteResult | null>,
   ) {
     setBusy(action);
-    onBusy(true);
+    onBusy(action === "upload" ? "pick" : action);
     setFailure(null);
     const result = await write();
     setBusy(null);
-    onBusy(false);
+    onBusy(null);
     if (!result) return;
     if (!result.ok) setFailure(result.message);
     if (!result.ok && !result.changed) return;
@@ -164,10 +167,12 @@ function PhotoCard({
   }
 
   const change = () =>
-    run("upload", async () => {
+    void run("upload", async () => {
       try {
         const jpeg = await pickSquareJpeg();
-        return jpeg ? await backend.uploadOwnPhoto(viewer, jpeg) : null;
+        if (!jpeg) return null;
+        onBusy("upload");
+        return await backend.uploadOwnPhoto(viewer, jpeg);
       } catch (error) {
         logError("Photo choice failed", error, { route: "/profile/edit", step: "pick_photo" });
         return { ok: false, message: UPLOAD_FAILED };
@@ -269,8 +274,10 @@ export function ProfileEditForm({
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  const [photoBusy, setPhotoBusy] = useState(false);
-  useHoldForm(!admin && (busy || restoring || photoBusy));
+  const [photoStep, setPhotoStep] = useState<PhotoStep | null>(null);
+  const photoBusy = photoStep !== null;
+  // The upload has its own limit, so the time spent choosing the photo never counts against it.
+  useHoldForm(!admin && (busy || restoring || photoBusy), photoStep === "upload" ? PHOTO_HOLD_MS : HOLD_MS);
   const { inputRef, focusFirst } = useInvalidFocus<keyof ProfileForm>(FIELD_ORDER);
   const shortCell = useShortCell();
   const [emailDraft, setEmailDraft] = useState(base.email ?? "");
@@ -477,7 +484,7 @@ export function ProfileEditForm({
     <>
       {editingOther ? null : (
         <>
-          <PhotoCard profile={profile} onChanged={onChanged} disabled={restoring} onBusy={setPhotoBusy} />
+          <PhotoCard profile={profile} onChanged={onChanged} disabled={restoring} onBusy={setPhotoStep} />
           {note("photo")}
         </>
       )}

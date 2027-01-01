@@ -997,6 +997,9 @@ message that removes nothing goes through `showDialog`
 another way. `useHoldBack(busy)` holds Back while a request runs, on a page where
 the iPhone holds its swipe. `useHoldForm(busy)` holds it, and the top bar's arrow,
 on the profile and household forms too, which the iPhone lets you leave mid-save.
+It lets go after the time in `src/screens/holdLimits.ts`, because Android's fetch
+never gives up by itself. Use it, and not `useHoldBack`, for a request that has no
+deadline of its own.
 
 The Group tab lists its rows itself, so a page added to it is added to
 `groupPages.ts` too.
