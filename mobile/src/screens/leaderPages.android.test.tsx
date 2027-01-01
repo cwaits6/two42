@@ -271,6 +271,19 @@ describe("moving a row", () => {
     expect(await spoken()).toEqual([]);
   });
 
+  it("says only why when the move is refused, and no place", async () => {
+    const message = "Couldn't reorder teams. Try again.";
+    const moving = jest.spyOn(backend as Backend, "servingMoveTeam").mockResolvedValue({ ok: false, message });
+    await open("Teams");
+    const before = teams();
+    await press("Actions for Greeters");
+    await choose("Move down");
+    expect(moving).toHaveBeenCalledTimes(1);
+    expect(await spoken()).toEqual([message]);
+    expect(teams()).toEqual(before);
+    moving.mockRestore();
+  });
+
   it("moves a leader on Edit About and says the name and new place", async () => {
     const { about } = seeded;
     seeded.about = { ...about, leaders: [...about.leaders, { ...about.leaders[0], profile_id: seeded.person.id, person: seeded.person as never }] };
@@ -447,6 +460,17 @@ describe("TalkBack", () => {
     await open("Add announcement");
     await press("Publish announcement");
     expect(await spoken()).toEqual(["Enter a title."]);
+  });
+
+  it("reads that the announcement's time has passed", async () => {
+    await open("Add announcement");
+    await fireEvent.changeText(screen.getByTestId("announcement-title"), "Snow day");
+    await fireEvent.press(screen.getByText("Schedule"));
+    await fireEvent.press(screen.getByTestId("announcement-publish-on"));
+    await act(async () => mockDialog!.props.onDateSelected?.(new Date("2020-01-05T00:00:00Z")));
+    await act(async () => mockDialog!.props.onDateSelected?.(new Date(2020, 0, 5, 9, 0)));
+    await press("Schedule announcement");
+    expect(await spoken()).toEqual(["Enter a time that hasn't passed yet."]);
   });
 });
 
