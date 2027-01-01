@@ -172,6 +172,8 @@ Some flows share a file, such as an event's attendee list. The emulator has no a
 
 On a Mac, `npm run ios:check` and `npm run android:check`, run in `mobile/`, make a pull request's smoke test before a push: the first on an iPhone simulator, the second on a Pixel 8 emulator. Each takes group names, `all`, or no name for the groups the branch's changes call for.
 
+`npm run android:check -- --small <groups>` runs the flows on a small phone emulator instead, 360 × 640 dp. CI runs the Pixel 8 only.
+
 One phone check runs at a time on a Mac, counted across every worktree. A check that finds another running prints one of these and stops:
 
 - "Another phone check is running. Wait for it to finish, or set how long to wait in line."
