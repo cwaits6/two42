@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRead, type ServingWriteResult } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -58,7 +58,7 @@ function History({ history }: { history: TeamPage["history"] }) {
       {open ? (
         <Card style={styles.rows}>
           {history.map((past) => (
-            <AdaptiveRow key={past.date} style={styles.row}>
+            <AdaptiveRow key={past.date} style={styles.row} wrap>
               <Text variant="callout" color={colors.muted} style={styles.rowLabel}>
                 {past.label}
               </Text>
@@ -298,7 +298,7 @@ export function TeamSchedule({
     Alert.alert(prompt.title, prompt.message, [
       { text: "Keep serving", style: "cancel" },
       { text: prompt.confirm, style: "destructive", onPress: () => void run(backend.servingCancel(entry.id)) },
-    ]);
+    ], { cancelable: true });
   }
 
   function action(row: ScheduleRow) {
@@ -322,7 +322,9 @@ export function TeamSchedule({
         <>
           <View style={styles.mine}>
             <Icon name="checkCircleFilled" size={20} tintColor={colors.success} />
-            <Text variant="bodyStrong">{row.entry.ownLabel}</Text>
+            <Text variant="bodyStrong" style={Platform.OS === "android" && styles.shrink}>
+              {row.entry.ownLabel}
+            </Text>
           </View>
           {ownDateAction(row.entry, viewer.userId, !!read.spouse) === "change" ? (
             <Button
@@ -390,7 +392,7 @@ export function TeamSchedule({
       ) : null}
       {page.signUpsOn && page.canManage ? (
         <View style={styles.tools}>
-          <AdaptiveRow style={styles.toolButtons}>
+          <AdaptiveRow style={styles.toolButtons} wrap>
             <Button
               kind="secondary"
               label={ASK_TEAM}
@@ -440,11 +442,11 @@ export function TeamSchedule({
               </Text>
               <Card style={styles.rows}>
                 {month.rows.map((row) => (
-                  <AdaptiveRow key={row.date} style={styles.row}>
+                  <AdaptiveRow key={row.date} style={styles.row} wrap>
                     <Text variant="bodyStrong" style={styles.rowLabel}>
                       {row.label}
                     </Text>
-                    <AdaptiveRow style={styles.rowAction}>{action(row)}</AdaptiveRow>
+                    <AdaptiveRow style={[styles.rowAction, Platform.OS === "android" && styles.shrink]} wrap>{action(row)}</AdaptiveRow>
                   </AdaptiveRow>
                 ))}
               </Card>
@@ -503,6 +505,7 @@ const useStyles = themedStyles((colors) =>
       borderBottomColor: colors.hairline,
     },
     rowLabel: adaptiveText,
+    shrink: { flexShrink: 1 },
     rowAction: { gap: space.md },
     mine: { flexDirection: "row", alignItems: "center", gap: space.xs },
     other: { flexShrink: 1, textAlign: "right" },

@@ -47,7 +47,7 @@ function confirm(copy: WithdrawCopy, write: () => Promise<WriteResult>) {
             : supperSession.say({ kind: "error", text: result.message }),
         ),
     },
-  ]);
+  ], { cancelable: true });
 }
 
 /** The group's Supper club for this member: the sign-up while sign-ups are open, then their table. */

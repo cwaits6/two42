@@ -118,7 +118,7 @@ export function LessonBody({
 
       {series && page.more.length > 0 ? (
         <View style={styles.section}>
-          <AdaptiveRow style={styles.sectionHead}>
+          <AdaptiveRow style={styles.sectionHead} wrap>
             <View style={adaptiveText}>
               <Text variant="heading">{`More from ${series.name}`}</Text>
             </View>

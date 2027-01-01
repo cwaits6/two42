@@ -19,12 +19,15 @@ import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import {
   dateKey,
@@ -91,6 +94,7 @@ export function TeamSettingsForm() {
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Team settings" />
         {state.status === "loading" ? <Loading rows={2} label="Loading team settings" /> : null}
         {state.status === "failed" ? <Failed what="team settings" reference={state.reference} onRetry={reload} /> : null}
       </Screen>
@@ -142,8 +146,11 @@ function SettingsFields({
     Alert.alert("Leave without saving?", "Your changes to the team settings will be lost.", [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
-    ]);
+    ], { cancelable: true });
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function save() {
     if (saving.current) return;
@@ -209,7 +216,12 @@ function SettingsFields({
 
   function chooseHour() {
     showActionSheet(
-      { title: "Reminder time", options: [...SEND_HOUR_OPTIONS.map((o) => o.label), "Cancel"], cancelButtonIndex: SEND_HOUR_OPTIONS.length },
+      {
+        title: "Reminder time",
+        options: [...SEND_HOUR_OPTIONS.map((o) => o.label), "Cancel"],
+        cancelButtonIndex: SEND_HOUR_OPTIONS.length,
+        selectedIndex: SEND_HOUR_OPTIONS.findIndex((o) => Number(o.value) === draft.sendHour),
+      },
       (chosen) => {
         const option = SEND_HOUR_OPTIONS[chosen];
         if (option) setDraft((held) => ({ ...held, sendHour: Number(option.value), sendHourChosen: true }));
@@ -233,6 +245,7 @@ function SettingsFields({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Team settings" />
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="team-settings-failure">
             {failure}
@@ -249,7 +262,7 @@ function SettingsFields({
         </Card>
 
         <Card style={styles.group}>
-          <AdaptiveRow style={styles.labelRow}>
+          <AdaptiveRow style={styles.labelRow} wrap>
             <Text variant="bodyStrong" style={adaptiveText}>
               Serving dates
             </Text>
@@ -279,7 +292,7 @@ function SettingsFields({
             />
           ) : (
             <>
-              <AdaptiveRow style={styles.labelRow}>
+              <AdaptiveRow style={styles.labelRow} wrap>
                 <Text variant="bodyStrong" style={adaptiveText}>
                   From *
                 </Text>
@@ -293,7 +306,7 @@ function SettingsFields({
                   onValueChange={(_e, picked) => set("dateFrom", dateKey(picked))}
                 />
               </AdaptiveRow>
-              <AdaptiveRow style={styles.labelRow}>
+              <AdaptiveRow style={styles.labelRow} wrap>
                 <Text variant="bodyStrong" style={adaptiveText}>
                   To *
                 </Text>

@@ -10,11 +10,18 @@ import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
-export type MenuItem = { label: string; run: () => void; destructive?: boolean };
+export type MenuItem = {
+  label: string;
+  run: () => void;
+  destructive?: boolean;
+  /** Whether this is the value in force, on a menu that sets one. An action leaves it out. */
+  selected?: boolean;
+};
 
-/** A native menu of an item's actions, with Cancel last. */
+/** A native menu of an item's actions, or of the values to set, with Cancel last. */
 export function openMenu(title: string | undefined, items: MenuItem[]) {
   if (items.length === 0) return;
+  const setsValue = items.some((i) => i.selected !== undefined);
   const destructive = items.findIndex((i) => i.destructive);
   showActionSheet(
     {
@@ -22,6 +29,7 @@ export function openMenu(title: string | undefined, items: MenuItem[]) {
       options: [...items.map((i) => i.label), "Cancel"],
       cancelButtonIndex: items.length,
       destructiveButtonIndex: destructive >= 0 ? destructive : undefined,
+      ...(setsValue && { selectedIndex: items.findIndex((i) => i.selected) }),
     },
     (chosen) => items[chosen]?.run(),
   );
@@ -94,7 +102,7 @@ export function DayField({
   const styles = useStyles();
   return (
     <View style={styles.field}>
-      <AdaptiveRow style={styles.picker}>
+      <AdaptiveRow style={styles.picker} wrap>
         <Text variant="bodyStrong" style={adaptiveText}>
           {label}
         </Text>
@@ -143,7 +151,7 @@ export function TimeField({
 }) {
   const styles = useStyles();
   return (
-    <AdaptiveRow style={styles.picker}>
+    <AdaptiveRow style={styles.picker} wrap>
       <Text variant="bodyStrong" style={adaptiveText}>
         {label}
       </Text>

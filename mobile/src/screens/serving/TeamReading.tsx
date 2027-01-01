@@ -17,6 +17,7 @@ import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Icon } from "@/ui/Icon";
+import { readOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
@@ -75,7 +76,7 @@ export function TeamReading({
   const itemForm = (params: { kind: "link" | "pdf" | "title"; itemId?: string; title?: string }) =>
     router.push({ pathname: `/g/${group.groupId}/group/serving/team-item`, params: { teamId, ...params } } as Href);
 
-  const say = (message: string) => Alert.alert(curly(message));
+  const say = (message: string) => Alert.alert(curly(message), undefined, undefined, { cancelable: true });
 
   async function openLink(name: string, address: string | null) {
     if (!address || !(await openAddress(address))) say(notOpened(name));
@@ -88,7 +89,7 @@ export function TeamReading({
   }
 
   /** `apply` shows the change at once, so the next one never starts from the list as it was. */
-  async function change(write: Promise<WriteResult>, failed: string, apply: (items: TeamPageItem[]) => TeamPageItem[]) {
+  async function change(write: Promise<WriteResult>, failed: string, apply: (items: TeamPageItem[]) => TeamPageItem[]): Promise<boolean> {
     setBusy(true);
     const result = await write.catch((): WriteResult => ({ ok: false, message: failed }));
     if (result.ok) updateData((shown) => (shown.items ? { ...shown, items: apply(shown.items) } : shown));
@@ -97,10 +98,11 @@ export function TeamReading({
       say(result.message);
       // Another editor may have changed the list first.
       refresh();
-      return;
+      return false;
     }
     publishServingChange();
     onChanged?.();
+    return true;
   }
 
   function remove(item: TeamPageItem) {
@@ -112,23 +114,24 @@ export function TeamReading({
         onPress: () =>
           void change(backend.teamDeleteItem(item), notDeleted(item.title), (shown) => shown.filter((i) => i.id !== item.id)),
       },
-    ]);
+    ], { cancelable: true });
   }
 
   function more(item: TeamPageItem, index: number, list: TeamPageItem[]) {
     if (busy) return;
-    const move = (by: -1 | 1) => {
+    const move = async (by: -1 | 1) => {
       const order = movedOrder(list.map((i) => i.id), item.id, by);
       // An item another editor just added is in no order sent from here: it stays last, as on the server.
       const place = ({ id }: TeamPageItem) => (order.includes(id) ? order.indexOf(id) : order.length);
-      void change(backend.teamReorderItems(teamId, order), COPY.orderNotSaved, (shown) =>
+      const moved = await change(backend.teamReorderItems(teamId, order), COPY.orderNotSaved, (shown) =>
         [...shown].sort((a, b) => place(a) - place(b)),
       );
+      if (moved) readOutOnAndroid(`${item.title}, ${order.indexOf(item.id) + 1} of ${order.length}`);
     };
     const actions = [
       { label: COPY.editTitle, run: () => itemForm({ kind: "title", itemId: item.id, title: item.title }) },
-      ...(index > 0 ? [{ label: COPY.moveUp, run: () => move(-1) }] : []),
-      ...(index < list.length - 1 ? [{ label: COPY.moveDown, run: () => move(1) }] : []),
+      ...(index > 0 ? [{ label: COPY.moveUp, run: () => void move(-1) }] : []),
+      ...(index < list.length - 1 ? [{ label: COPY.moveDown, run: () => void move(1) }] : []),
       { label: COPY.delete, run: () => remove(item) },
     ];
     showActionSheet(
@@ -200,7 +203,7 @@ export function TeamReading({
             </Text>
           ) : null}
           {canEdit ? (
-            <AdaptiveRow style={styles.buttons}>
+            <AdaptiveRow style={styles.buttons} wrap>
               <Button kind="secondary" label={COPY.addLink} disabled={!items || full} onPress={() => itemForm({ kind: "link" })} testID="team-add-link" />
               <Button kind="secondary" label={COPY.addPdf} disabled={!items || full} onPress={() => itemForm({ kind: "pdf" })} testID="team-add-pdf" />
             </AdaptiveRow>

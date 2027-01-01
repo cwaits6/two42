@@ -14,9 +14,12 @@ import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { teamPageNotice } from "./teamNotices";
 
@@ -55,8 +58,11 @@ export function EmailTeamForm() {
     Alert.alert("Leave without sending?", "Your note will be lost.", [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without sending", style: "destructive", onPress: () => router.back() },
-    ]);
+    ], { cancelable: true });
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function send() {
     if (sending.current) return;
@@ -76,11 +82,12 @@ export function EmailTeamForm() {
     router.back();
   }
 
+  const title = read ? `Ask ${read.team.name}` : ASK_TEAM;
   const canSend = state.status === "ready" && !!read && openDates.length > 0 && !copy.nobody;
 
   return (
     <>
-      <Stack.Screen options={{ title: read ? `Ask ${read.team.name}` : ASK_TEAM, gestureEnabled: !busy && !message.trim() }} />
+      <Stack.Screen options={{ title, gestureEnabled: !busy && !message.trim() }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={cancel}>
           Cancel
@@ -92,6 +99,7 @@ export function EmailTeamForm() {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {state.status === "loading" ? <Loading rows={2} label="Loading the open dates" /> : null}
         {state.status === "failed" ? <Failed what="the open dates" reference={state.reference} onRetry={reload} /> : null}
         {state.status === "ready" && !read ? <Empty message="This team isn’t open to you." /> : null}

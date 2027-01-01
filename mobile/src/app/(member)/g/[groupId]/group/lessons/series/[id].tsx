@@ -19,10 +19,12 @@ import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 import { useToolbarIcon } from "@/ui/Icon";
+import { useMenuColors } from "@/ui/toolbarColors";
 
 export default function SeriesScreen() {
   const colors = useColors();
   const toolbarIcon = useToolbarIcon();
+  const menuColors = useMenuColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { viewer, group } = useGroup();
   const { state, refresh, refreshing, reload } = useLoad(
@@ -46,7 +48,7 @@ export default function SeriesScreen() {
     <>
       <Stack.Screen options={{ title: read?.series.name ?? "Series" }} />
       {read && managesLessons(group) ? (
-        <Stack.Toolbar placement="right">
+        <Stack.Toolbar placement="right" {...menuColors}>
           <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Series actions">
             <Stack.Toolbar.MenuAction
               icon={toolbarIcon("edit")}

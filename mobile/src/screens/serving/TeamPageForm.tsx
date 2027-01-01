@@ -7,8 +7,11 @@ import { publishServingChange } from "@/member/servingChanges";
 import { curly } from "@/screens/calendar/curly";
 import { TEAM_PAGE_COPY as COPY } from "@/shared/teamPage";
 import { useColors } from "@/theme/useColors";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { teamPageNotice } from "./teamNotices";
 
@@ -50,8 +53,11 @@ export function TeamPageForm({
     Alert.alert("Leave without saving?", "Your changes will be lost.", [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
-    ]);
+    ], { cancelable: true });
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function submit() {
     if (saving.current || !ready) return;
@@ -86,6 +92,7 @@ export function TeamPageForm({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="team-page-form-failure">
             {failure}

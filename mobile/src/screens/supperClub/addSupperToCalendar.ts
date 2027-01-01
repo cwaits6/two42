@@ -25,6 +25,6 @@ export async function addSupperToCalendar(
     });
   } catch (error) {
     logWarn("Add supper to calendar failed", error, { route: "/g/[groupId]/group/supper-club", ids: { supper: card.supperId } });
-    Alert.alert("Couldn’t open your calendar", "Try again.");
+    Alert.alert("Couldn’t open your calendar", "Try again.", undefined, { cancelable: true });
   }
 }

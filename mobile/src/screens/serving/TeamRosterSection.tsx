@@ -93,7 +93,7 @@ export function TeamRosterSection({
         style: "destructive",
         onPress: () => void run(member.id, backend.servingSetMember({ id: member.id, name }, { id: teamId, name: teamName }, false)),
       },
-    ]);
+    ], { cancelable: true });
   }
 
   function openMenu(member: TeamRosterMember) {

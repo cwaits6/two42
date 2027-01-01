@@ -100,7 +100,7 @@ describe("Add to calendar on Android", () => {
     ])("says the calendar didn't open when the phone %s", async (_phone, calendars) => {
       phoneHas(...calendars);
       await add();
-      expect(alert.mock.calls).toEqual([["Couldn’t open your calendar", "Try again."]]);
+      expect(alert.mock.calls).toEqual([["Couldn’t open your calendar", "Try again.", undefined, { cancelable: true }]]);
     });
 
     it("says so when the form doesn't open", async () => {
@@ -108,7 +108,7 @@ describe("Add to calendar on Android", () => {
       only.addEventWithForm.mockRejectedValue(new Error("No Activity found to handle Intent"));
       phoneHas(only);
       await add();
-      expect(alert.mock.calls).toEqual([["Couldn’t open your calendar", "Try again."]]);
+      expect(alert.mock.calls).toEqual([["Couldn’t open your calendar", "Try again.", undefined, { cancelable: true }]]);
     });
 
     it("offers Open Settings when calendar access is denied, and survives Settings not opening", async () => {

@@ -24,7 +24,7 @@ function Ask({ card, onOpen }: { card: ServingCard; onOpen: () => void }) {
     return (
       <Card testID={`home-serving-${card.teamId}`}>
         <Text variant="heading">{card.title}</Text>
-        <AdaptiveRow style={styles.signedUp}>
+        <AdaptiveRow style={styles.signedUp} wrap>
           <View style={styles.status}>
             <Icon name="checkCircleFilled" size={20} tintColor={colors.success} />
             <Text variant="bodyStrong">You’re signed up</Text>

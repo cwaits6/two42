@@ -14,7 +14,7 @@ export async function shareCalendarLink(link: string, { route, name }: LinkSourc
     await Share.share(Platform.OS === "ios" ? { url: link } : { message: link });
   } catch {
     logWarn(`${name} could not be shared`, undefined, { route });
-    Alert.alert("Couldn’t share your calendar link", "Try again.");
+    Alert.alert("Couldn’t share your calendar link", "Try again.", undefined, { cancelable: true });
   }
 }
 

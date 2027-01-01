@@ -1,7 +1,8 @@
 import { useRouter } from "expo-router";
 import { useRef } from "react";
 import { Icon } from "@/ui/Icon";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { offersAllGroups } from "@/groups/activeGroup";
 import { groupSwitch } from "@/member/groupSwitch";
@@ -19,6 +20,8 @@ import { Text } from "@/ui/Text";
 export default function SwitchGroup() {
   const colors = useColors();
   const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  const content = [styles.content, Platform.OS === "android" && { paddingBottom: space.lg + insets.bottom }];
   const { groups } = useMember();
   const lastGroup = useStore(activeGroup);
   const all = useStore(activeGroup.allGroups) && offersAllGroups(groups);
@@ -52,7 +55,7 @@ export default function SwitchGroup() {
   const findAGroup = () => close(groupSwitch.findAGroup);
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.page} contentContainerStyle={content}>
       <Text variant="title">Switch group</Text>
       {offersAllGroups(groups) ? (
         <RowGroup>

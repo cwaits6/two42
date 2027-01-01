@@ -10,7 +10,7 @@ const ask = (title: string, message: string, action: string, onConfirm: () => vo
   Alert.alert(title, message, [
     { text: "Cancel", style: "cancel" },
     { text: action, style: "destructive", onPress: onConfirm },
-  ]);
+  ], { cancelable: true });
 
 /**
  * Mark answered, Delete request and a comment's Delete, with the web's
@@ -43,7 +43,7 @@ export function usePrayerActions(groupId: string, updateData: Update) {
     setBusy(request.id, false);
     // Applied again on success: a refresh the first patch restarted may have read the old status.
     patch(request.id, result.ok ? answered : !answered);
-    if (!result.ok) Alert.alert("Not saved", result.message);
+    if (!result.ok) Alert.alert("Not saved", result.message, undefined, { cancelable: true });
   }
 
   /** `onDeleted` runs once the request is gone, to leave its page. */
@@ -51,7 +51,7 @@ export function usePrayerActions(groupId: string, updateData: Update) {
     ask("Delete this request?", "It’s gone for good, for you and for everyone in the group.", "Delete request", () => {
       void backend.deletePrayerRequest(groupId, request.id).then((result) => {
         if (!result.ok) {
-          Alert.alert("Not deleted", result.message);
+          Alert.alert("Not deleted", result.message, undefined, { cancelable: true });
           return;
         }
         updateData((board) => {
@@ -68,7 +68,7 @@ export function usePrayerActions(groupId: string, updateData: Update) {
     ask("Delete this comment?", "It’s gone for good, for you and for everyone who could see it.", "Delete comment", () => {
       void backend.deletePrayerComment(groupId, comment.request_id, comment.id).then((result) => {
         if (!result.ok) {
-          Alert.alert("Not deleted", result.message);
+          Alert.alert("Not deleted", result.message, undefined, { cancelable: true });
           return;
         }
         updateData((board) => {

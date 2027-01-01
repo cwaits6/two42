@@ -1,6 +1,6 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { useMember, useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
@@ -11,8 +11,9 @@ import { useLoad } from "@/shared/useLoad";
 import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
-import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { AdaptiveRow, adaptiveText, stacksAt } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -22,6 +23,8 @@ import { groupNotice, type Notice } from "./groupNotice";
 import { joinAction, joinedMessage, joinedRow } from "./joinAction";
 
 const ROUTE = "/find-a-group";
+/** Just over a long word of a group's name at the default text size. On Android the button goes under a name with less room than this. */
+const NAME_MIN = 100;
 
 function GroupRow({
   row,
@@ -36,16 +39,17 @@ function GroupRow({
 }) {
   const colors = useColors();
   const styles = useStyles();
+  const { fontScale } = useWindowDimensions();
   const action = joinAction(joinRowState(row));
   return (
     <View style={styles.row} testID={`find-group-${row.id}`}>
-      <AdaptiveRow style={styles.main}>
+      <AdaptiveRow style={styles.main} wrap>
         <View style={[styles.tile, { backgroundColor: colorOrDefault(row.color) }]}>
           <Text variant="eyebrow" color={colors.white} maxFontSizeMultiplier={1.2}>
             {groupInitials(row.name)}
           </Text>
         </View>
-        <View style={styles.text}>
+        <View style={[styles.text, Platform.OS === "android" && !stacksAt(fontScale) && { flexBasis: NAME_MIN * fontScale }]}>
           <Text variant="bodyStrong">{row.name}</Text>
           <Text variant="caption" color={colors.muted}>
             {discoveryRowSubtitle(row)}
@@ -106,6 +110,8 @@ export function FindAGroup({
     }, [refresh]),
   );
 
+  useReadOutOnAndroid(notice?.text ?? null, notice);
+
   async function join(row: DiscoverableGroup) {
     setJoining(row.id);
     setNotice(null);
@@ -163,7 +169,7 @@ export function FindAGroup({
                 variant="callout"
                 color={notice.failed ? colors.danger : colors.success}
                 accessibilityRole={notice.failed ? "alert" : undefined}
-                accessibilityLiveRegion="polite"
+                accessibilityLiveRegion={Platform.OS === "android" ? undefined : "polite"}
                 testID="find-group-notice"
               >
                 {notice.text}

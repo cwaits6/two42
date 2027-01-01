@@ -15,6 +15,8 @@ import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -38,6 +40,9 @@ import { supperSession } from "./supperSession";
 
 const ROUTE = "/g/[groupId]/group/supper-club";
 const GONE = "This supper can't be changed any more.";
+const BRING_TITLE = "What guests bring";
+const MOVE_TITLE = "Move supper";
+const LENGTH_TITLE = "Change length";
 
 /** What a host screen needs of the supper it was opened for. */
 type SupperTarget = Pick<SupperCardView, "supperId" | "startsAt" | "lengthMinutes" | "canMove" | "bringList">;
@@ -77,9 +82,10 @@ function useSupper(supperId: string, rotationId?: string) {
   return { state, reload, refresh, refreshing, card };
 }
 
-function Waiting({ state, reload }: Pick<ReturnType<typeof useSupper>, "state" | "reload">) {
+function Waiting({ title, state, reload }: Pick<ReturnType<typeof useSupper>, "state" | "reload"> & { title: string }) {
   return (
     <Screen>
+      <FormTitle title={title} />
       {state.status === "loading" ? <Loading rows={2} label="Loading the supper" /> : null}
       {state.status === "failed" ? <Failed what="the supper" reference={state.reference} onRetry={reload} /> : null}
       {state.status === "ready" ? <Empty message={GONE} /> : null}
@@ -89,6 +95,7 @@ function Waiting({ state, reload }: Pick<ReturnType<typeof useSupper>, "state" |
 
 export function Failure({ message }: { message: string | null }) {
   const colors = useColors();
+  useReadOutOnAndroid(message);
   return message ? (
     <Text variant="callout" color={colors.danger} accessibilityRole="alert">
       {message}
@@ -165,6 +172,7 @@ function BringListForm({
         onAction={() => void save()}
       />
       <Screen>
+        <FormTitle title={BRING_TITLE} />
         <Text>{`${list.supper.label}. Each guest sees what their party brings on the Supper club page.`}</Text>
         {guests.length === 0 ? (
           <Empty message="No guests at this supper yet." />
@@ -216,11 +224,11 @@ export function BringListScreen({ supperId, rotationId }: { supperId: string; ro
   const { state, reload, refresh, refreshing, card } = useSupper(supperId, rotationId);
   return (
     <>
-      <Stack.Screen options={{ title: "What guests bring" }} />
+      <Stack.Screen options={{ title: BRING_TITLE }} />
       {state.status === "ready" && card?.bringList ? (
         <BringListForm list={card.bringList} read={state.data} rereading={refreshing} reread={refresh} />
       ) : (
-        <Waiting state={state} reload={reload} />
+        <Waiting title={BRING_TITLE} state={state} reload={reload} />
       )}
     </>
   );
@@ -249,6 +257,7 @@ function MoveForm({ card }: { card: SupperTarget }) {
     <>
       <FormToolbar action="Save date" disabled={saving} onAction={() => void save()} />
       <Screen>
+        <FormTitle title={MOVE_TITLE} />
         <Text>Everyone else at the table is told the new date, and is asked to reply again.</Text>
         <Text variant="label" color={colors.subtle}>
           New date and time
@@ -275,8 +284,8 @@ export function MoveSupperScreen({ supperId, rotationId }: { supperId: string; r
   const { state, reload, card } = useSupper(supperId, rotationId);
   return (
     <>
-      <Stack.Screen options={{ title: "Move supper" }} />
-      {card?.canMove ? <MoveForm card={card} /> : <Waiting state={state} reload={reload} />}
+      <Stack.Screen options={{ title: MOVE_TITLE }} />
+      {card?.canMove ? <MoveForm card={card} /> : <Waiting title={MOVE_TITLE} state={state} reload={reload} />}
     </>
   );
 }
@@ -304,6 +313,7 @@ function LengthForm({ card }: { card: SupperTarget }) {
     <>
       <FormToolbar action="Save length" disabled={saving} onAction={() => void save()} />
       <Screen>
+        <FormTitle title={LENGTH_TITLE} />
         <Text>
           Sets when the supper ends in each person&apos;s calendar link. Nobody gets an email, and replies stay.
         </Text>
@@ -322,8 +332,8 @@ export function SupperLengthScreen({ supperId, rotationId }: { supperId: string;
   const { state, reload, card } = useSupper(supperId, rotationId);
   return (
     <>
-      <Stack.Screen options={{ title: "Change length" }} />
-      {card?.canMove ? <LengthForm card={card} /> : <Waiting state={state} reload={reload} />}
+      <Stack.Screen options={{ title: LENGTH_TITLE }} />
+      {card?.canMove ? <LengthForm card={card} /> : <Waiting title={LENGTH_TITLE} state={state} reload={reload} />}
     </>
   );
 }

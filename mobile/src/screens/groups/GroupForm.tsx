@@ -16,10 +16,13 @@ import { useLoad } from "@/shared/useLoad";
 import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { matchingLeaders } from "./formRules";
 import { groupNotice } from "./groupNotice";
@@ -101,6 +104,7 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const creating = kind === "create";
+  const title = creating ? "Add a group" : "Request a group";
   const picksLeader = creating && viewer.role === "admin";
 
   // An edit makes that field's error and the last failure stale.
@@ -111,6 +115,9 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
       setFailure(null);
     };
   }
+
+  useFormBack(busy ? stay : null);
+  useReadOutOnAndroid(failure);
 
   async function submit() {
     if (busy) return;
@@ -157,9 +164,7 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
   return (
     <>
       {/* Closed mid-submit, the submit's own close would then dismiss the screen underneath. */}
-      <Stack.Screen
-        options={{ title: creating ? "Add a group" : "Request a group", gestureEnabled: !busy }}
-      />
+      <Stack.Screen options={{ title, gestureEnabled: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={() => router.back()}>
           Cancel
@@ -171,6 +176,7 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         <Text variant="callout" color={colors.muted}>
           {creating
             ? "The group starts with its leader and an empty roster."

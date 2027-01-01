@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, ScrollView, StyleSheet } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ServingWriteResult } from "@/data/servingBackend";
 import { backend } from "@/services";
@@ -143,6 +144,8 @@ function ChangeChoices({
 export function SignupSheet() {
   const colors = useColors();
   const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  const content = [styles.content, Platform.OS === "android" && { paddingBottom: space.lg + insets.bottom }];
   const router = useRouter();
   const back = useBackWhileOpen();
   // Taken once: the team page clears nothing, and a second sheet replaces the request before it opens.
@@ -159,7 +162,7 @@ export function SignupSheet() {
 
   if (!request) {
     return (
-      <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+      <ScrollView style={styles.page} contentContainerStyle={content}>
         <Text variant="body" color={colors.muted}>
           Choose a date on the team’s page to sign up.
         </Text>
@@ -170,7 +173,7 @@ export function SignupSheet() {
 
   const { date, today, userId } = request;
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.page} contentContainerStyle={content}>
       <Text variant="title">
         {request.kind === "signUp"
           ? signupTitle(date, today, request.spouse?.name ?? null, request.extraDates)
@@ -205,6 +208,7 @@ export function SignupSheet() {
                 { text: "Keep serving", style: "cancel" },
                 { text: "Cancel serving", style: "destructive", onPress: () => void finish(backend.servingCancel(request.signupId)) },
               ],
+              { cancelable: true },
             )
           }
         />

@@ -18,10 +18,13 @@ import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { ICON_CHOICES, iconChoice } from "./iconChoices";
 import { canDeleteTeam, nextTeamOrder } from "./teamManage";
@@ -85,6 +88,7 @@ export function TeamForm() {
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {state.status === "loading" ? <Loading rows={2} label="Loading the team" /> : null}
         {state.status === "failed" ? <Failed what="the team" reference={state.reference} onRetry={reload} /> : null}
         {state.status === "ready" ? <Empty message="This team was deleted." /> : null}
@@ -138,8 +142,11 @@ function TeamFields({
     Alert.alert("Leave without saving?", "Your changes to this team will be lost.", [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
-    ]);
+    ], { cancelable: true });
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function finish(write: () => Promise<{ ok: boolean; message: string }>, fallback: string) {
     if (saving.current) return;
@@ -192,7 +199,7 @@ function TeamFields({
         style: "destructive",
         onPress: () => void finish(() => backend.servingDeleteTeam(group.groupId, team.id), "Couldn't delete the team. Try again."),
       },
-    ]);
+    ], { cancelable: true });
   }
 
   return (
@@ -209,6 +216,7 @@ function TeamFields({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="team-failure">
             {failure}

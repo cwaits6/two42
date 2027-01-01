@@ -20,6 +20,7 @@ import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
+import { useSearchColors } from "@/ui/searchColors";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -42,6 +43,7 @@ const EMPTY: Record<Filter, string> = {
 export default function Prayer() {
   const colors = useColors();
   const cardStyles = useCardStyles();
+  const searchColors = useSearchColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
@@ -85,6 +87,7 @@ export default function Prayer() {
     <>
       <Stack.Screen options={{ title: "Prayer" }} />
       <Stack.SearchBar
+        {...searchColors}
         placeholder="Search requests…"
         hideWhenScrolling={false}
         onChangeText={(event) => setQuery(event.nativeEvent.text)}

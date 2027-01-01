@@ -50,7 +50,7 @@ describe("the calendar link card", () => {
     await render(<CalendarLinkCard hasLink={false} />);
     await fireEvent.press(screen.getByLabelText("Get calendar link"));
     await fireEvent.press(await screen.findByLabelText("Open in calendar app"));
-    expect(alert).toHaveBeenCalledWith("Couldn’t open your calendar", "Try again.");
+    expect(alert).toHaveBeenCalledWith("Couldn’t open your calendar", "Try again.", undefined, { cancelable: true });
     expect(everythingLogged()).not.toContain(TOKEN);
     expect(JSON.stringify(alert.mock.calls)).not.toContain(TOKEN);
   });
@@ -106,7 +106,7 @@ describe("the calendar link card", () => {
     await render(<CalendarLinkCard hasLink={false} />);
     await fireEvent.press(screen.getByLabelText("Get calendar link"));
     await fireEvent.press(await screen.findByLabelText("Add on another device"));
-    expect(alert).toHaveBeenCalledWith("Couldn’t share your calendar link", "Try again.");
+    expect(alert).toHaveBeenCalledWith("Couldn’t share your calendar link", "Try again.", undefined, { cancelable: true });
     expect(everythingLogged()).not.toContain(TOKEN);
   });
 

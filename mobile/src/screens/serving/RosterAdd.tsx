@@ -13,6 +13,7 @@ import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
+import { useSearchColors } from "@/ui/searchColors";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 import { Notice } from "./Notice";
@@ -24,6 +25,7 @@ const ROUTE = "/g/[groupId]/group/serving/roster-add";
 export function RosterAdd() {
   const { teamId, name: teamName = "", ask } = useLocalSearchParams<{ teamId: string; name?: string; ask?: string }>();
   const { viewer, group } = useGroup();
+  const searchColors = useSearchColors();
   const { state, reload, refresh } = useLoad(() => backend.servingTeamRoster(viewer, group, teamId), [group.groupId, teamId], ROUTE);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -104,6 +106,7 @@ export function RosterAdd() {
         options={{
           title: teamName ? `Add to ${teamName}` : "Add person",
           headerSearchBarOptions: {
+            ...searchColors,
             placeholder: "Search people to add",
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),

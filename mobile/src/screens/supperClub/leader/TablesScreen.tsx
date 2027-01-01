@@ -1,7 +1,7 @@
 import { getRandomValues } from "expo-crypto";
 import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, Platform, StyleSheet, View } from "react-native";
 
 import { managesSupperClub } from "@/data/supperReads";
 import { useGroup } from "@/member/GroupContext";
@@ -32,7 +32,7 @@ import { useLoad } from "@/shared/useLoad";
 import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
-import { AdaptiveRow } from "@/ui/AdaptiveRow";
+import { AdaptiveRow, useStacked } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { useWide } from "@/ui/ListDetail";
@@ -147,8 +147,11 @@ function confirm(title: string, description: string, action: string, run: () => 
   Alert.alert(title, description, [
     { text: "Cancel", style: "cancel" },
     { text: action, onPress: run },
-  ]);
+  ], { cancelable: true });
 }
+
+/** Opens a menu of `options`. `current` is the value in force, null before there is one; a menu of actions leaves it out. */
+type Choose = (title: string, options: { value: string; label: string }[], pick: (value: string) => void, current?: string | null) => void;
 
 function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: () => void }) {
   const colors = useColors();
@@ -156,6 +159,8 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
   const { viewer, group } = useGroup();
   const router = useRouter();
   const wide = useWide();
+  // At large text the names and the button no longer fit a small phone side by side.
+  const seatUnder = useStacked() && Platform.OS === "android";
   const { rotation, format, published, dates, parties, names, futureDateIds, pastPairs } = setup;
   const [draft, setDraft] = useState<Draft | null>(setup.initialDraft);
   const [saving, setSaving] = useState(false);
@@ -214,15 +219,15 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
     supperSession.wrote(result.notice);
   }
 
-  const choose = (title: string, options: { value: string; label: string }[], pick: (value: string) => void) =>
+  const choose: Choose = (title, options, pick, current) =>
     openMenu(
       title,
-      options.map((o) => ({ label: o.label, run: () => pick(o.value) })),
+      options.map((o) => ({ label: o.label, run: () => pick(o.value), ...(current !== undefined && { selected: o.value === current }) })),
     );
 
   return (
     <>
-      <AdaptiveRow style={styles.actions}>
+      <AdaptiveRow style={styles.actions} wrap>
         <Button
           label={draft ? "Shuffle again" : "Shuffle"}
           disabled={busy || parties.length === 0}
@@ -274,6 +279,10 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
                   room.map((t) => ({ value: t.key, label: `Table ${number(t)} (${freeSeats(t, byId, tableSize.max, future, held)} free)` })),
                   (key) => void save(seatParty(draft, party.id, key)),
                 );
+              const seatButton =
+                room.length > 0 ? (
+                  <Button kind="plain" label="Seat at" disabled={busy} onPress={seat} testID={`seat-${party.id}`} style={seatUnder && styles.under} />
+                ) : undefined;
               const detail = [dateId ? dateLabel.get(dateId) : null, room.length === 0 ? "No table has room for them." : null]
                 .filter(Boolean)
                 .join("\n");
@@ -285,11 +294,7 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
                   disabled={busy}
                   onPress={room.length > 0 ? seat : undefined}
                   accessibilityHint={room.length > 0 ? "Chooses a table to seat them at" : undefined}
-                  trailing={
-                    room.length > 0 ? (
-                      <Button kind="plain" label="Seat at" disabled={busy} onPress={seat} testID={`seat-${party.id}`} />
-                    ) : undefined
-                  }
+                  {...(seatUnder ? { below: seatButton } : { trailing: seatButton })}
                 />
               );
             })}
@@ -363,7 +368,7 @@ function TableCard({
   busy: boolean;
   wide: boolean;
   save: (next: Draft) => void;
-  choose: (title: string, options: { value: string; label: string }[], pick: (value: string) => void) => void;
+  choose: Choose;
   say: (kind: "success" | "error", text: string) => void;
   addHosting: (partyId: string) => void;
 }) {
@@ -466,7 +471,7 @@ function TableCard({
                   detail={standIn ? names[standIn] : "Choose a host"}
                   disabled={busy}
                   onPress={() =>
-                    choose(`Host on ${date}`, standIns, (partyId) => save(setTableHost(draft, t.key, partyId, h.rotationDateId)))
+                    choose(`Host on ${date}`, standIns, (partyId) => save(setTableHost(draft, t.key, partyId, h.rotationDateId)), standIn)
                   }
                 />
               </RowGroup>
@@ -518,8 +523,11 @@ function TableCard({
               detail={pick.partyId ? (names[pick.partyId] ?? "") : "Choose a host"}
               disabled={busy}
               onPress={() =>
-                choose(pick.label, hostItems, (partyId) =>
-                  save(pick.dateIds.reduce((d, dateId) => setTableHost(d, t.key, partyId, dateId), draft)),
+                choose(
+                  pick.label,
+                  hostItems,
+                  (partyId) => save(pick.dateIds.reduce((d, dateId) => setTableHost(d, t.key, partyId, dateId), draft)),
+                  pick.partyId,
                 )
               }
               testID={pick.id}
@@ -537,6 +545,7 @@ const useStyles = themedStyles((colors) =>
     actions: { gap: space.md },
     columns: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
     card: { gap: space.md },
+    under: { alignSelf: "flex-start" },
     half: { flexBasis: "48%", flexGrow: 1 },
     cantHost: {
       gap: space.sm,

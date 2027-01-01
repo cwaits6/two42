@@ -13,10 +13,13 @@ import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { managesLessons } from "./lessonRules";
 import { lessonSession } from "./lessonSession";
@@ -36,6 +39,10 @@ function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSer
   const busy = pending !== null;
   // The header button stays live for a tap that lands before it shows as disabled.
   const sending = useRef(false);
+  const title = series ? "Edit series" : "Add series";
+
+  useFormBack(busy ? stay : null);
+  useReadOutOnAndroid(failure);
 
   async function submit() {
     if (sending.current) return;
@@ -63,7 +70,7 @@ function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSer
     Alert.alert(`Delete ${series.name}?`, "Its lessons stay, but no longer belong to a series.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete series", style: "destructive", onPress: () => void remove(series.id) },
-    ]);
+    ], { cancelable: true });
   }
 
   async function remove(id: string) {
@@ -86,7 +93,7 @@ function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSer
 
   return (
     <>
-      <Stack.Screen options={{ title: series ? "Edit series" : "Add series", gestureEnabled: !busy }} />
+      <Stack.Screen options={{ title, gestureEnabled: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={() => router.back()}>
           Cancel
@@ -103,6 +110,7 @@ function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSer
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         <Text variant="callout" color={colors.muted}>
           {`Posting to ${group.name}`}
         </Text>
@@ -178,15 +186,17 @@ export function SeriesForm({ id, fromSeriesPage = false }: { id?: string; fromSe
     [group.groupId, id ?? null, manages],
     "/g/[groupId]/lessons/series/[id]/edit",
   );
+  const title = id ? "Edit series" : "Add series";
   const ready = state.status === "ready" && manages && (!id || !!state.data);
   if (state.status === "ready" && ready) return <Form series={state.data} fromSeriesPage={fromSeriesPage} />;
   return (
     <>
-      <Stack.Screen options={{ title: id ? "Edit series" : "Add series" }} />
+      <Stack.Screen options={{ title }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {state.status === "loading" ? <Loading rows={2} label="Loading the series" /> : null}
         {state.status === "failed" ? <Failed what="this series" reference={state.reference} onRetry={reload} /> : null}
         {state.status === "ready" ? (

@@ -27,10 +27,13 @@ import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { canEditLesson, managesLessons } from "./lessonRules";
 import { lessonSession } from "./lessonSession";
@@ -56,6 +59,8 @@ function AddSeriesFields({
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useReadOutOnAndroid(failure);
 
   async function add() {
     if (saving) return;
@@ -139,6 +144,9 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
     if (key in errors) setErrors((prev) => ({ ...prev, [key]: undefined }));
   };
 
+  useFormBack(busy ? stay : null);
+  useReadOutOnAndroid(failure);
+
   async function submit() {
     if (sending.current || seriesSaving) return;
     const found = validateLesson(draft);
@@ -166,7 +174,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
     Alert.alert(`Delete ${lesson.title}?`, "Its recording link and lesson summary go with it. This can't be undone.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete lesson", style: "destructive", onPress: () => void remove(lesson.id) },
-    ]);
+    ], { cancelable: true });
   }
 
   async function remove(id: string) {
@@ -187,11 +195,12 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
     back(landsOn);
   }
 
+  const title = lesson ? "Edit lesson" : "Add lesson";
   const dateOn = draft.lecture_date !== "";
   return (
     <>
       {/* Closed mid-save, the save's own close would then dismiss the screen underneath. */}
-      <Stack.Screen options={{ title: lesson ? "Edit lesson" : "Add lesson", gestureEnabled: !busy }} />
+      <Stack.Screen options={{ title, gestureEnabled: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={() => router.back()}>
           Cancel
@@ -203,6 +212,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         <Text variant="callout" color={colors.muted}>
           {`Posting to ${group.name}`}
         </Text>
@@ -340,6 +350,7 @@ export function LessonForm({ id, series }: { id?: string; series?: string }) {
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {state.status === "loading" ? <Loading rows={2} label="Loading the lesson form" /> : null}
         {state.status === "failed" ? (
           <Failed what={id ? "this lesson" : "the series list"} reference={state.reference} onRetry={reload} />

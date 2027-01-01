@@ -22,6 +22,6 @@ export async function watchLesson(recording: Exclude<Recording, { kind: "none" }
     await WebBrowser.openBrowserAsync(recording.url, { controlsColor: palette[scheme].clayText });
   } catch (error) {
     logWarn("Lesson recording could not be opened", error, { route: "/g/[groupId]/lessons/[id]" });
-    Alert.alert("Couldn't open the recording", "Check your connection and try again.");
+    Alert.alert("Couldn't open the recording", "Check your connection and try again.", undefined, { cancelable: true });
   }
 }

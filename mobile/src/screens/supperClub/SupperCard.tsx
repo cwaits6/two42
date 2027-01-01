@@ -110,6 +110,7 @@ export function SupperCard({ card, read }: { card: SupperCardView; read: object 
         { text: "Cancel", style: "cancel" },
         { text: "Can't host", onPress: () => void setHostUnavailable(true) },
       ],
+      { cancelable: true },
     );
   }
 

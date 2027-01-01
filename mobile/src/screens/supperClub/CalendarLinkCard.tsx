@@ -48,7 +48,7 @@ export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
     Alert.alert(CALENDAR_LINK.resetTitle, CALENDAR_LINK.resetDescription, [
       { text: "Cancel", style: "cancel" },
       { text: CALENDAR_LINK.reset, style: "destructive", onPress: () => void makeLink(CALENDAR_LINK.resetDone) },
-    ]);
+    ], { cancelable: true });
   }
 
   // The failure never names the link: it carries the token.
@@ -59,7 +59,7 @@ export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
     } catch {
       logWarn(`${SOURCE.name} could not be opened`, undefined, { route: SOURCE.route });
       if (Platform.OS === "android") setNoApp(true);
-      else Alert.alert("Couldn’t open your calendar", "Try again.");
+      else Alert.alert("Couldn’t open your calendar", "Try again.", undefined, { cancelable: true });
     }
   }
 

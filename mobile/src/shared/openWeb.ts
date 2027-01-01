@@ -76,6 +76,6 @@ export async function openWeb(pathOrUrl: string): Promise<void> {
     await openInApp(url);
   } catch (error) {
     logWarn("Web page could not be opened", error, { route: "/web" });
-    Alert.alert("Couldn't open the page", "Check your connection and try again.");
+    Alert.alert("Couldn't open the page", "Check your connection and try again.", undefined, { cancelable: true });
   }
 }
