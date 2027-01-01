@@ -32,6 +32,8 @@ image=$("$HERE/run-android.sh" --image)
 mkdir -p "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" "$ANDROID_HOME/${image//;//}"
 : >"$tmp/app.apk"
 export STAND_IN="$tmp"
+# A change of phone is watched for a system box this long; the tests that need it set it.
+export ANDROID_SETTLE=0
 
 # A phone that has booted, of the size SIZE and density DENSITY. "emu kill"
 # ends the run's own emulator. $tmp/others lists emulators running before it,
@@ -59,9 +61,23 @@ case "$*" in
   *"wm size reset"*) rm -f "$STAND_IN/size" ;;
   *"wm density reset"*) rm -f "$STAND_IN/density" ;;
   *"wm size "*) [ -n "${NO_RESIZE:-}" ] || echo "Override size: ${!#}" >"$STAND_IN/size" ;;
-  *"wm density "*) echo "Override density: ${!#}" >"$STAND_IN/density" ;;
+  *"wm density "*)
+    [ -z "${BOX_ON_RESIZE:-}" ] || : >"$STAND_IN/box"
+    echo "Override density: ${!#}" >"$STAND_IN/density"
+    ;;
   *"wm size") echo "Physical size: ${SIZE:-1080x2400}"; cat "$STAND_IN/size" 2>/dev/null || true ;;
   *"wm density") echo "Physical density: ${DENSITY:-420}"; cat "$STAND_IN/density" 2>/dev/null || true ;;
+  *"dumpsys window windows"*)
+    echo "  Window #1 Window{1a2b u0 app.two42.mobile/app.two42.mobile.MainActivity}:"
+    [ ! -f "$STAND_IN/box" ] || echo "  Window #2 Window{3c4d u0 Application Not Responding: system}:"
+    ;;
+  *"cat /sdcard/window.xml"*)
+    [ ! -f "$STAND_IN/box" ] || echo '<hierarchy><node resource-id="android:id/aerr_close" bounds="[50,660][670,756]" /><node text="Wait" resource-id="android:id/aerr_wait" bounds="[50,756][670,852]" /></hierarchy>'
+    ;;
+  *"input tap "*)
+    echo "${*: -2}" >>"$STAND_IN/taps"
+    [ "${*: -2}" != "360 804" ] || [ -n "${BOX_STAYS:-}" ] || rm -f "$STAND_IN/box"
+    ;;
   *"put system font_scale"*) echo "${!#}" >>"$STAND_IN/scales" ;;
   *" push "*) echo "$4 $5" >>"$STAND_IN/pushed"; exit "${PUSH_STATUS:-0}" ;;
   *" install "*) exit "${INSTALL_STATUS:-0}" ;;
@@ -92,6 +108,8 @@ if [ -z "${NO_SHOT:-}" ]; then
   : >"$dir/run/takeScreenshot/$shot.png"
 fi
 [ -z "${HANG:-}" ] || exec sleep 60
+[ ! -f "$STAND_IN/box" ] || { echo covered >>"$STAND_IN/covered"; exit 1; }
+[ -z "${BOX_IN_TRY:-}" ] || [ "$(grep -c . "$STAND_IN/tries")" != "$BOX_IN_TRY" ] || : >"$STAND_IN/box"
 set -- $MAESTRO
 shift $(($(grep -c . "$STAND_IN/tries") - 1))
 exit "$1"
@@ -109,7 +127,7 @@ export XDG_CACHE_HOME="$tmp/cache"
 # Runs the tab flow and the groups in GROUPS_TOO with the stand-ins: the exit
 # status in $status.
 run() {
-  rm -rf "$tmp/out" "$tmp/tries" "$tmp/scales" "$tmp/screens" "$tmp/size" "$tmp/density" "$tmp/emulator.pid"
+  rm -rf "$tmp/out" "$tmp/tries" "$tmp/scales" "$tmp/screens" "$tmp/size" "$tmp/density" "$tmp/emulator.pid" "$tmp/box" "$tmp/taps" "$tmp/covered"
   : >"$tmp/tries"
   status=0
   "$tmp/maestro/run-android.sh" --groups "tabs ${GROUPS_TOO:-}" "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
@@ -154,6 +172,9 @@ clean "after a failure"
 MAESTRO="0 0" NO_SHOT=1 run
 check "a flow that leaves no screenshots fails the run" "1 2" "$status $(said 'flow passed but left no screenshots')"
 
+BOX_IN_TRY=1 MAESTRO="1 0" run
+check "a system box that came up in the first try is closed before the second" "0 2 1" "$status $(tries) $(said "pixel-8-default: closing the box that says system isn't responding")"
+
 # A run marked largest has the largest text size, and the run after it does not.
 printf '%s\n' "largest|large-check|tabs.yaml|" "pr|after-large-check|tabs.yaml|" >"$tmp/maestro/groups/990-large-check.txt"
 GROUPS_TOO=large-check MAESTRO="0 0 0" run
@@ -169,6 +190,15 @@ check "only a run on the small phone has its screen" "0 - - 720x1280@320 -" "$st
 GROUPS_TOO=small-check NO_RESIZE=1 MAESTRO="0 0 0" run
 check "a screen that can't be set fails the run, its flow unstarted" "1 3 2" \
   "$status $(tries) $(said 'small-phone-first: could not set the size of the screen')"
+# A box over the app, as the system shows when it stops answering.
+closing="closing the box that says system isn't responding"
+taps() { grep -c . "$tmp/taps" 2>/dev/null || true; }
+GROUPS_TOO=small-check BOX_ON_RESIZE=1 MAESTRO="0 0 0 0" run
+check "a system box a change of phone brings up is closed with Wait before the flow" "0 4 1 360 804" \
+  "$status $(tries) $(said "small-phone-first: $closing") $(cat "$tmp/taps")"
+GROUPS_TOO=small-check BOX_ON_RESIZE=1 BOX_STAYS=1 MAESTRO="0 0 0 0" run
+check "one that stays open fails the run and is named" "1 1" \
+  "$status $([ "$(said "small-phone-first: the box that says system isn't responding may still be open")" -ge 2 ] && echo 1 || echo 0)"
 mv "$tmp/extra.txt" "$tmp/maestro/android-extra-runs.txt"
 rm "$tmp/maestro/groups/990-small-check.txt"
 

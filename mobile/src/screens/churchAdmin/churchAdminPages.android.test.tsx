@@ -460,6 +460,11 @@ describe("Edit member's save on Android", () => {
   });
 });
 
+it("lets the example in Add group's name box wrap, and Return still adds no line", async () => {
+  await open("add group");
+  expect(screen.getByTestId("group-name").props).toMatchObject({ multiline: true, submitBehavior: "blurAndSubmit" });
+});
+
 describe("a household menu longer than an Android phone", () => {
   const households = Array.from({ length: 60 }, (_, n) => ({ id: `h${n}`, family_name: `Household ${n}` }));
   const names = households.map((h) => h.family_name);

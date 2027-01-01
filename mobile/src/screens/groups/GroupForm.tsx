@@ -2,6 +2,7 @@ import { Stack, useRouter } from "expo-router";
 import { useHoldBack } from "@/screens/churchAdmin/useHoldBack";
 import { Icon } from "@/ui/Icon";
 import { useState } from "react";
+import { Platform } from "react-native";
 
 import { useMember, useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
@@ -192,6 +193,8 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
             maxLength={GROUP_NAME_MAX}
             error={errors.name}
             autoFocus
+            // At the largest text the example is wider than Android's one-line box, which would cut it off.
+            {...(Platform.OS === "android" && { whole: true, submitBehavior: "blurAndSubmit" })}
             testID="group-name"
           />
           <Field

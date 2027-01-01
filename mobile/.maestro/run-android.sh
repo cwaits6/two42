@@ -44,6 +44,10 @@
 #   LABEL|NEW|PHONE|TEXT   the run LABEL again, named NEW, on PHONE (pixel-8 or
 #                          small-phone) at the text size TEXT (default or largest)
 # Blank and # lines are skipped. A held group's extra runs are held with it.
+# Before each try, a system box saying that a program isn't responding is
+# closed with Wait: it covers the app, and stays when the app is started again.
+# A change of phone can bring one up some seconds later, so the script then
+# watches for one for ANDROID_SETTLE seconds, 20 unless set.
 # small-phone is the same emulator drawn at Android Studio's Small Phone size,
 # 720 x 1280 at 320 dpi, which is 360 x 640 dp.
 # The emulator is this run's own: a hand-written Pixel 8 definition in
@@ -479,9 +483,30 @@ done <<<"$runs"
 # answering, the CLI can report the error and never exit.
 limit=900
 phone=pixel-8
+# Closes each system box saying that a program isn't responding, and names the
+# program in devices.txt. One that stays open is left for the flow to fail on.
+close_boxes() {
+  local label=$1 name node bounds left top right bottom
+  for _ in 1 2 3 4 5; do
+    name=$(device dumpsys window windows | sed -n 's/.*Application Not Responding: \([^ }]*\).*/\1/p') || return 0
+    name=${name%%$'\n'*}
+    [ -n "$name" ] || return 0
+    device uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+    node=$(device cat /sdcard/window.xml 2>/dev/null | grep -o '<node[^>]*resource-id="android:id/aerr_wait"[^>]*>') || node=
+    bounds=$(sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' <<<"${node%%$'\n'*}")
+    device rm -f /sdcard/window.xml || true
+    if [ -n "$bounds" ]; then
+      read -r left top right bottom <<<"$bounds"
+      echo "$label: closing the box that says $name isn't responding" | tee -a "$OUT/devices.txt"
+      device input tap "$(((left + right) / 2))" "$(((top + bottom) / 2))" || true
+    fi
+    sleep 1
+  done
+  echo "$label: the box that says $name isn't responding may still be open" | tee -a "$OUT/devices.txt"
+}
 # Draws the emulator as the phone the run LABEL names.
 use_phone() {
-  local want=pixel-8
+  local want=pixel-8 until
   case "$1" in small-phone-*) want=small-phone ;; esac
   [ "$want" != "$phone" ] || return 0
   phone=changing
@@ -494,6 +519,11 @@ use_phone() {
     ! grep -q '^Override' <<<"$(device wm size; device wm density)" || return 1
   fi
   phone=$want
+  until=$(($(date +%s) + ${ANDROID_SETTLE:-20}))
+  while [ "$(date +%s)" -lt "$until" ]; do
+    close_boxes "$1"
+    sleep 2
+  done
 }
 run_once() {
   local label=$1 size=$2 flow=$3 status=0 started shots check files pair scale=1.0 extra=()
@@ -509,6 +539,7 @@ run_once() {
     echo "$label: could not set the text size" | tee -a "$OUT/devices.txt"
     return 1
   fi
+  close_boxes "$label"
   for pair in "$@"; do extra+=(-e "$pair"); done
   if saves_files "$flow"; then device rm -rf '/sdcard/Download/*'; fi
   files="$HERE/downloads/$(basename "$flow" .yaml)"

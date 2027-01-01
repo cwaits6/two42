@@ -259,14 +259,12 @@ appId: app.two42.mobile
       - tapOn:
           id: "settings-prayer-12"
       - extendedWaitUntil:
-          visible:
-            id: "android:id/alertTitle"
+          visible: "Delete prayer requests after 1 year\\?"
           timeout: 10000
       - takeScreenshot: ${SHOT}-31-prayer-confirm
       - back
       - extendedWaitUntil:
-          notVisible:
-            id: "android:id/alertTitle"
+          notVisible: "Delete prayer requests after 1 year\\?"
           timeout: 10000
       # Edit's questions, from the Church admin page.
       - runFlow: steps/back.yaml

@@ -498,6 +498,10 @@ demo app, with the same demo data and no database, and takes no macOS runner.
   light, in dark and at the largest text. A group's extra runs come with it in
   CI and in `npm run android:check -- church-admin-largest-text`. Look through
   the screenshots: a flow cannot tell that a text is cut off.
+- **A system box over the app.** Before each try `run-android.sh` closes, with
+  Wait, a system box saying that a program isn't responding, and names the
+  program in `devices.txt`. After it changes the phone's size it watches 20
+  seconds for one; `ANDROID_SETTLE` sets another number.
 - **A file a flow chooses from the phone** is in `.maestro/downloads/<flow>/`.
   `run-android.sh` puts that folder's files in the emulator's Downloads before
   the flow: `church-admin-members.yaml` imports `new-members.csv` from there. A
