@@ -16,6 +16,8 @@ import { drawn, drawnNow } from "./firstRunPages.testkit";
 import { shell } from "./groupPages.mocks";
 import { answering, failing, groupPage, GROUP_PAGES, opened, signedIn, waiting, type GroupPage } from "./groupPages.testkit";
 import { LinkedText } from "./serving/LinkedText";
+import { Notice as ServingNotice } from "./serving/Notice";
+import { Notice as SupperNotice } from "./supperClub/Notice";
 
 type Dialog = DatePickerDialogProps | TimePickerDialogProps;
 let mockDialog: { step: "date" | "time"; props: Dialog } | null = null;
@@ -143,16 +145,13 @@ const onlyIn = (scheme: "light" | "dark") => {
 const PAGES = GROUP_PAGES.filter(([, page]) => !page.part);
 const PARTS = GROUP_PAGES.filter(([, page]) => page.part);
 
-/** The check on a chosen light color is Espresso in either mode: the color under it is the team's, not the mode's. */
-const ON_A_COLOR: Record<string, string[]> = { "Add team": [palette.light.espresso], "Edit team": [palette.light.espresso] };
-
-describe.each(PAGES)("the Android %s page", (name, page) => {
+describe.each(PAGES)("the Android %s page", (_name, page) => {
   it("draws in dark with none of the light colors, in every state", async () => {
     mode.mockReturnValue("dark");
     await eachState(page, (state) => {
       const lines = drawnNow();
       const light = onlyIn("light").filter((color) => lines.includes(color));
-      expect(light.filter((color) => !ON_A_COLOR[name]?.includes(color)).map((color) => [state, color])).toEqual([]);
+      expect(light.map((color) => [state, color])).toEqual([]);
       expect(lines).toContain(palette.dark.paper);
     });
   });
@@ -310,6 +309,23 @@ describe("the choice in force", () => {
     await fireEvent.press(screen.getAllByLabelText(/^Actions for /)[0]);
     expect(sheet()).not.toHaveProperty("selectedIndex");
   });
+
+  it("is marked on the stand-in of a table with one host, once there is one", async () => {
+    const element = await opened(groupPage("Tables"));
+    const read = JSON.parse(JSON.stringify(await backend.supperTables(signedIn.viewer, signedIn.group, shell.params.rotationId)));
+    read.rotation.format = "same_table_one_host";
+    read.data.suppers[1].host_unavailable = true;
+    const held = answering("supperTables", read);
+    const save = wrote("supperDraftSave").mockResolvedValue({ ok: true });
+    await drawn(element);
+    await press(/^Host on Tuesday, December 22/);
+    expect(marked()).toBeUndefined();
+    const [standIn] = sheet().options;
+    await choose(standIn);
+    await press(/^Host on Tuesday, December 22/);
+    expect(marked()).toBe(standIn);
+    for (const spy of [held, save]) spy.mockRestore();
+  });
 });
 
 describe("the system Back", () => {
@@ -334,6 +350,8 @@ describe("the system Back", () => {
     expect(byBack[0]).toBe(question);
     expect(byBack.slice(0, 2)).toEqual(byCancel.slice(0, 2));
     expect(byBack[2].map((button: { text: string }) => button.text)).toEqual(byCancel[2].map((button: { text: string }) => button.text));
+    // Android ignores Back on a question without this.
+    expect([byBack[3], byCancel[3]]).toEqual([{ cancelable: true }, { cancelable: true }]);
     expect(shell.router.back).toHaveBeenCalledTimes(1);
     await act(async () => byBack[2].find((button: { style: string }) => button.style === "destructive").onPress());
     expect(shell.router.back).toHaveBeenCalledTimes(2);
@@ -360,6 +378,21 @@ describe("the system Back", () => {
     saving.mockRestore();
   });
 
+  it("closes only the request's own page when it posts after Back closed that page", async () => {
+    let answer = (_result: { ok: true }) => {};
+    const post = wrote("addPrayerRequest").mockImplementation(() => new Promise((done) => (answer = done)));
+    for (const closed of [false, true]) {
+      shell.router.back.mockClear();
+      await open("Add request");
+      await fireEvent.changeText(screen.getByLabelText("Request"), "Please pray for us");
+      await fireEvent.press(screen.getByTestId("prayer-post"));
+      if (closed) await screen.unmount();
+      await act(async () => answer({ ok: true }));
+      expect(shell.router.back).toHaveBeenCalledTimes(closed ? 0 : 1);
+    }
+    post.mockRestore();
+  });
+
   it.each([
     "Add request", "Add lesson", "Edit lesson", "Add series", "Edit series", "Add fund", "Edit fund as its recipient", "Request a group", "Supper club sign-up",
     "Supper club waitlist", "What guests bring", "Move supper", "Change length", "Add rotation", "Add date", "Sign someone up", "Hosting details",
@@ -382,6 +415,7 @@ describe("a question", () => {
     ["a team", groupPage("Edit team"), async () => press("Delete team"), "Delete Serving Team?", "4 members will be taken off this team.", ["Cancel", "Delete team"]],
     ["hosting", own, async () => press("Can't host this supper"), "Can't host this supper?", "The leader is told and finds another host, moves the supper or moves the guests. Your table hears once it's sorted.", ["Cancel", "Can't host"]],
     ["withdrawing", own, async () => press("Withdraw from this rotation"), "Withdraw from this rotation?", "Your seats at suppers still to come are freed. Suppers that have happened keep you.", ["Cancel", "Withdraw from this rotation"]],
+    ["the calendar link", own, async () => (await press("Get calendar link"), press("Reset link")), "Reset your calendar link?", "Your old link stops working, and calendars using it lose your suppers. You'll get a new link to add.", ["Cancel", "Reset link"]],
     ["a rotation", groupPage("Rotation"), async () => press("End rotation"), "End this rotation?", "Members keep seeing their tables. Replies and moves stop, and nobody is told about suppers any more. An email already on its way when you end the rotation can still arrive. This can't be undone.", ["Cancel", "End rotation"]],
     ["a rotation's date", groupPage("Rotation taking sign-ups"), async () => (await fireEvent.press(screen.getAllByLabelText(/^Actions for /)[0]), choose("Delete date")), "Delete this date?", "It comes off the rotation's dates.", ["Cancel", "Delete date"]],
     ["the tables", groupPage("Tables"), async () => press("Shuffle again"), "Shuffle published tables again?", "This replaces the draft with new tables. Nothing changes for members until you publish.", ["Cancel", "Shuffle again"]],
@@ -401,6 +435,14 @@ describe("a question", () => {
     expect(options).toEqual({ cancelable: true });
     expect(buttons[0]).toEqual({ text: labels[0], style: "cancel" });
   });
+});
+
+it("lets Back close the message after I'm praying did not save", async () => {
+  const save = wrote("setPraying").mockResolvedValue({ ok: false, message: "It was refused." });
+  await open("Prayer");
+  await fireEvent.press(screen.getAllByText("I’m praying")[0]);
+  expect(asked.mock.calls).toEqual([["Not saved", "It was refused.", undefined, { cancelable: true }]]);
+  save.mockRestore();
 });
 
 it("opens a comment's menu from its button, and asks before a comment is deleted", async () => {
@@ -550,6 +592,8 @@ describe("TalkBack", () => {
     ["Change length", "supperLength", "Save length", async () => {}],
     ["Edit rotation", "supperRotationSave", "Save", async () => {}],
     ["Add date", "supperDateAdd", "Add date", async () => {}],
+    ["Supper club sign-up", "supperSignUp", "Sign up", async () => {}],
+    ["Supper club waitlist", "supperJoinWaitlist", "Join", async () => {}],
   ])("reads once why %s did not save", async (name, write, button, fill) => {
     const saving = wrote(write).mockResolvedValue(refused);
     await open(name);
@@ -560,6 +604,25 @@ describe("TalkBack", () => {
     expect(screen.getByText(words[0])).toBeTruthy();
     expect(drawnNow()).not.toContain("accessibilityLiveRegion");
     saving.mockRestore();
+  });
+
+  it("reads once why a series added inside the lesson form did not save", async () => {
+    const saving = wrote("addSeries").mockResolvedValue(refused);
+    await open("Add lesson");
+    await fireEvent.press(screen.getByTestId("lesson-open-add-series"));
+    await type("lesson-new-series-name", "Ruth")();
+    await fireEvent.press(screen.getByTestId("lesson-new-series-add"));
+    expect(await spoken()).toEqual(["It was refused."]);
+    saving.mockRestore();
+  });
+
+  it.each([
+    ["Serving", () => <ServingNotice result={{ ok: true, message: "You're signed up." }} />],
+    ["Supper club", () => <SupperNotice notice={{ kind: "success", text: "You're signed up." }} />],
+  ])("reads the result notice on %s once", async (_name, notice) => {
+    await drawn(notice());
+    expect(await spoken()).toEqual(["You're signed up."]);
+    expect(drawnNow()).not.toContain("accessibilityLiveRegion");
   });
 
   it("reads what joining a group came to", async () => {
@@ -594,6 +657,20 @@ it.each(["Prayer", "Add person", "a person to receive a fund"])("gives the searc
   await open(name);
   const { espresso, muted, clayText } = palette.dark;
   expect(shell.options.headerSearchBarOptions ?? shell.search).toMatchObject({ textColor: espresso, hintTextColor: muted, headerIconColor: clayText });
+});
+
+it.each(["Request", "a series", "Rotation"])("gives the top bar menu of %s the dark mode's colors", async (name) => {
+  mode.mockReturnValue("dark");
+  await open(name);
+  const { espresso, paper } = palette.dark;
+  expect(screen.getByTestId("toolbar-right").props).toMatchObject({ tintColor: espresso, backgroundColor: paper });
+});
+
+it("rings the chosen color of a team in the dark mode's color", async () => {
+  mode.mockReturnValue("dark");
+  await open("Add team");
+  const ringed = screen.getByLabelText("Clay").queryAll((view) => styleOf(view).borderWidth === 3);
+  expect(ringed.map((view) => styleOf(view).borderColor)).toEqual([palette.dark.espresso]);
 });
 
 it.each(["Sign up sheet", "Change sheet", "Switch group"])("keeps the end of %s above the navigation bar", async (name) => {

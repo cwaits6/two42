@@ -1,4 +1,4 @@
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -6,6 +6,7 @@ import type { PrayerAudience } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { prayerPost } from "@/screens/prayerRules";
 import { backend } from "@/services";
+import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -20,7 +21,7 @@ const MAX_LENGTH = 2000;
 
 export default function AddPrayerRequest() {
   const { viewer, group } = useGroup();
-  const router = useRouter();
+  const backWhileOpen = useBackWhileOpen();
   const [body, setBody] = useState("");
   const [anonymous, setAnonymous] = useState(false);
   const [shareWith, setShareWith] = useState<PrayerAudience>("group");
@@ -47,7 +48,7 @@ export default function AddPrayerRequest() {
     const draft = prayerPost(anonymous, shareWith, team);
     const result = await backend.addPrayerRequest(group.groupId, text, draft.anonymous, draft.shareWith);
     setBusy(false);
-    if (result.ok) router.back();
+    if (result.ok) backWhileOpen();
     else setError(result.message);
   }
 
@@ -90,7 +91,7 @@ export default function AddPrayerRequest() {
           onChange={setAnonymous}
           disabled={toTeam || busy}
         />
-        <Button label="Post request" busy={busy} disabled={state.status !== "ready"} onPress={post} testID="prayer-post" />
+        <Button label="Post request" busy={busy} disabled={state.status !== "ready"} onPress={() => void post()} testID="prayer-post" />
       </Screen>
     </>
   );

@@ -38,7 +38,8 @@ function ToolbarMenu({ children, hidden, ...rest }: { children?: ReactNode; hidd
 }
 
 const Toolbar = Object.assign(
-  ({ children, placement }: { children?: ReactNode; placement?: string }) => createElement(View, { testID: `toolbar-${placement}` }, children),
+  ({ children, placement, ...rest }: { children?: ReactNode; placement?: string }) =>
+    createElement(View, { testID: `toolbar-${placement}`, ...rest }, children),
   { Button: ToolbarButton, Menu: ToolbarMenu, MenuAction: ToolbarButton, View: () => null },
 );
 
