@@ -96,7 +96,10 @@ export type GroupPage = {
   part?: boolean;
 };
 
-const at = (Page: ComponentType) => () => createElement(Page);
+const at = (Page: ComponentType) =>
+  function page() {
+    return createElement(Page);
+  };
 const team = (teamId = DEMO_SERVING_TEAM) => () => ({ teamId });
 const supper = () => ({ supperId: DEMO_SUPPER.nextSupper });
 const rotation = (rotationId = DEMO_SUPPER.rotationA) => () => ({ rotationId });

@@ -2,7 +2,9 @@ import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
@@ -41,6 +43,8 @@ export function CommentThread({
   testID: string;
   children?: ReactNode;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.thread}>
       {comments.length === 0 ? (
@@ -75,6 +79,8 @@ export function CommentThread({
 }
 
 function CommentMenu({ items, testID }: { items: CommentMenuItem[]; testID: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   const options = [...items.map((item) => item.label), "Cancel"];
   return (
     <Pressable
@@ -94,6 +100,8 @@ function CommentMenu({ items, testID }: { items: CommentMenuItem[]; testID: stri
 }
 
 function Badge({ label }: { label: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.badge}>
       <Text variant="caption" color={colors.subtle}>
@@ -131,6 +139,7 @@ export function CommentForm({
   inputTestID?: string;
   postTestID?: string;
 }) {
+  const styles = useStyles();
   const [body, setBody] = useState(initialBody);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -173,17 +182,19 @@ export function CommentForm({
   );
 }
 
-const styles = StyleSheet.create({
-  thread: { gap: space.md },
-  comment: { gap: space.xs, padding: space.md, borderRadius: radius.md, backgroundColor: colors.paper },
-  meta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-  badge: {
-    paddingHorizontal: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-  },
-  form: { gap: space.sm, paddingTop: space.sm },
-  more: { width: 48, height: 48, marginLeft: "auto", marginVertical: -space.sm, alignItems: "center", justifyContent: "center" },
-  pressed: { opacity: 0.6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    thread: { gap: space.md },
+    comment: { gap: space.xs, padding: space.md, borderRadius: radius.md, backgroundColor: colors.paper },
+    meta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+    badge: {
+      paddingHorizontal: space.sm,
+      borderRadius: radius.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+    },
+    form: { gap: space.sm, paddingTop: space.sm },
+    more: { width: 48, height: 48, marginLeft: "auto", marginVertical: -space.sm, alignItems: "center", justifyContent: "center" },
+    pressed: { opacity: 0.6 },
+  }),
+);

@@ -6,8 +6,11 @@
 # Screenshots land in OUT/screenshots; devices.txt records the emulator, the
 # list of skipped steps and held groups, the flows chosen and the seconds each
 # try took.
+# With --small, the emulator is a small phone instead, Android Studio's Small
+# Phone (720 x 1280 at 320 dpi, so 360 x 640 dp): the same runs, labelled
+# small-phone. CI never asks for it.
 # The runs are run-devices.sh's own: this script asks it for its --dry-run
-# list with the same selection and relabels each line for the Pixel 8, so a
+# list with the same selection and relabels each line for the phone, so a
 # group, a path row or a role is written once, for both phones.
 # - With --changed FILE [--added FILE], the groups a pull request's changed
 #   paths call for.
@@ -36,9 +39,9 @@
 # A flow that runs steps/save-shared-file.yaml needs a file app, so
 # android-file-app.sh installs one when such a flow is chosen, and the
 # emulator's Downloads are emptied before each try of one.
-# The emulator is this run's own: a hand-written Pixel 8 definition in
-# OUT.avd, beside OUT so that it is never uploaded with the screenshots,
-# named ANDROID_PREFIX-pixel-8 (ANDROID_PREFIX is ci unless set),
+# The emulator is this run's own: a hand-written definition in OUT.avd, beside
+# OUT so that it is never uploaded with the screenshots, named
+# ANDROID_PREFIX-pixel-8 or -small-phone (ANDROID_PREFIX is ci unless set),
 # started without a window and deleted when the run ends, passes, fails or is
 # stopped. No emulator in ~/.android/avd is read, started or changed. One left
 # by a killed run with the same prefix is stopped first.
@@ -47,8 +50,8 @@
 # checks and prints the list.
 # Needs ANDROID_HOME with the emulator, platform-tools and the system image
 # named below, and maestro on PATH.
-# Usage: run-android.sh [--changed FILE [--added FILE] | --groups NAMES] [--shard K/N] APK OUT
-#        run-android.sh [--changed FILE [--added FILE] | --groups NAMES] [--shard K/N] --dry-run
+# Usage: run-android.sh [--small] [--changed FILE [--added FILE] | --groups NAMES] [--shard K/N] APK OUT
+#        run-android.sh [--small] [--changed FILE [--added FILE] | --groups NAMES] [--shard K/N] --dry-run
 #        run-android.sh [--changed FILE [--added FILE] | --groups NAMES] --parts N
 #        run-android.sh --holds
 #        run-android.sh --image
@@ -63,6 +66,13 @@ case "$(uname -m)" in
 esac
 IMAGE="system-images;android-$API;google_apis;$ABI"
 
+slug=pixel-8
+phone="a Pixel 8"
+hw_name=pixel_8
+width=1080
+height=2400
+dpi=420
+
 selection=()
 shard=
 parts=
@@ -71,6 +81,15 @@ holds_only=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --changed | --added | --groups) selection+=("$1" "$2"); shift 2 ;;
+    --small)
+      slug=small-phone
+      phone="a small phone"
+      hw_name=small_phone
+      width=720
+      height=1280
+      dpi=320
+      shift
+      ;;
     --shard) shard=$2; shift 2 ;;
     --parts) parts=$2; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
@@ -83,7 +102,6 @@ done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOLDS="$HERE/android-holds.txt"
 SECONDS_LIST="$HERE/android-minutes.txt"
-slug=pixel-8
 
 fail() {
   echo "run-android.sh: $1" >&2
@@ -179,7 +197,8 @@ group_of() {
 }
 
 # run-devices.sh's own runs for the selection, less the ones Android leaves
-# out, relabelled. Its notes come on standard error and are passed on.
+# out, relabelled for the phone. Its notes come on standard error and are
+# passed on.
 runs=
 left_out=
 list=$("$HERE/run-devices.sh" "${selection[@]}" --dry-run) || exit $?
@@ -242,7 +261,7 @@ if $dry_run; then
   exit 0
 fi
 
-[ $# -eq 2 ] || fail "usage: run-android.sh [--changed FILE [--added FILE] | --groups NAMES] [--shard K/N] APK OUT"
+[ $# -eq 2 ] || fail "usage: run-android.sh [--small] [--changed FILE [--added FILE] | --groups NAMES] [--shard K/N] APK OUT"
 [ -f "$1" ] || fail "there is no APK at $1"
 APK="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 mkdir -p "$2"
@@ -325,7 +344,7 @@ done
 [ -n "$port" ] || fail "no free emulator port from 5580 to 5680"
 serial="emulator-$port"
 
-# A Pixel 8, written out so no tool's device list is needed: the SDK's
+# The phone, written out so no tool's device list is needed: the SDK's
 # avdmanager differs by version, and an SDK without the command-line tools has
 # none.
 rm -rf "$ANDROID_AVD_HOME"
@@ -352,15 +371,15 @@ hw.cpu.arch=$([ "$ABI" = arm64-v8a ] && echo arm64 || echo x86_64)
 hw.cpu.ncore=4
 hw.dPad=no
 hw.device.manufacturer=Google
-hw.device.name=pixel_8
+hw.device.name=$hw_name
 hw.gps=yes
 hw.gpu.enabled=yes
 hw.gpu.mode=$([ "$(uname -s)" = Darwin ] && echo auto || echo swiftshader_indirect)
 hw.initialOrientation=Portrait
 hw.keyboard=yes
-hw.lcd.density=420
-hw.lcd.height=2400
-hw.lcd.width=1080
+hw.lcd.density=$dpi
+hw.lcd.height=$height
+hw.lcd.width=$width
 hw.mainKeys=no
 hw.ramSize=4096
 hw.sdCard=no
@@ -372,7 +391,7 @@ runtime.network.latency=none
 runtime.network.speed=full
 showDeviceFrame=no
 skin.dynamic=no
-skin.name=1080x2400
+skin.name=${width}x$height
 tag.display=Google APIs
 tag.id=google_apis
 vm.heapSize=384
@@ -404,8 +423,8 @@ size=$(device wm size | sed -n 's/^Physical size: //p')
 density=$(device wm density | sed -n 's/^Physical density: //p')
 echo "$slug: Android $(device getprop ro.build.version.release) (API $(device getprop ro.build.version.sdk)), $size at $density dpi, $serial" |
   tee -a "$OUT/devices.txt"
-if [ "$size" != 1080x2400 ] || [ "$density" != 420 ]; then
-  echo "$slug: the emulator is not a Pixel 8's 1080x2400 at 420 dpi" | tee -a "$OUT/devices.txt"
+if [ "$size" != "${width}x$height" ] || [ "$density" != "$dpi" ]; then
+  echo "$slug: the emulator is not $phone's ${width}x$height at $dpi dpi" | tee -a "$OUT/devices.txt"
   exit 1
 fi
 

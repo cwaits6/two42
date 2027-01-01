@@ -1,25 +1,24 @@
-import { useEffect } from "react";
-import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import type { ServingWriteResult } from "@/data/servingBackend";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { useReadOut } from "@/ui/readOut";
 import { Text } from "@/ui/Text";
 
 /** What the last request ended with, read out when it appears. */
 export function Notice({ result }: { result: ServingWriteResult | null }) {
-  // A live region is read out only on Android. The wait lets a closing sign-up sheet finish first,
-  // or VoiceOver drops the announcement.
-  useEffect(() => {
-    if (!result || Platform.OS !== "ios") return;
-    const timer = setTimeout(() => AccessibilityInfo.announceForAccessibility(result.message), 600);
-    return () => clearTimeout(timer);
-  }, [result]);
+  const colors = useColors();
+  const styles = useStyles();
+  useReadOut(result?.message ?? null, result);
   if (!result) return null;
   return (
     <View
       accessible
       accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
+      // Left out on Android, where it could read the words a second time.
+      accessibilityLiveRegion={Platform.OS === "android" ? undefined : "polite"}
       style={[styles.notice, result.ok ? styles.ok : styles.failed]}
       testID="serving-notice"
     >
@@ -30,8 +29,10 @@ export function Notice({ result }: { result: ServingWriteResult | null }) {
   );
 }
 
-const styles = StyleSheet.create({
-  notice: { borderRadius: radius.md, padding: space.lg },
-  ok: { backgroundColor: colors.successTint },
-  failed: { backgroundColor: colors.dangerTint },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    notice: { borderRadius: radius.md, padding: space.lg },
+    ok: { backgroundColor: colors.successTint },
+    failed: { backgroundColor: colors.dangerTint },
+  }),
+);

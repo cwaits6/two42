@@ -1,9 +1,10 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { themedStyles } from "@/theme/themedStyles";
 import { MIN_TARGET, radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 
+import { Icon } from "./Icon";
 import { Text } from "./Text";
 
 /** A row of mutually exclusive choices that wraps at large text sizes instead of clipping. */
@@ -24,6 +25,7 @@ export function Segmented<T extends string>({
     <View style={styles.row} accessibilityRole="tablist">
       {options.map((option) => {
         const chosen = option.value === value;
+        const marked = chosen && Platform.OS === "android";
         return (
           <Pressable
             key={option.value}
@@ -31,9 +33,10 @@ export function Segmented<T extends string>({
             accessibilityState={{ selected: chosen, disabled }}
             disabled={disabled}
             onPress={() => onChange(option.value)}
-            style={[styles.option, chosen && styles.chosen]}
+            style={[styles.option, chosen && styles.chosen, marked && styles.marked]}
           >
-            <Text variant="label" color={chosen ? colors.onEspresso : colors.subtle}>
+            {marked ? <Icon name="check" size={18} tintColor={colors.onEspresso} /> : null}
+            <Text variant="label" color={chosen ? colors.onEspresso : colors.subtle} style={marked ? styles.markedLabel : undefined}>
               {option.label}
             </Text>
           </Pressable>
@@ -54,5 +57,8 @@ const useStyles = themedStyles((colors) =>
       backgroundColor: colors.sunken,
     },
     chosen: { backgroundColor: colors.espresso },
+    marked: { flexDirection: "row", alignItems: "center", gap: space.sm },
+    // Wraps beside the icon; a row lets a long label run past the pill.
+    markedLabel: { flexShrink: 1 },
   }),
 );

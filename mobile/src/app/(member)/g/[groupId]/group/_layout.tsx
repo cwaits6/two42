@@ -1,14 +1,16 @@
 import { Stack } from "expo-router";
 
-import { useStackOptions } from "@/ui/stackOptions";
+import { GROUP_TAB_PAGES, modePageLayoutWith, useTabStackOptions } from "@/member/modePages";
 
 // A page opened from another tab still has the Group tab's list under it.
 export const unstable_settings = { anchor: "index" };
 
+const layout = modePageLayoutWith(GROUP_TAB_PAGES);
+
 export default function TabStack() {
-  const options = useStackOptions();
+  const options = useTabStackOptions(GROUP_TAB_PAGES);
   return (
-    <Stack screenOptions={options}>
+    <Stack screenOptions={options} screenLayout={layout}>
       {/* Edit About is a form with pages of its own, so it opens as a modal holding its own stack. */}
       <Stack.Screen name="about-edit" options={{ presentation: "modal", headerShown: false }} />
       <Stack.Screen

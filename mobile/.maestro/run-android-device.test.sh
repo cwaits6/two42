@@ -65,6 +65,7 @@ ADB
 cat >"$ANDROID_HOME/emulator/emulator" <<'EMULATOR'
 #!/usr/bin/env bash
 echo $$ >"$STAND_IN/emulator.pid"
+cp "$ANDROID_AVD_HOME"/*.avd/config.ini "$STAND_IN/config.ini"
 exec sleep 120
 EMULATOR
 # Ends with the next status in MAESTRO, and leaves a screenshot named for the
@@ -99,7 +100,7 @@ run() {
   rm -rf "$tmp/out" "$tmp/tries" "$tmp/scales" "$tmp/emulator.pid"
   : >"$tmp/tries"
   status=0
-  "$tmp/maestro/run-android.sh" --groups "tabs ${GROUPS_TOO:-}" "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
+  "$tmp/maestro/run-android.sh" ${SMALL:-} --groups "tabs ${GROUPS_TOO:-}" "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
 }
 tries() { grep -c . "$tmp/tries" || true; }
 said() { grep -cF -- "$1" "$tmp/out/devices.txt" || true; }
@@ -168,6 +169,15 @@ clean "after a wrong size"
 
 DENSITY=480 MAESTRO="0" run
 check "another density of phone fails the run before any flow" "1 0" "$status $(tries)"
+
+# The small phone, Android Studio's Small Phone: 360 x 640 dp.
+SIZE=720x1280 DENSITY=320 SMALL=--small MAESTRO="0" run
+check "--small runs the flows on a small phone, under its own name" "0 tabs.yaml SHOT=small-phone-default" "$status $(cat "$tmp/tries")"
+check "its definition is a small phone's" "hw.device.name=small_phone hw.lcd.density=320 hw.lcd.height=1280 hw.lcd.width=720" \
+  "$(grep -E '^hw\.(device\.name|lcd\.)' "$tmp/config.ini" | xargs)"
+clean "after a small phone"
+SMALL=--small MAESTRO="0" run
+check "a Pixel 8 fails a run that asked for a small phone" "1 0" "$status $(tries)"
 
 printf '%s\n' 'emulator-5554 Pixel_8_API_33' 'emulator-5556 ci-pixel-8' >"$tmp/others"
 MAESTRO="0" run
