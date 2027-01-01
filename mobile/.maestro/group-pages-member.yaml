@@ -1,0 +1,13 @@
+# Signs in to the demo build as EMAIL, a member, and takes a screenshot of
+# each page of the Group tab in light mode. Its group runs it at the default and
+# at the largest text size; nothing on them may be cut off at either. SHOT names
+# the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: steps/group-pages-member.yaml
+    env:
+      SHOT: ${SHOT}

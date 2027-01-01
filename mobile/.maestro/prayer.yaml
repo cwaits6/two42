@@ -128,6 +128,30 @@ appId: app.two42.mobile
     visible:
       id: "prayer-comment-delete"
     timeout: 30000
+# Android's own Back closes the request's menu, then the question, and deletes nothing.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Request actions"
+      - extendedWaitUntil:
+          visible: "Delete request"
+          timeout: 30000
+      - back
+      - extendedWaitUntil:
+          notVisible: "Delete request"
+          timeout: 30000
+      - tapOn:
+          id: "prayer-comment-delete"
+      - extendedWaitUntil:
+          visible: "Delete this comment\\?"
+          timeout: 30000
+      - back
+      - extendedWaitUntil:
+          notVisible: "Delete this comment\\?"
+          timeout: 30000
+      - assertVisible:
+          id: "prayer-comment-delete"
 - tapOn:
     id: "prayer-comment-delete"
 - extendedWaitUntil:

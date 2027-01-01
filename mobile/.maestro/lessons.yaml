@@ -29,6 +29,24 @@ appId: app.two42.mobile
             id: "lesson-title"
           timeout: 30000
       - takeScreenshot: ${SHOT}-lessons-1b-add-lesson
+      # Android's own Back leaves the form as Cancel does, without a question.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+            - extendedWaitUntil:
+                visible: "Add"
+                timeout: 30000
+            - tapOn: "Add"
+            - extendedWaitUntil:
+                visible: "Add series"
+                timeout: 30000
+            - tapOn: "Add lesson"
+            - extendedWaitUntil:
+                visible:
+                  id: "lesson-title"
+                timeout: 30000
       - tapOn: "Cancel"
       - extendedWaitUntil:
           visible:

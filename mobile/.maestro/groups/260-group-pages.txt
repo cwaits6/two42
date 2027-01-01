@@ -1,0 +1,11 @@
+# The Group tab's pages: Prayer, Serving, Supper club, Lessons, Give, About and
+# Find a group, as the church admin, who leads the demo group that has them all,
+# and as a member with no permission. Their own groups work through each page in
+# light, so a pull request adds only what those don't show: every page in dark,
+# and at the largest text size.
+full|group-pages-church-admin|group-pages.yaml|admin
+pr|group-pages-church-admin-dark-mode|group-pages-dark.yaml|admin
+largest|group-pages-church-admin-largest-text|group-pages.yaml|admin
+full|group-pages-member|group-pages-member.yaml|member
+pr|group-pages-member-dark-mode|group-pages-member-dark.yaml|member
+largest|group-pages-member-largest-text|group-pages-member.yaml|member

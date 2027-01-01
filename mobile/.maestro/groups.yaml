@@ -183,3 +183,14 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 10
 - takeScreenshot: ${SHOT}-11-switch-group
+# Android's own Back closes the sheet, with the same group still open.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            id: "group-row-.*"
+          timeout: 30000
+      - runFlow: steps/wait-for-tab.yaml

@@ -1,0 +1,397 @@
+# Walks the Group tab's pages as a member with no permission, who is on a team
+# and hosts the next supper, and takes a screenshot of each, with the serving and
+# supper cards on Home. It saves nothing: every form is left with Cancel, and
+# every sheet, menu and dialog with Android's own Back. Each row and button is
+# scrolled into view first, since at the largest text size little fits on a
+# screen. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- scrollUntilVisible:
+    element:
+      id: "next-supper-card"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 40
+- takeScreenshot: ${SHOT}-01-home-supper-card
+- runFlow:
+    file: ../open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-02-group
+- scrollUntilVisible:
+    element:
+      id: "group-prayer"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-prayer"
+- extendedWaitUntil:
+    visible:
+      id: "prayer-add"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-03-prayer
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-serving"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-serving"
+- extendedWaitUntil:
+    visible:
+      id: "serving-team-b0000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-04-serving
+- tapOn:
+    id: "serving-team-b0000000-0000-0000-0000-000000000001"
+- scrollUntilVisible:
+    element:
+      text: "Sign up for .*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-05-team-dates
+# The iPhone closes this sheet with a swipe, and its picture is in serving-supper.yaml.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Sign up for .*"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            text: "Who.s serving .*\\?"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-06-sign-up-sheet
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Who.s serving .*\\?"
+          timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "serving-team-b0000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "serving-team-b0000000-0000-0000-0000-000000000002"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "serving-team-b0000000-0000-0000-0000-000000000002"
+- scrollUntilVisible:
+    element:
+      id: "team-request-ask"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-07-team-to-join
+- scrollUntilVisible:
+    element:
+      id: "team-item-2"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-08-team-files
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "serving-team-b0000000-0000-0000-0000-000000000002"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-serving"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-supper-club"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-supper-club"
+- extendedWaitUntil:
+    visible:
+      id: "supper-5e000000-0000-0000-0000-000000000002"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-09-supper-club
+- scrollUntilVisible:
+    element:
+      text: "Move supper"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    text: "Move supper"
+- scrollUntilVisible:
+    element:
+      id: "supper-move-picker"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-10-move-supper
+# The day, then the time; Back in the second leaves the supper's own date.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "supper-move-picker"
+      - extendedWaitUntil:
+          visible:
+            text: "OK"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-11-move-supper-day
+      - tapOn:
+          text: "OK"
+      - extendedWaitUntil:
+          visible:
+            text: "PM"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-12-move-supper-time
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "PM"
+          timeout: 30000
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "supper-move-picker"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Change length"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    text: "Change length"
+- scrollUntilVisible:
+    element:
+      text: "How long the supper lasts"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-13-change-length
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      text: "How long the supper lasts"
+    timeout: 30000
+# The card can list what guests bring under the same words, above the button.
+- scrollUntilVisible:
+    element:
+      text: "Can.t host this supper"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-14-supper-actions
+- tapOn:
+    text: "What guests bring"
+    below: "Change length"
+- scrollUntilVisible:
+    element:
+      id: "bring-suggest"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-15-what-guests-bring
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "bring-suggest"
+    timeout: 30000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "Can.t host this supper"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          text: "Can.t host this supper"
+      - extendedWaitUntil:
+          visible:
+            text: "Can.t host this supper\\?"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-16-cant-host
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Can.t host this supper\\?"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Calendar link"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 10
+- takeScreenshot: ${SHOT}-17-calendar-link
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-supper-club"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-lessons"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-lessons"
+- scrollUntilVisible:
+    element:
+      id: "view-latest-lesson"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "view-latest-lesson"
+- scrollUntilVisible:
+    element:
+      id: "watch-lesson"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-18-lesson
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "view-latest-lesson"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-lessons"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-give"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-give"
+- extendedWaitUntil:
+    visible:
+      id: "give-fund-.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-19-give
+- scrollUntilVisible:
+    element:
+      id: "give-venmo-amount"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-20-give-venmo
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-give"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "About"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    text: "About"
+- scrollUntilVisible:
+    element:
+      text: "Leadership"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-21-about
+- runFlow: back.yaml
+- runFlow: wait-for-tab.yaml
+- runFlow: open-switcher.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-row-.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-22-switch-group
+- scrollUntilVisible:
+    element:
+      text: "Find a group"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    text: "Find a group"
+- scrollUntilVisible:
+    element:
+      id: "join-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-23-find-a-group
+- scrollUntilVisible:
+    element:
+      id: "add-or-request-group"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "add-or-request-group"
+- scrollUntilVisible:
+    element:
+      id: "group-name"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-24-request-a-group
+- runFlow: keyboard-open.yaml
+- scrollUntilVisible:
+    element:
+      id: "group-meeting"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-25-request-a-group-keyboard
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "group-meeting"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "add-or-request-group"
+    timeout: 30000
