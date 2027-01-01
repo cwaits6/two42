@@ -6,7 +6,8 @@ import type { LessonRead } from "@/data/lessons";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -22,6 +23,7 @@ import { LessonRows } from "./LessonRow";
 import { watchLesson } from "./watchLesson";
 
 function RecordingCard({ recording }: { recording: Recording }) {
+  const colors = useColors();
   if (recording.kind === "none")
     return (
       <Card style={styles.unavailable}>
@@ -56,6 +58,7 @@ export function LessonBody({
   /** Edit lesson under the heading, for whoever may edit it where the header isn't the lesson's own. */
   onEdit?: () => void;
 }) {
+  const colors = useColors();
   const { lesson, series } = read;
   const page = lessonPage(read);
   return (
@@ -115,7 +118,7 @@ export function LessonBody({
 
       {series && page.more.length > 0 ? (
         <View style={styles.section}>
-          <AdaptiveRow style={styles.sectionHead}>
+          <AdaptiveRow style={styles.sectionHead} wrap>
             <View style={adaptiveText}>
               <Text variant="heading">{`More from ${series.name}`}</Text>
             </View>

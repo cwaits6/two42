@@ -8,6 +8,7 @@ import { SignupSheet } from "./SignupSheet";
 
 const mockBack = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack }), useIsFocused: () => true }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("@/services", () => ({
   backend: { servingSignUp: jest.fn(), servingChange: jest.fn(), servingCancel: jest.fn() },
 }));

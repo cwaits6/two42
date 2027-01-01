@@ -1,0 +1,535 @@
+# Walks the Group tab, Prayer, Serving and Group settings' teams as the church
+# admin, who leads the demo group that has teams, and takes a screenshot of each
+# page. It saves nothing: every form is left with Cancel, and every menu with
+# Android's own Back. Each row and button is scrolled into view first, since at
+# the largest text size little fits on a screen. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: ../open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-01-group
+- scrollUntilVisible:
+    element:
+      id: "group-prayer"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-prayer"
+- extendedWaitUntil:
+    visible:
+      id: "prayer-add"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-02-prayer
+- scrollUntilVisible:
+    element:
+      id: "prayer-add"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "prayer-add"
+- extendedWaitUntil:
+    visible:
+      text: "Share with"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-03-add-request
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "prayer-add"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: ".*(Grateful that the new job came through|Starting a new shift pattern).*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 40
+    centerElement: true
+- tapOn:
+    text: ".*(Grateful that the new job came through|Starting a new shift pattern).*"
+- extendedWaitUntil:
+    visible:
+      text: "Request actions"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-04-request
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Request actions"
+      - extendedWaitUntil:
+          visible:
+            text: "Delete request"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-05-request-menu
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Delete request"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "prayer-comment-post"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-06-request-comment
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      text: ".*(Grateful that the new job came through|Starting a new shift pattern).*"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-serving"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-serving"
+- extendedWaitUntil:
+    visible:
+      id: "serving-team-b0000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-07-serving
+- scrollUntilVisible:
+    element:
+      id: "serving-team-b0000000-0000-0000-0000-000000000002"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "serving-team-b0000000-0000-0000-0000-000000000002"
+- scrollUntilVisible:
+    element:
+      id: "team-request-decline-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-08-team-requests
+- scrollUntilVisible:
+    element:
+      id: "team-about-edit"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-09-team-about
+- tapOn:
+    id: "team-about-edit"
+- scrollUntilVisible:
+    element:
+      id: "team-about-text"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-10-edit-about
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "team-about-text"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "team-item-more-1"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "team-item-more-1"
+      - extendedWaitUntil:
+          visible:
+            text: "Move down"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-11-file-menu
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Move down"
+          timeout: 30000
+- tapOn:
+    id: "team-item-more-1"
+- extendedWaitUntil:
+    visible:
+      text: "Edit title"
+    timeout: 30000
+- tapOn:
+    text: "Edit title"
+- scrollUntilVisible:
+    element:
+      id: "team-item-title"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-12-edit-title
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "team-item-title"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "team-add-link"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-13-team-files
+- tapOn:
+    id: "team-add-link"
+- scrollUntilVisible:
+    element:
+      id: "team-item-link"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-14-add-link
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "team-item-link"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "team-add-pdf"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "team-add-pdf"
+- scrollUntilVisible:
+    element:
+      id: "team-item-choose-pdf"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-15-add-pdf
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "team-item-choose-pdf"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "serving-team-b0000000-0000-0000-0000-000000000002"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "serving-team-b0000000-0000-0000-0000-000000000001"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "serving-team-b0000000-0000-0000-0000-000000000001"
+- scrollUntilVisible:
+    element:
+      id: "serving-email-team"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-16-team
+- scrollUntilVisible:
+    element:
+      text: "Remove .* from .*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-17-team-dates
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Remove .* from .*"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            text: "Keep serving"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-18-remove-from-date
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Keep serving"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "serving-email-team"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "serving-email-team"
+- scrollUntilVisible:
+    element:
+      id: "email-team-note"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-19-ask-the-team
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "email-team-note"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "serving-team-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "serving-team-settings"
+- scrollUntilVisible:
+    element:
+      id: "team-settings-enabled"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-20-team-settings
+- scrollUntilVisible:
+    element:
+      id: "team-settings-hour"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-21-team-settings-reminder
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "team-settings-hour"
+      - extendedWaitUntil:
+          visible:
+            text: "7:00 AM"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-22-reminder-times
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "7:00 AM"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "team-settings-chat"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-23-team-settings-chat
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "team-settings-chat"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "roster-add"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-24-team-roster
+- scrollUntilVisible:
+    element:
+      id: "roster-menu-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "roster-menu-.*"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            text: "Remove from team"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-25-roster-menu
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Remove from team"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "roster-add"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "roster-add"
+- scrollUntilVisible:
+    element:
+      id: "roster-add-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-26-add-person
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "roster-add"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "serving-team-b0000000-0000-0000-0000-000000000001"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-serving"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-teams"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-teams"
+- extendedWaitUntil:
+    visible:
+      text: "Greeters, setup and other serving teams in .*"
+    timeout: 30000
+- tapOn:
+    text: "Add team"
+- scrollUntilVisible:
+    element:
+      id: "team-name"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-27-add-team
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "team-name"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "teams-menu-b0000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "teams-menu-b0000000-0000-0000-0000-000000000001"
+- scrollUntilVisible:
+    element:
+      text: "Edit"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    text: "Edit"
+- scrollUntilVisible:
+    element:
+      id: "team-name"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-28-edit-team
+# The iPhone's color is a button for the system's own picker.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "Clay"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-29-edit-team-color
+- scrollUntilVisible:
+    element:
+      id: "team-serving-role"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-30-edit-team-serving-role
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "team-serving-role"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "teams-team-b0000000-0000-0000-0000-000000000001"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 40
+- tapOn:
+    id: "teams-team-b0000000-0000-0000-0000-000000000001"
+- scrollUntilVisible:
+    element:
+      id: "roster-add"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-31-team-members
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "teams-stats"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "teams-stats"
+- extendedWaitUntil:
+    visible:
+      text: "How often each member has served on each team people can sign up for\\."
+    timeout: 30000
+- takeScreenshot: ${SHOT}-32-who-has-served

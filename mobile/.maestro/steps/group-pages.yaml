@@ -1,0 +1,532 @@
+# Walks Supper club, Lessons and Give as the church admin, who leads the demo
+# group that has a published rotation, lessons and two funds, and takes a
+# screenshot of each page. Every form is left with Cancel, and every menu with
+# Android's own Back. It saves one thing: it ends the rotation, since only then
+# does Supper club offer Add rotation. Each row and button is scrolled into view
+# first, since at the largest text size little fits on a screen. SHOT names the
+# screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: ../open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible:
+      id: "group-prayer"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-supper-club"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-supper-club"
+- scrollUntilVisible:
+    element:
+      id: "supper-manage"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-01-supper-club
+- scrollUntilVisible:
+    element:
+      text: "Join the waiting list"
+      below: "The tables are set\\..*"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    text: "Join the waiting list"
+    below: "The tables are set\\..*"
+- extendedWaitUntil:
+    visible:
+      text: "Who.s coming"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-02-join-the-waiting-list
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      text: "Who.s coming"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "supper-manage"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "supper-manage"
+- extendedWaitUntil:
+    visible:
+      text: "Rotation actions"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-03-rotation
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Rotation actions"
+      - extendedWaitUntil:
+          visible:
+            text: "End rotation"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-04-rotation-menu
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "End rotation"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "date-menu-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-05-rotation-dates
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "date-menu-.*"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            text: "Move date"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-06-date-menu
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Move date"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Seats"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-07-rotation-counts
+- scrollUntilVisible:
+    element:
+      id: "party-menu-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-08-rotation-parties
+- scrollUntilVisible:
+    element:
+      id: "rotation-tables"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "rotation-tables"
+- scrollUntilVisible:
+    element:
+      id: "tables-shuffle"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-09-tables
+- scrollUntilVisible:
+    element:
+      id: "seat-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-10-tables-waiting
+- scrollUntilVisible:
+    element:
+      text: "Table 1"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-11-table
+- scrollUntilVisible:
+    element:
+      text: "Host on .*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-12-table-hosts
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "Host on .*"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            text: "Cancel"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-13-host-choices
+      - back
+      - extendedWaitUntil:
+          notVisible:
+            text: "Cancel"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "supper-menu-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-14-published-suppers
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      text: "Rotation actions"
+    timeout: 30000
+- tapOn:
+    text: "Rotation actions"
+- extendedWaitUntil:
+    visible:
+      text: "Edit rotation"
+    timeout: 30000
+- tapOn:
+    text: "Edit rotation"
+- scrollUntilVisible:
+    element:
+      id: "rotation-title"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-15-edit-rotation
+- scrollUntilVisible:
+    element:
+      id: "rotation-starts"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-16-edit-rotation-dates
+- scrollUntilVisible:
+    element:
+      id: "rotation-closes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-17-edit-rotation-end
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "rotation-closes"
+    timeout: 30000
+- tapOn:
+    text: "Rotation actions"
+- extendedWaitUntil:
+    visible:
+      text: "End rotation"
+    timeout: 30000
+- tapOn:
+    text: "End rotation"
+- extendedWaitUntil:
+    visible:
+      text: "End this rotation\\?"
+    timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "End rotation"
+# The question's button, not the menu's.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "android:id/button1"
+          text: "End rotation"
+- extendedWaitUntil:
+    notVisible:
+      text: "End this rotation\\?"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Start next rotation"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-18-rotation-ended
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "supper-add-rotation"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-19-supper-club-ended
+- tapOn:
+    id: "supper-add-rotation"
+- scrollUntilVisible:
+    element:
+      id: "rotation-title"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-20-add-rotation
+- scrollUntilVisible:
+    element:
+      id: "rotation-starts"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-21-add-rotation-dates
+- scrollUntilVisible:
+    element:
+      id: "rotation-closes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-22-add-rotation-end
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "rotation-closes"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-supper-club"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-lessons"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-lessons"
+- extendedWaitUntil:
+    visible:
+      text: "Recordings and lesson summaries from.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-23-lessons
+- tapOn:
+    text: "Add"
+- extendedWaitUntil:
+    visible:
+      text: "Add series"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-24-add-choices
+- tapOn:
+    text: "Add lesson"
+- scrollUntilVisible:
+    element:
+      id: "lesson-title"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-25-add-lesson
+- scrollUntilVisible:
+    element:
+      id: "lesson-video-url"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "lesson-video-url"
+- runFlow: keyboard-open.yaml
+- takeScreenshot: ${SHOT}-26-add-lesson-keyboard
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "lesson-video-url"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "edit-latest-lesson"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "edit-latest-lesson"
+- scrollUntilVisible:
+    element:
+      id: "lesson-date"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-27-edit-lesson-date
+- scrollUntilVisible:
+    element:
+      id: "lesson-summary"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 50
+- takeScreenshot: ${SHOT}-28-edit-lesson-summary
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "lesson-summary"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "view-latest-lesson"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "view-latest-lesson"
+- scrollUntilVisible:
+    element:
+      id: "watch-lesson"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-29-lesson
+- scrollUntilVisible:
+    element:
+      id: "view-series"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "view-series"
+- extendedWaitUntil:
+    visible:
+      text: "Current series.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-30-series-lessons
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "view-series"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "view-latest-lesson"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "lessons-manage-series"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "lessons-manage-series"
+- scrollUntilVisible:
+    element:
+      id: "manage-series-menu-.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-31-series
+- tapOn:
+    id: "manage-series-menu-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      text: "Edit"
+    timeout: 30000
+- tapOn:
+    text: "Edit"
+- scrollUntilVisible:
+    element:
+      id: "series-name"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-32-edit-series
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "series-name"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "lessons-manage-series"
+    timeout: 30000
+- runFlow: back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "group-lessons"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "group-give"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "group-give"
+- extendedWaitUntil:
+    visible:
+      id: "give-fund-.*"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-33-give
+- tapOn:
+    text: "Add fund"
+- scrollUntilVisible:
+    element:
+      id: "fund-name"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 60
+- takeScreenshot: ${SHOT}-34-add-fund
+- scrollUntilVisible:
+    element:
+      id: "fund-role"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-35-add-fund-people
+- scrollUntilVisible:
+    element:
+      id: "fund-retire-on"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-36-add-fund-retire
+- scrollUntilVisible:
+    element:
+      id: "fund-method-venmo-on"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- takeScreenshot: ${SHOT}-37-add-fund-methods
+- tapOn:
+    text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "fund-method-venmo-on"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "give-fund-.*"
+    timeout: 30000

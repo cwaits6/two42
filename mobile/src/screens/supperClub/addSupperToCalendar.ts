@@ -4,6 +4,7 @@ import { Alert } from "react-native";
 import { logWarn } from "@/log";
 import { openEventForm, sayCalendarAccessOff } from "@/screens/calendar/phoneCalendar";
 import { supperEndsAt } from "@/shared/supperLabels";
+import { alertWords } from "@/ui/alertWords";
 
 import type { SupperCardView } from "./supperPage";
 
@@ -25,6 +26,6 @@ export async function addSupperToCalendar(
     });
   } catch (error) {
     logWarn("Add supper to calendar failed", error, { route: "/g/[groupId]/group/supper-club", ids: { supper: card.supperId } });
-    Alert.alert("Couldn’t open your calendar", "Try again.");
+    Alert.alert(...alertWords("Couldn’t open your calendar", "Try again.", "Add to calendar"), undefined, { cancelable: true });
   }
 }

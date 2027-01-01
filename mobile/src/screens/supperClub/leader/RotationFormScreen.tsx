@@ -19,10 +19,12 @@ import {
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
@@ -46,14 +48,16 @@ export function RotationFormScreen(ids: { rotationId?: string; fromId?: string }
     [group.groupId, ids.rotationId ?? null, ids.fromId ?? null],
     ROUTE,
   );
+  const title = ids.rotationId ? "Edit rotation" : "Add rotation";
   const setup = state.status === "ready" ? formSetup(state.data, ids) : null;
   return (
     <>
-      <Stack.Screen options={{ title: ids.rotationId ? "Edit rotation" : "Add rotation" }} />
+      <Stack.Screen options={{ title }} />
       {setup ? (
-        <RotationForm setup={setup} />
+        <RotationForm title={title} setup={setup} />
       ) : (
         <Screen>
+          <FormTitle title={title} />
           {state.status === "loading" ? <Loading rows={3} label="Loading the rotation" /> : null}
           {state.status === "failed" ? (
             <Failed what={ids.fromId ? "the rotation to start from" : "this rotation"} reference={state.reference} onRetry={reload} />
@@ -65,7 +69,8 @@ export function RotationFormScreen(ids: { rotationId?: string; fromId?: string }
   );
 }
 
-function RotationForm({ setup }: { setup: Setup }) {
+function RotationForm({ title, setup }: { title: string; setup: Setup }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();
@@ -121,6 +126,7 @@ function RotationForm({ setup }: { setup: Setup }) {
     <>
       <FormToolbar action={setup.rotationId ? "Save" : "Add"} disabled={saving} onAction={() => void save()} />
       <Screen>
+        <FormTitle title={title} />
         {setup.subtitle ? <Text>{setup.subtitle}</Text> : null}
         <Card style={styles.group}>
           <Field
@@ -224,7 +230,7 @@ function RotationForm({ setup }: { setup: Setup }) {
               onPress={() =>
                 openMenu(
                   "Day",
-                  WEEKDAY_OPTIONS.map((o) => ({ label: o.label, run: () => set("weekday", o.value) })),
+                  WEEKDAY_OPTIONS.map((o) => ({ label: o.label, selected: o.value === values.weekday, run: () => set("weekday", o.value) })),
                 )
               }
             />

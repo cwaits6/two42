@@ -1,10 +1,12 @@
 import { Stack } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
+import { useMenuColors } from "@/ui/toolbarColors";
 import { Pressable, StyleSheet } from "react-native";
 
 import type { PrayerWallRow } from "@/data/types";
-import { colors, MIN_TARGET } from "@/theme/tokens";
+import { MIN_TARGET } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { canDeleteRequest, canMarkAnswered } from "./prayerRules";
 
@@ -28,7 +30,9 @@ export function PrayerActions({
   onDelete: () => void;
   onReport: () => void;
 }) {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
+  const menuColors = useMenuColors();
   const answers = canMarkAnswered(request);
   const deletes = canDeleteRequest(request);
   const reports = !request.mine;
@@ -36,7 +40,7 @@ export function PrayerActions({
 
   if (placement === "header") {
     return (
-      <Stack.Toolbar placement="right">
+      <Stack.Toolbar placement="right" {...menuColors}>
         <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Request actions">
           {answers ? (
             <Stack.Toolbar.MenuAction icon={toolbarIcon("checkCircle")} isOn={request.is_answered} onPress={onToggleAnswered}>

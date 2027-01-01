@@ -114,6 +114,7 @@ describe("Rotation page", () => {
       "Delete this date?",
       "Each table's supper on this date is deleted too. The people at those tables are told it's off.",
       expect.anything(),
+      { cancelable: true },
     );
     expect(await screen.findByText("Date deleted.")).toBeTruthy();
     await waitFor(() => expect(screen.getAllByTestId(/^date-menu-/)).toHaveLength(2));

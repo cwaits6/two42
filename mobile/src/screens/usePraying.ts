@@ -35,7 +35,7 @@ export function usePraying(viewer: Viewer, updateRows: Rows) {
     setBusy(request.id, false);
     if (!result.ok) {
       flip(request.id, !praying);
-      Alert.alert("Not saved", result.message);
+      Alert.alert("Not saved", result.message, undefined, { cancelable: true });
     }
   }
 

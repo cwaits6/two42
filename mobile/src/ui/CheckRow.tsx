@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { AdaptiveRow, adaptiveText } from "./AdaptiveRow";
 import { Icon } from "./Icon";
@@ -36,6 +38,8 @@ export function CheckRow({
   accessibilityHint?: string;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const on = checked === true;
   return (
     <Pressable
@@ -70,16 +74,18 @@ export function CheckRow({
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: MIN_TARGET + 8,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-    justifyContent: "center",
-  },
-  main: { gap: space.md },
-  text: { ...adaptiveText, gap: 2 },
-  pressed: { backgroundColor: colors.panel },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: {
+      minHeight: MIN_TARGET + 8,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+      justifyContent: "center",
+    },
+    main: { gap: space.md },
+    text: { ...adaptiveText, gap: 2 },
+    pressed: { backgroundColor: colors.panel },
+  }),
+);

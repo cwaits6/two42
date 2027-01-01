@@ -63,7 +63,7 @@ describe("the message for a calendar link no app opens", () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await render(<NoCalendarApp link={LINK} source={source} />);
     await fireEvent.press(screen.getByLabelText("Share link"));
-    expect(alert.mock.calls).toEqual([["Couldn’t share your calendar link", "Try again."]]);
+    expect(alert.mock.calls).toEqual([["Couldn’t share your calendar link", "Try again.", undefined, { cancelable: true }]]);
     expect(jest.mocked(logWarn).mock.calls).toEqual([
       ["Calendar subscription link could not be shared", undefined, { route: "/subscribe-calendar" }],
     ]);

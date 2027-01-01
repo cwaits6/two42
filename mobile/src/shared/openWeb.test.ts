@@ -76,7 +76,7 @@ describe("openWeb", () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     jest.mocked(WebBrowser.openBrowserAsync).mockRejectedValueOnce(new Error("no browser"));
     await openWeb("/admin");
-    expect(alert).toHaveBeenCalledWith("Couldn't open the page", "Check your connection and try again.");
+    expect(alert).toHaveBeenCalledWith("Couldn't open the page", "Check your connection and try again.", undefined, { cancelable: true });
   });
 });
 
@@ -108,7 +108,7 @@ describe("a page Android would hand back to this app", () => {
     alert.mockClear();
     await openWeb(CLAIMED);
     expect(opened()).toEqual([]);
-    expect(alert).toHaveBeenCalledWith("Couldn't open the page", "Check your connection and try again.");
+    expect(alert).toHaveBeenCalledWith("Couldn't open the page", "Check your connection and try again.", undefined, { cancelable: true });
   });
 
   it.each([

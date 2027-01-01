@@ -1,4 +1,5 @@
 import { Redirect, Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { alertWords } from "@/ui/alertWords";
 import { ColorPickerField } from "@/ui/ColorPickerField";
 import { Icon } from "@/ui/Icon";
 import { useRef, useState } from "react";
@@ -12,14 +13,19 @@ import { backend } from "@/services";
 import { membersText } from "@/shared/deleteTeamCopy";
 import { TEAM_REQUEST_COPY, requestSettingHelp } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { ICON_CHOICES, iconChoice } from "./iconChoices";
 import { canDeleteTeam, nextTeamOrder } from "./teamManage";
@@ -83,6 +89,7 @@ export function TeamForm() {
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {state.status === "loading" ? <Loading rows={2} label="Loading the team" /> : null}
         {state.status === "failed" ? <Failed what="the team" reference={state.reference} onRetry={reload} /> : null}
         {state.status === "ready" ? <Empty message="This team was deleted." /> : null}
@@ -107,6 +114,8 @@ function TeamFields({
   /** The help under "People can ask to join"; null for a team not added yet, which has no such switch. */
   requestsHelp: string | null;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { group } = useGroup();
   const router = useRouter();
   const [initial, setInitial] = useState(() => teamForm(team));
@@ -131,11 +140,14 @@ function TeamFields({
       router.back();
       return;
     }
-    Alert.alert("Leave without saving?", "Your changes to this team will be lost.", [
+    Alert.alert(...alertWords("Leave without saving?", "Your changes to this team will be lost.", title), [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
-    ]);
+    ], { cancelable: true });
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function finish(write: () => Promise<{ ok: boolean; message: string }>, fallback: string) {
     if (saving.current) return;
@@ -181,14 +193,14 @@ function TeamFields({
 
   function remove() {
     if (!team) return;
-    Alert.alert(`Delete ${team.name}?`, membersText(members), [
+    Alert.alert(...alertWords(`Delete ${team.name}?`, membersText(members), "Delete team"), [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete team",
         style: "destructive",
         onPress: () => void finish(() => backend.servingDeleteTeam(group.groupId, team.id), "Couldn't delete the team. Try again."),
       },
-    ]);
+    ], { cancelable: true });
   }
 
   return (
@@ -205,6 +217,7 @@ function TeamFields({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="team-failure">
             {failure}
@@ -311,19 +324,21 @@ function TeamFields({
   );
 }
 
-const styles = StyleSheet.create({
-  group: { gap: space.md },
-  colorRow: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
-  picker: { flex: 1 },
-  iconHead: { gap: 2 },
-  icons: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  icon: {
-    width: MIN_TARGET + 4,
-    height: MIN_TARGET + 4,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.md,
-    backgroundColor: colors.sunken,
-  },
-  iconChosen: { backgroundColor: colors.espresso },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    group: { gap: space.md },
+    colorRow: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
+    picker: { flex: 1 },
+    iconHead: { gap: 2 },
+    icons: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    icon: {
+      width: MIN_TARGET + 4,
+      height: MIN_TARGET + 4,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.md,
+      backgroundColor: colors.sunken,
+    },
+    iconChosen: { backgroundColor: colors.espresso },
+  }),
+);

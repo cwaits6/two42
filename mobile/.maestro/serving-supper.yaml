@@ -66,6 +66,23 @@ appId: app.two42.mobile
           visible: "Who.s serving .*\\?"
           timeout: 30000
       - takeScreenshot: ${SHOT}-4-sign-up
+      # Android's own Back closes the sheet and books nothing.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+            - extendedWaitUntil:
+                notVisible: "Who.s serving .*\\?"
+                timeout: 30000
+            - assertNotVisible:
+                id: "serving-notice"
+            - tapOn:
+                text: "Sign up for .*"
+                index: 0
+            - extendedWaitUntil:
+                visible: "Who.s serving .*\\?"
+                timeout: 30000
       # The date after the first open one is taken, so the sheet asks only who is serving.
       - tapOn: "Me & .*"
       - extendedWaitUntil:
@@ -163,6 +180,22 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 50
+      # Android's own Back closes a date's menu and does nothing else.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: "date-menu-.*"
+                index: 0
+            - extendedWaitUntil:
+                visible: "Delete date"
+                timeout: 30000
+            - takeScreenshot: ${SHOT}-7a-date-menu
+            - back
+            - extendedWaitUntil:
+                notVisible: "Delete date"
+                timeout: 30000
       - tapOn:
           id: "date-menu-.*"
           index: 0
@@ -171,6 +204,27 @@ appId: app.two42.mobile
           visible: "Choose the new date and time."
           timeout: 30000
       - takeScreenshot: ${SHOT}-8-move-date
+      # Android asks for the day, then the time. Back in the second keeps the old value.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: "rotation-date-picker"
+            - extendedWaitUntil:
+                visible: "OK"
+                timeout: 30000
+            - takeScreenshot: ${SHOT}-8a-move-date-day
+            - tapOn: "OK"
+            - extendedWaitUntil:
+                visible: "PM"
+                timeout: 30000
+            - takeScreenshot: ${SHOT}-8b-move-date-time
+            - back
+            - extendedWaitUntil:
+                notVisible: "PM"
+                timeout: 30000
+            - assertVisible: "New date and time, .*, 6:30.PM"
       - tapOn: "Cancel"
 - runFlow:
     when:

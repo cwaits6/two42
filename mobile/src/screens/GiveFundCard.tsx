@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import type { GiveFund } from "@/data/giving";
 import { fundRecipientLine } from "@/shared/givingFunds";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -27,6 +29,8 @@ export function GiveFundCard({
   /** The line shown in place of payment methods when there are none. */
   noMethods?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const recipient = fundRecipientLine(fund.stewardNames, fund.role);
   return (
     <View style={[styles.card, open && styles.open]}>
@@ -90,34 +94,36 @@ export function GiveFundCard({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    overflow: "hidden",
-  },
-  open: { borderColor: colors.clay },
-  header: {
-    minHeight: MIN_TARGET,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    padding: space.lg,
-  },
-  pressed: { backgroundColor: colors.panel },
-  main: { ...adaptiveText, gap: space.md },
-  avatars: { flexDirection: "row" },
-  overlap: { marginLeft: -space.md },
-  text: { ...adaptiveText, gap: space.xs },
-  tag: {
-    alignSelf: "flex-start",
-    borderRadius: radius.pill,
-    backgroundColor: colors.panel,
-    paddingHorizontal: space.md,
-    paddingVertical: 2,
-  },
-  body: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.lg },
-  edit: { alignSelf: "flex-end" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: colors.card,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      overflow: "hidden",
+    },
+    open: { borderColor: colors.clay },
+    header: {
+      minHeight: MIN_TARGET,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.md,
+      padding: space.lg,
+    },
+    pressed: { backgroundColor: colors.panel },
+    main: { ...adaptiveText, gap: space.md },
+    avatars: { flexDirection: "row" },
+    overlap: { marginLeft: -space.md },
+    text: { ...adaptiveText, gap: space.xs },
+    tag: {
+      alignSelf: "flex-start",
+      borderRadius: radius.pill,
+      backgroundColor: colors.panel,
+      paddingHorizontal: space.md,
+      paddingVertical: 2,
+    },
+    body: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.lg },
+    edit: { alignSelf: "flex-end" },
+  }),
+);

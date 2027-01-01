@@ -1,7 +1,8 @@
 import { useRouter } from "expo-router";
 import { useRef } from "react";
 import { Icon } from "@/ui/Icon";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { offersAllGroups } from "@/groups/activeGroup";
 import { groupSwitch } from "@/member/groupSwitch";
@@ -10,11 +11,17 @@ import { activeGroup } from "@/services";
 import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
 import { useStore } from "@/shared/store";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
 export default function SwitchGroup() {
+  const colors = useColors();
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  const content = [styles.content, Platform.OS === "android" && { paddingBottom: space.lg + insets.bottom }];
   const { groups } = useMember();
   const lastGroup = useStore(activeGroup);
   const all = useStore(activeGroup.allGroups) && offersAllGroups(groups);
@@ -48,7 +55,7 @@ export default function SwitchGroup() {
   const findAGroup = () => close(groupSwitch.findAGroup);
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.page} contentContainerStyle={content}>
       <Text variant="title">Switch group</Text>
       {offersAllGroups(groups) ? (
         <RowGroup>
@@ -90,8 +97,10 @@ export default function SwitchGroup() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flexGrow: 0, backgroundColor: colors.paper },
-  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
-  tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flexGrow: 0, backgroundColor: colors.paper },
+    content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
+    tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
+  }),
+);

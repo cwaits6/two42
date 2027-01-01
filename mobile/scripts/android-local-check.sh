@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# npm run android:check -- [GROUP ...]: the pull request's Android emulator
+# npm run android:check -- [--small] [GROUP ...]: the pull request's Android emulator
 # check on this Mac, the Android form of npm run ios:check. Builds the demo
 # APK once per native fingerprint, as CI does, and after that only replaces
 # its JavaScript (scripts/android-demo-app.sh). Then .maestro/run-android.sh
@@ -7,7 +7,9 @@
 # each as its pull request runs, at the default text size in light mode, and
 # deletes it. With no group named, the paths this branch changes against
 # origin/main, committed or not, choose them, by the same table as a pull
-# request. It uses and changes no emulator made in Android Studio.
+# request. With --small, given first, the flows run on a small phone
+# (360 x 640 dp) instead, and what it leaves is in build/android-check-small.
+# It uses and changes no emulator made in Android Studio.
 # One phone check runs at a time on a Mac, this one or npm run ios:check:
 # ANDROID_CHECK_WAIT is how many seconds to wait in line for another to
 # finish, 3600 when unset; 0 stops at once.
@@ -29,6 +31,15 @@ step() {
 "
   step_started=$now
 }
+
+given=("$@")
+phone=()
+out=build/android-check
+if [ "${1:-}" = --small ]; then
+  phone=(--small)
+  out=build/android-check-small
+  shift
+fi
 
 groups=
 if [ $# -gt 0 ]; then
@@ -54,7 +65,7 @@ java_major=$("$JAVA_HOME/bin/java" -version 2>&1 | sed -n 's/.* version "\([0-9]
 [ -d "$ANDROID_HOME/${image//;//}" ] || needs "the emulator system image $image"
 
 if [ -z "${ANDROID_CHECK_LOCKED:-}" ]; then
-  ANDROID_CHECK_LOCKED=1 exec scripts/phone-check-turn.sh "${ANDROID_CHECK_WAIT:-3600}" bash scripts/android-local-check.sh "$@"
+  ANDROID_CHECK_LOCKED=1 exec scripts/phone-check-turn.sh "${ANDROID_CHECK_WAIT:-3600}" bash scripts/android-local-check.sh ${given[@]+"${given[@]}"}
 fi
 
 # shellcheck source=mobile/scripts/stop-tree.sh
@@ -89,7 +100,6 @@ export EXPO_PUBLIC_API_URL=https://two42.io
 [ -d node_modules ] || npm ci
 step "npm ci"
 
-out=build/android-check
 rm -rf "$out"
 mkdir -p "$out/app"
 scripts/android-demo-app.sh "$cache_root/two42-android-check" "$out/app" <&0 &
@@ -118,7 +128,7 @@ else
 fi
 
 failed=0
-ANDROID_PREFIX=android-check .maestro/run-android.sh "${selection[@]}" "$out/app/app-release.apk" "$out/run" <&0 &
+ANDROID_PREFIX=android-check .maestro/run-android.sh ${phone[@]+"${phone[@]}"} "${selection[@]}" "$out/app/app-release.apk" "$out/run" <&0 &
 wait_or_stop $! || failed=1
 step "emulator flows"
 

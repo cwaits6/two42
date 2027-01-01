@@ -6,9 +6,13 @@ import type { WriteResult } from "@/data/backend";
 import { publishServingChange } from "@/member/servingChanges";
 import { curly } from "@/screens/calendar/curly";
 import { TEAM_PAGE_COPY as COPY } from "@/shared/teamPage";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { teamPageNotice } from "./teamNotices";
 
@@ -36,6 +40,7 @@ export function TeamPageForm({
   failed: string;
   children: (busy: boolean) => ReactNode;
 }) {
+  const colors = useColors();
   const router = useRouter();
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,11 +51,14 @@ export function TeamPageForm({
       router.back();
       return;
     }
-    Alert.alert("Leave without saving?", "Your changes will be lost.", [
+    Alert.alert(...alertWords("Leave without saving?", "Your changes will be lost.", title), [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
-    ]);
+    ], { cancelable: true });
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function submit() {
     if (saving.current || !ready) return;
@@ -85,6 +93,7 @@ export function TeamPageForm({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="team-page-form-failure">
             {failure}

@@ -11,18 +11,24 @@ import { formatSendHour, SEND_HOUR_OPTIONS } from "@/shared/servingReminders";
 import { DAY_OPTIONS, EXTRA_WEEKS_OPTIONS, SCHEDULE_OPTIONS } from "@/shared/servingSettingsForm";
 import { TEAM_REQUEST_COPY, requestSettingHelp } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { alertWords } from "@/ui/alertWords";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import {
   dateKey,
@@ -89,6 +95,7 @@ export function TeamSettingsForm() {
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Team settings" />
         {state.status === "loading" ? <Loading rows={2} label="Loading team settings" /> : null}
         {state.status === "failed" ? <Failed what="team settings" reference={state.reference} onRetry={reload} /> : null}
       </Screen>
@@ -109,6 +116,8 @@ function SettingsFields({
   /** Whether people can ask to join, and the help for this team; null hides the switch. */
   requests: { open: boolean; help: string } | null;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer } = useGroup();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const router = useRouter();
@@ -135,11 +144,14 @@ function SettingsFields({
       router.back();
       return;
     }
-    Alert.alert("Leave without saving?", "Your changes to the team settings will be lost.", [
+    Alert.alert(...alertWords("Leave without saving?", "Your changes to the team settings will be lost.", "Team settings"), [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
-    ]);
+    ], { cancelable: true });
   }
+
+  useFormBack(busy ? stay : cancel);
+  useReadOutOnAndroid(failure);
 
   async function save() {
     if (saving.current) return;
@@ -205,7 +217,12 @@ function SettingsFields({
 
   function chooseHour() {
     showActionSheet(
-      { title: "Reminder time", options: [...SEND_HOUR_OPTIONS.map((o) => o.label), "Cancel"], cancelButtonIndex: SEND_HOUR_OPTIONS.length },
+      {
+        title: "Reminder time",
+        options: [...SEND_HOUR_OPTIONS.map((o) => o.label), "Cancel"],
+        cancelButtonIndex: SEND_HOUR_OPTIONS.length,
+        selectedIndex: SEND_HOUR_OPTIONS.findIndex((o) => Number(o.value) === draft.sendHour),
+      },
       (chosen) => {
         const option = SEND_HOUR_OPTIONS[chosen];
         if (option) setDraft((held) => ({ ...held, sendHour: Number(option.value), sendHourChosen: true }));
@@ -229,6 +246,7 @@ function SettingsFields({
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Team settings" />
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="team-settings-failure">
             {failure}
@@ -245,7 +263,7 @@ function SettingsFields({
         </Card>
 
         <Card style={styles.group}>
-          <AdaptiveRow style={styles.labelRow}>
+          <AdaptiveRow style={styles.labelRow} wrap>
             <Text variant="bodyStrong" style={adaptiveText}>
               Serving dates
             </Text>
@@ -275,7 +293,7 @@ function SettingsFields({
             />
           ) : (
             <>
-              <AdaptiveRow style={styles.labelRow}>
+              <AdaptiveRow style={styles.labelRow} wrap>
                 <Text variant="bodyStrong" style={adaptiveText}>
                   From *
                 </Text>
@@ -289,7 +307,7 @@ function SettingsFields({
                   onValueChange={(_e, picked) => set("dateFrom", dateKey(picked))}
                 />
               </AdaptiveRow>
-              <AdaptiveRow style={styles.labelRow}>
+              <AdaptiveRow style={styles.labelRow} wrap>
                 <Text variant="bodyStrong" style={adaptiveText}>
                   To *
                 </Text>
@@ -388,18 +406,20 @@ function SettingsFields({
   );
 }
 
-const styles = StyleSheet.create({
-  group: { gap: space.md },
-  labelRow: { gap: space.md, minHeight: MIN_TARGET },
-  days: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  day: {
-    minHeight: MIN_TARGET,
-    minWidth: MIN_TARGET,
-    paddingHorizontal: space.md,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.pill,
-    backgroundColor: colors.sunken,
-  },
-  dayOn: { backgroundColor: colors.espresso },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    group: { gap: space.md },
+    labelRow: { gap: space.md, minHeight: MIN_TARGET },
+    days: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    day: {
+      minHeight: MIN_TARGET,
+      minWidth: MIN_TARGET,
+      paddingHorizontal: space.md,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      backgroundColor: colors.sunken,
+    },
+    dayOn: { backgroundColor: colors.espresso },
+  }),
+);

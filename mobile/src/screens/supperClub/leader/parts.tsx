@@ -3,16 +3,25 @@ import DatePicker from "@/ui/DatePicker";
 import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
-export type MenuItem = { label: string; run: () => void; destructive?: boolean };
+export type MenuItem = {
+  label: string;
+  run: () => void;
+  destructive?: boolean;
+  /** Whether this is the value in force, on a menu that sets one. An action leaves it out. */
+  selected?: boolean;
+};
 
-/** A native menu of an item's actions, with Cancel last. */
+/** A native menu of an item's actions, or of the values to set, with Cancel last. */
 export function openMenu(title: string | undefined, items: MenuItem[]) {
   if (items.length === 0) return;
+  const setsValue = items.some((i) => i.selected !== undefined);
   const destructive = items.findIndex((i) => i.destructive);
   showActionSheet(
     {
@@ -20,6 +29,7 @@ export function openMenu(title: string | undefined, items: MenuItem[]) {
       options: [...items.map((i) => i.label), "Cancel"],
       cancelButtonIndex: items.length,
       destructiveButtonIndex: destructive >= 0 ? destructive : undefined,
+      ...(setsValue && { selectedIndex: items.findIndex((i) => i.selected) }),
     },
     (chosen) => items[chosen]?.run(),
   );
@@ -37,6 +47,8 @@ export function MoreButton({
   disabled?: boolean;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -53,6 +65,8 @@ export function MoreButton({
 
 /** A warning the leader should act on, set apart in the danger tint. */
 export function Warning({ children }: { children: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.warning} accessibilityRole="alert">
       <Text color={colors.espresso}>{children}</Text>
@@ -84,9 +98,11 @@ export function DayField({
   onChange: (value: string) => void;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.field}>
-      <AdaptiveRow style={styles.picker}>
+      <AdaptiveRow style={styles.picker} wrap>
         <Text variant="bodyStrong" style={adaptiveText}>
           {label}
         </Text>
@@ -133,8 +149,9 @@ export function TimeField({
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
+  const styles = useStyles();
   return (
-    <AdaptiveRow style={styles.picker}>
+    <AdaptiveRow style={styles.picker} wrap>
       <Text variant="bodyStrong" style={adaptiveText}>
         {label}
       </Text>
@@ -151,17 +168,19 @@ export function TimeField({
   );
 }
 
-const styles = StyleSheet.create({
-  more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
-  pressed: { opacity: 0.6 },
-  disabled: { opacity: 0.4 },
-  warning: {
-    borderRadius: radius.sm,
-    padding: space.md,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerTint,
-  },
-  field: { gap: space.xs },
-  picker: { alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center", marginRight: -space.sm },
+    pressed: { opacity: 0.6 },
+    disabled: { opacity: 0.4 },
+    warning: {
+      borderRadius: radius.sm,
+      padding: space.md,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      backgroundColor: colors.dangerTint,
+    },
+    field: { gap: space.xs },
+    picker: { alignItems: "center", gap: space.md, minHeight: MIN_TARGET },
+  }),
+);

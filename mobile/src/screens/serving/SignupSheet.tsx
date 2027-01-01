@@ -1,12 +1,16 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, ScrollView, StyleSheet } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ServingWriteResult } from "@/data/servingBackend";
 import { backend } from "@/services";
 import { formatServingDate } from "@/shared/servingDates";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
@@ -139,6 +143,10 @@ function ChangeChoices({
 
 /** The sheet a date's Sign up or Change opens. Its answer goes to the team page beneath it, which reads again. */
 export function SignupSheet() {
+  const colors = useColors();
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  const content = [styles.content, Platform.OS === "android" && { paddingBottom: space.lg + insets.bottom }];
   const router = useRouter();
   const back = useBackWhileOpen();
   // Taken once: the team page clears nothing, and a second sheet replaces the request before it opens.
@@ -155,7 +163,7 @@ export function SignupSheet() {
 
   if (!request) {
     return (
-      <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+      <ScrollView style={styles.page} contentContainerStyle={content}>
         <Text variant="body" color={colors.muted}>
           Choose a date on the team’s page to sign up.
         </Text>
@@ -166,7 +174,7 @@ export function SignupSheet() {
 
   const { date, today, userId } = request;
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.page} contentContainerStyle={content}>
       <Text variant="title">
         {request.kind === "signUp"
           ? signupTitle(date, today, request.spouse?.name ?? null, request.extraDates)
@@ -195,12 +203,16 @@ export function SignupSheet() {
           onSave={(who) => void finish(backend.servingChange(request.signupId, attendeesFor(who, userId, request.spouse.id)))}
           onCancelDate={() =>
             Alert.alert(
-              `Cancel your serving for ${formatServingDate(date, today)}?`,
-              "That date will open back up for someone else.",
+              ...alertWords(
+                `Cancel your serving for ${formatServingDate(date, today)}?`,
+                "That date will open back up for someone else.",
+                "Cancel serving",
+              ),
               [
                 { text: "Keep serving", style: "cancel" },
                 { text: "Cancel serving", style: "destructive", onPress: () => void finish(backend.servingCancel(request.signupId)) },
               ],
+              { cancelable: true },
             )
           }
         />
@@ -209,7 +221,9 @@ export function SignupSheet() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flexGrow: 0, backgroundColor: colors.paper },
-  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flexGrow: 0, backgroundColor: colors.paper },
+    content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
+  }),
+);

@@ -8,9 +8,12 @@ import { backend } from "@/services";
 import type { AddressFields } from "@/shared/hostingFields";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
@@ -39,8 +42,11 @@ import {
 } from "./supperSignUp";
 
 const ROUTE = "/g/[groupId]/group/supper-club/sign-up";
+const WAITLIST_TITLE = "Join the waiting list";
 
 function Failure({ message }: { message: string | null }) {
+  const colors = useColors();
+  useReadOutOnAndroid(message);
   return message ? (
     <Text variant="callout" color={colors.danger} accessibilityRole="alert">
       {message}
@@ -66,6 +72,7 @@ function FormToolbar({ action, busy, onAction }: { action: string; busy: boolean
 }
 
 function Form({ setup, aboutHosting }: { setup: SignUpSetup; aboutHosting: string | null }) {
+  const colors = useColors();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [form, setForm] = useState<SignUpForm>(() => startForm(setup));
@@ -115,13 +122,15 @@ function Form({ setup, aboutHosting }: { setup: SignUpSetup; aboutHosting: strin
     setFailure(result.message);
   }
 
+  const title = formTitle(setup);
   const preferenceItems: Option[] = [{ value: NO_PREFERENCE, label: "No preference" }, ...setup.dates];
 
   return (
     <>
-      <Stack.Screen options={{ title: formTitle(setup) }} />
+      <Stack.Screen options={{ title }} />
       <FormToolbar action={existing ? "Save sign-up" : "Sign up"} busy={busy} onAction={() => void submit()} />
       <Screen scrollRef={scroller}>
+        <FormTitle title={title} />
         {!existing && setup.lastRotation ? (
           <Text>Your answers from the last rotation are filled in. Change anything before you sign up.</Text>
         ) : null}
@@ -277,6 +286,7 @@ function Form({ setup, aboutHosting }: { setup: SignUpSetup; aboutHosting: strin
 }
 
 function Waitlist({ read }: { read: SupperClubRead }) {
+  const colors = useColors();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const [who, setWho] = useState(ME);
@@ -298,9 +308,10 @@ function Waitlist({ read }: { read: SupperClubRead }) {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Join the waiting list" }} />
+      <Stack.Screen options={{ title: WAITLIST_TITLE }} />
       <FormToolbar action="Join" busy={busy} onAction={() => void join()} />
       <Screen>
+        <FormTitle title={WAITLIST_TITLE} />
         <Text>The tables are set. The leader seats you when there&apos;s room, and we let you know.</Text>
         <View style={styles.group}>
           <Text variant="label" color={colors.subtle}>
@@ -335,14 +346,16 @@ export function SignUpScreen({ waitlist }: { waitlist: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [read, waitlist],
   );
+  const title = waitlist ? WAITLIST_TITLE : "Sign up";
   const canJoin = waitlist && read?.rotation?.status === "published" && read.groupPeople !== null;
 
   if (setup) return <Form key={setup.existing?.partyId ?? "new"} setup={setup} aboutHosting={read?.aboutHosting ?? null} />;
   if (read && canJoin) return <Waitlist read={read} />;
   return (
     <>
-      <Stack.Screen options={{ title: waitlist ? "Join the waiting list" : "Sign up" }} />
+      <Stack.Screen options={{ title }} />
       <Screen>
+        <FormTitle title={title} />
         {state.status === "loading" ? <Loading rows={2} label="Loading the Supper club" /> : null}
         {state.status === "failed" ? <Failed what="the Supper club" reference={state.reference} onRetry={reload} /> : null}
         {read ? <Empty message={waitlist ? "You can't join the waiting list for this rotation." : "Sign-ups are closed."} /> : null}

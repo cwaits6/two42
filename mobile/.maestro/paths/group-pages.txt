@@ -1,0 +1,8 @@
+# The Group tab's own screens have rows in run-devices.sh, which are read first
+# and give the groups of their areas. This is the list of the pages that follow
+# dark mode on Android, and what only Android draws on them.
+group-pages|mobile/src/member/modePages*
+areas teams team-page|mobile/src/screens/serving/LinkedText.android.tsx
+# Only the unit tests read these.
+none|mobile/src/screens/groupPages.testkit.tsx
+none|mobile/src/screens/groupPages.mocks.tsx

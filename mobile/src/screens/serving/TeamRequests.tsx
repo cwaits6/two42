@@ -8,7 +8,8 @@ import { backend } from "@/services";
 import { formatServingDate } from "@/shared/servingDates";
 import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -33,6 +34,7 @@ export function TeamRequests({
   /** Told each answer, good or bad, with the words to show. */
   onAnswered: (result: TeamRequestAnswer) => void;
 }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const { state, reload, refresh } = useLoad(
     () => backend.servingTeamRequests(viewer, group, teamId),

@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRead, type ServingWriteResult } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -14,8 +14,11 @@ import { TEAM_NOTE_FAILED } from "@/shared/teamNote";
 import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
 import { useLoad } from "@/shared/useLoad";
 import { curly } from "@/screens/calendar/curly";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -38,6 +41,8 @@ import { TeamRosterSection } from "./TeamRosterSection";
 const ROUTE = "/g/[groupId]/group/serving/[teamId]";
 
 function History({ history }: { history: TeamPage["history"] }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   if (history.length === 0) return null;
   return (
@@ -54,7 +59,7 @@ function History({ history }: { history: TeamPage["history"] }) {
       {open ? (
         <Card style={styles.rows}>
           {history.map((past) => (
-            <AdaptiveRow key={past.date} style={styles.row}>
+            <AdaptiveRow key={past.date} style={styles.row} wrap>
               <Text variant="callout" color={colors.muted} style={styles.rowLabel}>
                 {past.label}
               </Text>
@@ -93,6 +98,8 @@ export function TeamSchedule({
   /** Told when the page is not open to the viewer and should leave: with `closes`, or once they cancel their own request, with the words to show where they land. */
   onClosed?: (notice: ServingWriteResult | null) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(
@@ -289,10 +296,10 @@ export function TeamSchedule({
     const entry = row.entry;
     if (!entry) return;
     const prompt = cancelPrompt(row);
-    Alert.alert(prompt.title, prompt.message, [
+    Alert.alert(...alertWords(prompt.title, prompt.message, prompt.confirm), [
       { text: "Keep serving", style: "cancel" },
       { text: prompt.confirm, style: "destructive", onPress: () => void run(backend.servingCancel(entry.id)) },
-    ]);
+    ], { cancelable: true });
   }
 
   function action(row: ScheduleRow) {
@@ -316,7 +323,9 @@ export function TeamSchedule({
         <>
           <View style={styles.mine}>
             <Icon name="checkCircleFilled" size={20} tintColor={colors.success} />
-            <Text variant="bodyStrong">{row.entry.ownLabel}</Text>
+            <Text variant="bodyStrong" style={Platform.OS === "android" && styles.shrink}>
+              {row.entry.ownLabel}
+            </Text>
           </View>
           {ownDateAction(row.entry, viewer.userId, !!read.spouse) === "change" ? (
             <Button
@@ -384,7 +393,7 @@ export function TeamSchedule({
       ) : null}
       {page.signUpsOn && page.canManage ? (
         <View style={styles.tools}>
-          <AdaptiveRow style={styles.toolButtons}>
+          <AdaptiveRow style={styles.toolButtons} wrap>
             <Button
               kind="secondary"
               label={ASK_TEAM}
@@ -434,11 +443,11 @@ export function TeamSchedule({
               </Text>
               <Card style={styles.rows}>
                 {month.rows.map((row) => (
-                  <AdaptiveRow key={row.date} style={styles.row}>
+                  <AdaptiveRow key={row.date} style={styles.row} wrap>
                     <Text variant="bodyStrong" style={styles.rowLabel}>
                       {row.label}
                     </Text>
-                    <AdaptiveRow style={styles.rowAction}>{action(row)}</AdaptiveRow>
+                    <AdaptiveRow style={[styles.rowAction, Platform.OS === "android" && styles.shrink]} wrap>{action(row)}</AdaptiveRow>
                   </AdaptiveRow>
                 ))}
               </Card>
@@ -481,27 +490,30 @@ export function TeamSchedule({
   );
 }
 
-const styles = StyleSheet.create({
-  title: { flexDirection: "row", alignItems: "center", gap: space.md },
-  titleText: { flexShrink: 1 },
-  month: { gap: space.sm },
-  monthTitle: { paddingHorizontal: space.xs },
-  rows: { padding: 0, gap: 0, overflow: "hidden" },
-  row: {
-    minHeight: MIN_TARGET + 20,
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  rowLabel: adaptiveText,
-  rowAction: { gap: space.md },
-  mine: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  other: { flexShrink: 1, textAlign: "right" },
-  remove: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
-  history: { gap: space.md },
-  tools: { gap: space.sm },
-  toolButtons: { gap: space.md },
-  historyToggle: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: space.sm },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    title: { flexDirection: "row", alignItems: "center", gap: space.md },
+    titleText: { flexShrink: 1 },
+    month: { gap: space.sm },
+    monthTitle: { paddingHorizontal: space.xs },
+    rows: { padding: 0, gap: 0, overflow: "hidden" },
+    row: {
+      minHeight: MIN_TARGET + 20,
+      gap: space.md,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    rowLabel: adaptiveText,
+    shrink: { flexShrink: 1 },
+    rowAction: { gap: space.md },
+    mine: { flexDirection: "row", alignItems: "center", gap: space.xs },
+    other: { flexShrink: 1, textAlign: "right" },
+    remove: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
+    history: { gap: space.md },
+    tools: { gap: space.sm },
+    toolButtons: { gap: space.md },
+    historyToggle: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: space.sm },
+  }),
+);

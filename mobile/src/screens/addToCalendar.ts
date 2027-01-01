@@ -25,6 +25,6 @@ export async function addToCalendar(event: Event): Promise<void> {
     });
   } catch (error) {
     logWarn("Add to calendar failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: event.id } });
-    Alert.alert("Couldn’t open your calendar", "Try again.");
+    Alert.alert("Couldn’t open your calendar", "Try again.", undefined, { cancelable: true });
   }
 }

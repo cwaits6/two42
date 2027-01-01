@@ -8,7 +8,8 @@ import { useGroup } from "@/member/GroupContext";
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET } from "@/theme/tokens";
+import { MIN_TARGET } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -27,6 +28,7 @@ export function seriesMeta(series: ManagedSeries): string {
 
 /** The web's Series page: every series in the group, each with Add lesson and Edit, for whoever manages lessons. */
 export function ManageSeries() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();

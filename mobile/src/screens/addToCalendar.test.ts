@@ -69,6 +69,6 @@ describe("Add to calendar on iPhone", () => {
   it.each(both)("says so when the form doesn't open for %s", async (_name, add) => {
     form.mockRejectedValue(new Error("no"));
     await add();
-    expect(alert.mock.calls).toEqual([["Couldn’t open your calendar", "Try again."]]);
+    expect(alert.mock.calls).toEqual([["Couldn’t open your calendar", "Try again.", undefined, { cancelable: true }]]);
   });
 });

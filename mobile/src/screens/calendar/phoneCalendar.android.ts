@@ -2,6 +2,7 @@ import { getCalendars } from "expo-calendar";
 import { Alert, Linking } from "react-native";
 
 import { logWarn } from "@/log";
+import { alertWords } from "@/ui/alertWords";
 
 import type { NewEvent } from "./phoneCalendar";
 
@@ -18,7 +19,7 @@ export async function openEventForm({ url, notes, ...event }: NewEvent): Promise
 }
 
 export function sayCalendarAccessOff(): void {
-  Alert.alert("Calendar access is off", "Turn on calendar access for two42 in Settings to add events.", [
+  Alert.alert(...alertWords("Calendar access is off", "Turn on calendar access for two42 in Settings to add events.", "Add to calendar"), [
     { text: "Cancel", style: "cancel" },
     { text: "Open Settings", onPress: () => void openSettings() },
   ]);

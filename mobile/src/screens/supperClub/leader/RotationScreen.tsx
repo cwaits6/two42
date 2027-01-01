@@ -10,8 +10,10 @@ import { backend } from "@/services";
 import { useStore } from "@/shared/store";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -24,6 +26,7 @@ import { supperSession, type PageNotice } from "../supperSession";
 import { MoreButton, openMenu, Warning } from "./parts";
 import { removePartyCopy, rotationPage, type RotationPageView } from "./rotationPage";
 import { useToolbarIcon } from "@/ui/Icon";
+import { useMenuColors } from "@/ui/toolbarColors";
 
 const ROUTE = "/g/[groupId]/group/supper-club/rotation/[rotationId]";
 
@@ -39,14 +42,15 @@ function settled(result: WriteResult | SupperEmailed, success: string | null): b
 }
 
 function confirm(title: string, description: string, action: string, destructive: boolean, run: () => Promise<unknown>) {
-  Alert.alert(title, description, [
+  Alert.alert(...alertWords(title, description, action), [
     { text: "Cancel", style: "cancel" },
     { text: action, style: destructive ? "destructive" : "default", onPress: () => void run() },
-  ]);
+  ], { cancelable: true });
 }
 
 /** One rotation, for whoever manages the group's Supper club: its dates, sign-ups and what needs attention. */
 export function RotationScreen({ rotationId }: { rotationId: string }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesSupperClub(group);
@@ -99,7 +103,7 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
             <Notice notice={session.notice} />
 
             {page.actions.openSignUps || page.actions.tables || page.actions.startNext ? (
-              <AdaptiveRow style={styles.actions}>
+              <AdaptiveRow style={styles.actions} wrap>
                 {page.actions.openSignUps ? (
                   <Button
                     label="Open sign-ups"
@@ -196,7 +200,7 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
                 </RowGroup>
               ) : null}
               {page.editable ? (
-                <AdaptiveRow style={styles.actions}>
+                <AdaptiveRow style={styles.actions} wrap>
                   <Button kind="secondary" label="Add date" disabled={busy} onPress={() => go(`date?rotationId=${rotationId}`)} />
                   {!page.published ? (
                     <Button
@@ -294,12 +298,13 @@ function RotationMenu({
   run: (write: () => Promise<WriteResult>, success: string | null) => Promise<boolean>;
 }) {
   const toolbarIcon = useToolbarIcon();
+  const menuColors = useMenuColors();
   const { viewer } = useGroup();
   const back = useBackWhileOpen();
   const { edit, end } = page.actions;
   if (!edit && !end && !page.actions.delete) return null;
   return (
-    <Stack.Toolbar placement="right">
+    <Stack.Toolbar placement="right" {...menuColors}>
       <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Rotation actions" disabled={busy}>
         {edit ? (
           <Stack.Toolbar.MenuAction icon={toolbarIcon("edit")} onPress={() => go(`rotation-form?rotationId=${rotationId}`)}>

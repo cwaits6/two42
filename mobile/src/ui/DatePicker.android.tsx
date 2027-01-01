@@ -14,7 +14,8 @@ type Mode = NonNullable<DateTimePickerProps["mode"]>;
 
 type Step = "date" | "time";
 
-type Open = { step: Step; id: number };
+/** `value` is what the dialogs hold so far; the form gets it after the last one. */
+type Open = { step: Step; id: number; value: Date };
 
 // Two days, because a zone can move its clocks on any one of them and skip the reading asked for.
 const CLOCK_DAYS = [
@@ -58,7 +59,8 @@ export function pickerLabel(value: Date, mode: Mode, zone: string | undefined): 
 /**
  * Android's picker is a dialog that opens the moment it is drawn, shows this phone's own clock and
  * has no date-and-time mode. So the form shows the value on a button, the dialog opens on a tap,
- * a date and time are asked one after the other, and each answer is set on the value in the form's zone.
+ * a date and time are asked one after the other, and the answers are set on the value in the form's zone.
+ * The form hears once, after the last dialog, so Cancel in either leaves its value as it was.
  */
 export default function DatePicker({
   value,
@@ -75,20 +77,21 @@ export default function DatePicker({
   const [open, setOpen] = useState<Open | null>(null);
   // A dialog can report its dismissal after its choice; only the dialog now open may close the picker.
   const latest = useRef(0);
-  const show = (step: Step | null) => {
+  const show = (next: Omit<Open, "id"> | null) => {
     latest.current += 1;
-    setOpen(step ? { step, id: latest.current } : null);
+    setOpen(next && { ...next, id: latest.current });
   };
 
   const label = pickerLabel(value, mode, timeZoneName);
-  const shown = (step: Step) => dialogValue(value, step, timeZoneName);
+  const shown = (dialog: Open) => dialogValue(dialog.value, dialog.step, timeZoneName);
   // The dialog reads a limit as a day on this phone, so each is shown the day it falls on in the form's zone.
   const limit = (date: Date | undefined) => date && dialogValue(date, "date", timeZoneName);
 
   const answer = (dialog: Open, picked: Date) => {
     if (dialog.id !== latest.current) return;
-    show(dialog.step === "date" && mode === "datetime" ? "time" : null);
-    const next = withPicked(value, picked, dialog.step, timeZoneName);
+    const next = withPicked(dialog.value, picked, dialog.step, timeZoneName);
+    if (dialog.step === "date" && mode === "datetime") return show({ step: "time", value: next });
+    show(null);
     onValueChange?.({ nativeEvent: { timestamp: next.getTime(), utcOffset: -next.getTimezoneOffset() } }, next);
   };
   const dismiss = (dialog: Open) => {
@@ -103,20 +106,20 @@ export default function DatePicker({
         accessibilityLabel={accessibilityLabel ? `${accessibilityLabel}, ${label}` : label}
         testID={testID}
         disabled={disabled}
-        onPress={() => show(mode === "time" ? "time" : "date")}
+        onPress={() => show({ step: mode === "time" ? "time" : "date", value })}
       />
       {open ? (
         <Host key={open.id} colorScheme={scheme} colorOverrides={composeColors(values)} style={styles.host}>
           {open.step === "date" ? (
             <DatePickerDialog
-              initialDate={toUtcDay(shown(open.step)).toISOString()}
+              initialDate={toUtcDay(shown(open)).toISOString()}
               selectableDates={minimumDate || maximumDate ? { start: limit(minimumDate), end: limit(maximumDate) } : undefined}
               onDateSelected={(day) => answer(open, fromUtcDay(day))}
               onDismissRequest={() => dismiss(open)}
             />
           ) : (
             <TimePickerDialog
-              initialDate={shown(open.step).toISOString()}
+              initialDate={shown(open).toISOString()}
               onDateSelected={(time) => answer(open, time)}
               onDismissRequest={() => dismiss(open)}
             />

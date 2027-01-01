@@ -1,0 +1,47 @@
+# The same pages as group-pages-leader.yaml in dark mode, chosen in the app's own
+# Settings, so the phone's mode is never changed: the next flow's clean install
+# forgets it. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- tapOn: "My profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-settings"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-settings"
+- scrollUntilVisible:
+    element:
+      text: "Dark"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Dark"
+# Two pages back, to the menu and its Done. steps/back-to-tab.yaml would close
+# the menu too on Android, where the menu has a back button of its own.
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "profile-settings"
+    timeout: 30000
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    notVisible:
+      id: "profile-settings"
+    timeout: 30000
+- tapOn: "Done"
+- runFlow: steps/wait-for-tab.yaml
+- runFlow:
+    file: steps/group-pages-leader.yaml
+    env:
+      SHOT: ${SHOT}

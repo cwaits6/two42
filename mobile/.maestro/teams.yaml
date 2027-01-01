@@ -151,6 +151,45 @@ appId: app.two42.mobile
       - tapOn:
           id: "team-settings-enabled"
       - takeScreenshot: ${SHOT}-6-team-settings
+      # Android's sheet scrolls to every hour, and its own Back asks what Cancel asks.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "team-settings-hour"
+                direction: DOWN
+                timeout: 30000
+                visibilityPercentage: 100
+            - tapOn:
+                id: "team-settings-hour"
+            - extendedWaitUntil:
+                visible: "6:00 AM"
+                timeout: 30000
+            - takeScreenshot: ${SHOT}-6b-reminder-times
+            - scrollUntilVisible:
+                element: "9:00 PM"
+                direction: DOWN
+                timeout: 30000
+                visibilityPercentage: 100
+            - tapOn: "9:00 PM"
+            - extendedWaitUntil:
+                visible: "Reminder time, 9:00 PM"
+                timeout: 30000
+            - back
+            - extendedWaitUntil:
+                visible: "Leave without saving\\?"
+                timeout: 30000
+            - takeScreenshot: ${SHOT}-6c-leave-without-saving
+            - tapOn:
+                id: "android:id/button2"
+                text: "Keep editing"
+            - extendedWaitUntil:
+                notVisible: "Leave without saving\\?"
+                timeout: 30000
+            - assertVisible:
+                id: "team-settings-hour"
       # The demo's church has Messages on, so Team settings offers the team's chat.
       - scrollUntilVisible:
           element:

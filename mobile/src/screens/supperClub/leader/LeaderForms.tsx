@@ -8,10 +8,12 @@ import { hostingErrors, NO_ADDRESS, type AddressFields, type HostingErrors } fro
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { localToUTCISO } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -37,9 +39,15 @@ function useRotation(rotationId: string) {
   return { state, reload, read, page };
 }
 
-function Waiting({ state, reload, gone = GONE }: Pick<ReturnType<typeof useRotation>, "state" | "reload"> & { gone?: string }) {
+function Waiting({
+  title,
+  state,
+  reload,
+  gone = GONE,
+}: Pick<ReturnType<typeof useRotation>, "state" | "reload"> & { title: string; gone?: string }) {
   return (
     <Screen>
+      <FormTitle title={title} />
       {state.status === "loading" ? <Loading rows={2} label="Loading the rotation" /> : null}
       {state.status === "failed" ? <Failed what="this rotation" reference={state.reference} onRetry={reload} /> : null}
       {state.status === "ready" ? <Empty message={gone} /> : null}
@@ -49,12 +57,14 @@ function Waiting({ state, reload, gone = GONE }: Pick<ReturnType<typeof useRotat
 
 /** Move date with a date, Add date without: the native picker shows and sets the church's clock. */
 export function DateScreen({ rotationId, dateId }: { rotationId: string; dateId?: string }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const back = useBackWhileOpen();
   const { state, reload, read, page } = useRotation(rotationId);
   const date = dateId ? page?.dates.find((d) => d.id === dateId) : undefined;
   const ready = page && (!dateId || date);
   const zone = viewer.timeZone;
+  const title = dateId ? "Move date" : "Add date";
   const [value, setValue] = useState<Date | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -90,11 +100,12 @@ export function DateScreen({ rotationId, dateId }: { rotationId: string; dateId?
 
   return (
     <>
-      <Stack.Screen options={{ title: dateId ? "Move date" : "Add date" }} />
+      <Stack.Screen options={{ title }} />
       {ready ? (
         <>
           <FormToolbar action={dateId ? "Save date" : "Add date"} disabled={saving} onAction={() => void save()} />
           <Screen>
+            <FormTitle title={title} />
             {dateId ? <Text>{page.moveDescription}</Text> : null}
             <Text variant="label" color={colors.subtle}>
               {dateId ? "New date and time" : "New date"}
@@ -113,7 +124,7 @@ export function DateScreen({ rotationId, dateId }: { rotationId: string; dateId?
           </Screen>
         </>
       ) : (
-        <Waiting state={state} reload={reload} gone={dateId ? "This date was deleted." : GONE} />
+        <Waiting title={title} state={state} reload={reload} gone={dateId ? "This date was deleted." : GONE} />
       )}
     </>
   );
@@ -121,12 +132,14 @@ export function DateScreen({ rotationId, dateId }: { rotationId: string; dateId?
 
 /** Add party: one person, and who they sign up with, from the group's members in no party yet. */
 export function AddPartyScreen({ rotationId }: { rotationId: string }) {
+  const colors = useColors();
   const back = useBackWhileOpen();
   const { state, reload, page } = useRotation(rotationId);
   const [first, setFirst] = useState<string | null>(null);
   const [second, setSecond] = useState(NO_ONE);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const title = "Add party";
   const canChange = page?.signUps.canChange ?? false;
   const people = page?.signUps.available.map((p) => ({ value: p.id, label: p.name })) ?? [];
 
@@ -146,11 +159,12 @@ export function AddPartyScreen({ rotationId }: { rotationId: string }) {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Add party" }} />
+      <Stack.Screen options={{ title }} />
       {page && canChange ? (
         <>
           <FormToolbar action="Add party" disabled={saving || !first} onAction={() => void save()} />
           <Screen>
+            <FormTitle title={title} />
             {people.length === 0 ? (
               <Empty message="Everyone in the group has signed up." />
             ) : (
@@ -189,7 +203,7 @@ export function AddPartyScreen({ rotationId }: { rotationId: string }) {
           </Screen>
         </>
       ) : (
-        <Waiting state={state} reload={reload} />
+        <Waiting title={title} state={state} reload={reload} />
       )}
     </>
   );
@@ -201,10 +215,12 @@ export function AddPartyScreen({ rotationId }: { rotationId: string }) {
  * with seats and an address, and a member can't add those after sign-ups close.
  */
 export function HostingDetailsScreen({ rotationId, partyId }: { rotationId: string; partyId: string }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const back = useBackWhileOpen();
   const { state, reload, read } = useRotation(rotationId);
   const names = read?.data ? partyNames(read.data, read.partyPeople).get(partyId) : undefined;
+  const title = "Add hosting details";
   const [seats, setSeats] = useState("8");
   const [address, setAddress] = useState<AddressFields>(NO_ADDRESS);
   const [errors, setErrors] = useState<HostingErrors>({});
@@ -237,11 +253,12 @@ export function HostingDetailsScreen({ rotationId, partyId }: { rotationId: stri
 
   return (
     <>
-      <Stack.Screen options={{ title: "Add hosting details" }} />
+      <Stack.Screen options={{ title }} />
       {names && read?.rotation?.status !== "ended" ? (
         <>
           <FormToolbar action="Save" disabled={saving} onAction={() => void save()} />
           <Screen>
+            <FormTitle title={title} />
             <Text>{`${names}: add these once they've agreed to host. The people at their table see the address once you publish.`}</Text>
             <Card style={styles.group}>
               <Field
@@ -282,7 +299,7 @@ export function HostingDetailsScreen({ rotationId, partyId }: { rotationId: stri
           </Screen>
         </>
       ) : (
-        <Waiting state={state} reload={reload} gone="This party has left the rotation." />
+        <Waiting title={title} state={state} reload={reload} gone="This party has left the rotation." />
       )}
     </>
   );

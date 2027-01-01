@@ -51,6 +51,21 @@ appId: app.two42.mobile
             id: "fund-name"
           timeout: 30000
       - takeScreenshot: ${SHOT}-give-3-add-fund
+      # Android's own Back leaves the form as Cancel does, without a question.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+            - extendedWaitUntil:
+                notVisible:
+                  id: "fund-name"
+                timeout: 30000
+            - tapOn: "Add fund"
+            - extendedWaitUntil:
+                visible:
+                  id: "fund-name"
+                timeout: 30000
       - tapOn: "Cancel"
       - extendedWaitUntil:
           visible:

@@ -3,7 +3,9 @@ import { StyleSheet, View } from "react-native";
 import type { HiddenFund } from "@/data/giving";
 import { formatFundDate, fundPaused, fundRecipientLine, fundStatus } from "@/shared/givingFunds";
 import { PAYMENT_METHODS } from "@/shared/givingMethods";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -17,6 +19,8 @@ export function hiddenRecipient(fund: HiddenFund): string {
 
 /** The funds this person can edit that members do not see on Give. */
 export function HiddenFunds({ funds, today, onOpen }: { funds: HiddenFund[]; today: string; onOpen: (fund: HiddenFund) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   if (funds.length === 0) return null;
   return (
     <View style={styles.section}>
@@ -63,12 +67,14 @@ export function HiddenFunds({ funds, today, onOpen }: { funds: HiddenFund[]; tod
   );
 }
 
-const styles = StyleSheet.create({
-  section: { gap: space.md },
-  card: { gap: space.sm },
-  row: { gap: space.md },
-  text: { gap: space.xs },
-  titleLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-  chip: { borderRadius: radius.pill, backgroundColor: colors.panel, paddingHorizontal: space.md, paddingVertical: 2 },
-  live: { backgroundColor: colors.clayTint },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    section: { gap: space.md },
+    card: { gap: space.sm },
+    row: { gap: space.md },
+    text: { gap: space.xs },
+    titleLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+    chip: { borderRadius: radius.pill, backgroundColor: colors.panel, paddingHorizontal: space.md, paddingVertical: 2 },
+    live: { backgroundColor: colors.clayTint },
+  }),
+);

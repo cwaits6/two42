@@ -701,7 +701,12 @@ npm run android:check -- account          # the tab flow and the account group
 npm run android:check -- areas people     # several groups
 npm run android:check -- all              # every group, as a pull request runs them
 npm run android:check                     # the groups this branch's changes call for
+npm run android:check -- --small group-pages   # on a small phone
 ```
+
+`--small` makes the emulator Android Studio's Small Phone, 360 × 640 dp, to
+see a layout where it is tightest. CI runs the Pixel 8 only. Its screenshots
+start with `small-phone-` and land in `build/android-check-small/run`.
 
 The group names are `ios:check`'s; an unknown name stops it before anything is
 built. With no name, the changed paths choose the groups as on a pull request,
@@ -982,6 +987,24 @@ reached the app on the emulator and left the app from any screen.
 The Group tab lists its rows itself, so a page added to it is added to
 `groupPages.ts` too.
 
+A form, a menu and a question on Android also need these:
+
+- **Title.** `src/ui/FormTitle.tsx` keeps a form's title in the top bar, and
+  from 1.35× text makes it a heading on the page, where the buttons leave it
+  no room.
+- **Back.** `useFormBack` (`src/ui/useFormBack.ts`) says what the system Back
+  does on a form that has unsaved changes or is saving. A screen's options,
+  such as `gestureEnabled`, don't reach that Back.
+- **Questions.** Pass `{ cancelable: true }` to every `Alert.alert`. React
+  Native leaves it off, and Back then does nothing while the question is open.
+- **Choices.** Give `showActionSheet` a `selectedIndex` when the sheet sets a
+  value, and it marks the one in use. Leave it out of a list of actions.
+- **Rows.** `AdaptiveRow` with `wrap` lets a control go under the words beside
+  it on a narrow phone, below the text size that stacks the row.
+- **Notices.** `src/ui/readOut.ts` has TalkBack read a message that appears
+  after a write. It does not reliably read a live region that appears together
+  with its words.
+
 Three controls have an Android file beside the iPhone one in `src/ui/`. The
 first two are Material 3 controls from `@expo/ui`, each in its own `Host` with
 the app's colors:
@@ -989,7 +1012,7 @@ the app's colors:
 | Control | iPhone | Android |
 |---|---|---|
 | `actionSheet` | A list of choices from the bottom of the screen | A sheet from the bottom with every choice and **Cancel**. `showActionSheet` asks for it and `ActionSheetHost`, mounted once in the root layout, draws it in a `MaterialSheet` |
-| `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog |
+| `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog. It reports once, after the last one, so Cancel at either step keeps the old value |
 | `ColorPickerField` | The system color well | Eight preset colors, a plain stand-in for now |
 
 ### Build an APK
@@ -1146,6 +1169,9 @@ Android takes its colors in render instead:
   `src/app/(member)/_layout.tsx`. It draws inside `LightPages`, which keeps the
   shared controls light too, so nothing on it is light on light. Take a page off
   the list once it, and every page it opens, uses `useColors()`.
+- The tabs of a group leave that list a page at a time: `MODE_PAGES` in
+  `src/member/modePages.tsx` names each page that has moved, by its route in
+  the tab's stack, and `GROUP_TAB_PAGES` the Group tab's own first page.
 
 ## Icons
 

@@ -8,7 +8,9 @@ import { backend } from "@/services";
 import { statsRange, todayIn, type StatsRange } from "@/shared/servingDates";
 import { RANGES } from "@/shared/servingStatsRanges";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -38,6 +40,8 @@ export function teamCounts(teams: ServingStatsRead["teams"], counts: Record<stri
  * total and their turns by team beneath.
  */
 export function ServingStatsScreen() {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const [range, setRange] = useState<StatsRange>("thisYear");
   const { state, reload, refresh, refreshing } = useLoad(
@@ -88,13 +92,15 @@ export function ServingStatsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  card: { gap: 0 },
-  row: {
-    gap: space.xs,
-    paddingVertical: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  head: { gap: space.md },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    card: { gap: 0 },
+    row: {
+      gap: space.xs,
+      paddingVertical: space.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    head: { gap: space.md },
+  }),
+);

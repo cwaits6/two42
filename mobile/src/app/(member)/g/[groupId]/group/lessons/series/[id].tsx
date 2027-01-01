@@ -11,16 +11,20 @@ import { useLessonsBase } from "@/screens/lessons/lessonsPlace";
 import { LessonRows } from "@/screens/LessonRow";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 import { useToolbarIcon } from "@/ui/Icon";
+import { useMenuColors } from "@/ui/toolbarColors";
 
 export default function SeriesScreen() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
+  const menuColors = useMenuColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { viewer, group } = useGroup();
   const { state, refresh, refreshing, reload } = useLoad(
@@ -44,7 +48,7 @@ export default function SeriesScreen() {
     <>
       <Stack.Screen options={{ title: read?.series.name ?? "Series" }} />
       {read && managesLessons(group) ? (
-        <Stack.Toolbar placement="right">
+        <Stack.Toolbar placement="right" {...menuColors}>
           <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Series actions">
             <Stack.Toolbar.MenuAction
               icon={toolbarIcon("edit")}

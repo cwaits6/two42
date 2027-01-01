@@ -24,16 +24,22 @@ import { todayIn } from "@/shared/servingDates";
 import { METHOD_ORDER, PAYMENT_METHODS, type ResolvedMethod } from "@/shared/givingMethods";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { fundSession } from "./fundSession";
 import { personPicker } from "./pickPersonStore";
@@ -90,6 +96,8 @@ function initialMethods(read: FundFormRead): FundMethodInput {
 }
 
 function Form({ read }: { read: FundFormRead }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const back = useBackWhileOpen();
@@ -171,6 +179,9 @@ function Form({ read }: { read: FundFormRead }) {
     router.push(`/g/${group.groupId}/group/give/fund-person` as Href);
   }
 
+  useFormBack(busy ? stay : null);
+  useReadOutOnAndroid(failure);
+
   async function save(confirm = false) {
     if (sending.current) return;
     setFailure(null);
@@ -211,10 +222,10 @@ function Form({ read }: { read: FundFormRead }) {
     setFailure(null);
     // A recipient the picker doesn't offer can't be checked, or read by members on Give.
     if (!validate(steward ? stewardId : "")) return;
-    Alert.alert(`Confirm ${fund.name}?`, confirmMessage(stewardNames, shownMethods, retiredOnceConfirmed), [
+    Alert.alert(...alertWords(`Confirm ${fund.name}?`, confirmMessage(stewardNames, shownMethods, retiredOnceConfirmed), "Confirm fund"), [
       { text: "Cancel", style: "cancel" },
       { text: "Confirm fund", onPress: () => void save(true) },
-    ]);
+    ], { cancelable: true });
   }
 
   async function setLive(live: boolean) {
@@ -235,10 +246,10 @@ function Form({ read }: { read: FundFormRead }) {
 
   function confirmDelete() {
     if (sending.current || !fund) return;
-    Alert.alert(`Delete ${fund.name}?`, "The fund and its payment methods are removed. This can't be undone.", [
+    Alert.alert(...alertWords(`Delete ${fund.name}?`, "The fund and its payment methods are removed. This can't be undone.", "Delete fund"), [
       { text: "Cancel", style: "cancel" },
       { text: "Delete fund", style: "destructive", onPress: () => void remove(fund.id) },
-    ]);
+    ], { cancelable: true });
   }
 
   async function remove(id: string) {
@@ -257,6 +268,7 @@ function Form({ read }: { read: FundFormRead }) {
     back();
   }
 
+  const title = fundId ? "Edit fund" : "Add fund";
   const preview: GiveFund | null = steward
     ? {
         id: "preview",
@@ -274,7 +286,7 @@ function Form({ read }: { read: FundFormRead }) {
   return (
     <>
       {/* Closed mid-save, the save's own close would then dismiss the screen underneath. */}
-      <Stack.Screen options={{ title: fundId ? "Edit fund" : "Add fund", gestureEnabled: !busy }} />
+      <Stack.Screen options={{ title, gestureEnabled: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={() => router.back()}>
           Cancel
@@ -291,6 +303,7 @@ function Form({ read }: { read: FundFormRead }) {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {!fundId ? (
           <Text variant="callout" color={colors.muted}>
             {`Posting to ${group.name}`}
@@ -511,6 +524,7 @@ export function FundForm({ id }: { id?: string }) {
     [group.groupId, id ?? null],
     id ? "/g/[groupId]/give/[fundId]/edit" : "/g/[groupId]/give/new",
   );
+  const title = id ? "Edit fund" : "Add fund";
   const canManageGiving = managesGiving(group);
   const allowed =
     state.status === "ready" &&
@@ -522,11 +536,12 @@ export function FundForm({ id }: { id?: string }) {
   if (state.status === "ready" && allowed) return <Form read={state.data} />;
   return (
     <>
-      <Stack.Screen options={{ title: id ? "Edit fund" : "Add fund" }} />
+      <Stack.Screen options={{ title }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button onPress={() => router.back()}>Cancel</Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {state.status === "loading" ? <Loading rows={2} label="Loading the fund form" /> : null}
         {state.status === "failed" ? (
           <Failed what={id ? "the fund" : "the fund form"} reference={state.reference} onRetry={reload} />
@@ -537,10 +552,12 @@ export function FundForm({ id }: { id?: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  card: { gap: space.lg },
-  section: { gap: space.sm },
-  method: { gap: space.sm },
-  banner: { gap: space.xs, borderRadius: radius.md, padding: space.lg, backgroundColor: colors.clayTint },
-  pending: { flexDirection: "row", alignItems: "center", gap: space.sm },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    card: { gap: space.lg },
+    section: { gap: space.sm },
+    method: { gap: space.sm },
+    banner: { gap: space.xs, borderRadius: radius.md, padding: space.lg, backgroundColor: colors.clayTint },
+    pending: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  }),
+);

@@ -3,7 +3,8 @@ import { StyleSheet, View } from "react-native";
 import type { PrayerWallRow } from "@/data/types";
 import { initials } from "@/shared/names";
 import { prayerAuthorLabel, timeAgo } from "@/shared/prayer";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -28,6 +29,7 @@ export function PrayerCard({
   /** How many comments the viewer can read; left out where comments aren't loaded. */
   comments?: number;
 }) {
+  const colors = useColors();
   const author = prayerAuthorLabel(request);
   const named = !request.is_anonymous && (request.first_name || request.last_name);
   return (

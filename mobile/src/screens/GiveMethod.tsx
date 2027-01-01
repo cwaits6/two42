@@ -2,7 +2,9 @@ import { useRef, useState } from "react";
 import { AccessibilityInfo, StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
 
 import { parseGiveAmount, type ResolvedMethod } from "@/shared/givingMethods";
-import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
@@ -14,6 +16,8 @@ import { copyHandle, openMethodLink, openVenmo, openVenmoWebsite } from "./giveA
  * no link to open, so the account is copied. Nothing is paid inside this app.
  */
 export function GiveMethod({ resolved, fundName }: { resolved: ResolvedMethod; fundName: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { meta, handle } = resolved;
   // The stored account may already begin with the prefix.
   const shown = meta.prefix && handle.toLowerCase().startsWith(meta.prefix.toLowerCase()) ? handle.slice(meta.prefix.length) : handle;
@@ -34,6 +38,7 @@ export function GiveMethod({ resolved, fundName }: { resolved: ResolvedMethod; f
 }
 
 function LinkAction({ resolved }: { resolved: ResolvedMethod }) {
+  const colors = useColors();
   const [failed, setFailed] = useState(false);
   return (
     <>
@@ -53,6 +58,7 @@ function LinkAction({ resolved }: { resolved: ResolvedMethod }) {
 }
 
 function CopyAction({ resolved }: { resolved: ResolvedMethod }) {
+  const colors = useColors();
   const { meta, handle } = resolved;
   const [result, setResult] = useState<"copied" | "failed" | null>(null);
   async function copy() {
@@ -80,6 +86,8 @@ function CopyAction({ resolved }: { resolved: ResolvedMethod }) {
 
 /** An optional amount and the app link, with Venmo's website for a phone without the app. The amount is never stored. */
 function VenmoAction({ resolved, fundName }: { resolved: ResolvedMethod; fundName: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   const input = useRef<TextInputInstance>(null);
   const [typed, setTyped] = useState("");
   const [showError, setShowError] = useState(false);
@@ -165,34 +173,36 @@ function VenmoAction({ resolved, fundName }: { resolved: ResolvedMethod; fundNam
   );
 }
 
-const styles = StyleSheet.create({
-  frame: {
-    gap: space.md,
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.card,
-  },
-  field: { gap: space.xs },
-  inputBox: {
-    minHeight: MIN_TARGET + 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.xs,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-    paddingHorizontal: space.md,
-  },
-  invalid: { borderColor: colors.danger },
-  input: {
-    flex: 1,
-    alignSelf: "stretch",
-    paddingVertical: space.sm,
-    fontFamily: fonts.body,
-    fontSize: 17,
-    color: colors.espresso,
-  },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    frame: {
+      gap: space.md,
+      padding: space.lg,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.card,
+    },
+    field: { gap: space.xs },
+    inputBox: {
+      minHeight: MIN_TARGET + 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.xs,
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+      paddingHorizontal: space.md,
+    },
+    invalid: { borderColor: colors.danger },
+    input: {
+      flex: 1,
+      alignSelf: "stretch",
+      paddingVertical: space.sm,
+      fontFamily: fonts.body,
+      fontSize: 17,
+      color: colors.espresso,
+    },
+  }),
+);

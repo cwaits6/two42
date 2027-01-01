@@ -34,6 +34,7 @@ jest.mock("expo-router", () => {
     Stack: { Screen: ({ options }: { options: unknown }) => (mockScreen(options), null), Toolbar },
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useLocalSearchParams: () => mockParams,
+    useFocusEffect: () => undefined,
   };
 });
 jest.mock("expo-crypto", () => ({ randomUUID: jest.fn() }));
@@ -194,7 +195,7 @@ describe("a team's About, links and PDFs", () => {
     b.teamDeleteItem.mockResolvedValue({ ok: false, message: "Couldn't delete Slides. Try again." });
     await act(async () => buttons[1].onPress());
     expect(b.teamDeleteItem).toHaveBeenCalledWith(LINK);
-    expect(alert).toHaveBeenLastCalledWith("Couldn’t delete Slides. Try again.");
+    expect(alert).toHaveBeenLastCalledWith("Couldn’t delete Slides. Try again.", undefined, undefined, { cancelable: true });
   });
 
   it("opens the title form with the title it has", async () => {

@@ -1,5 +1,6 @@
 import { useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
+import { alertWords } from "@/ui/alertWords";
 import { Icon } from "@/ui/Icon";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
@@ -10,7 +11,8 @@ import { publishServingChange, useServingChanges } from "@/member/servingChanges
 import { backend } from "@/services";
 import { personInitials, personName } from "@/shared/servingDisplay";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
@@ -52,6 +54,7 @@ export function TeamRosterSection({
   reread?: number;
   onCountChange?: () => void;
 }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(
@@ -84,14 +87,14 @@ export function TeamRosterSection({
 
   function remove(member: TeamRosterMember) {
     const name = personName(member);
-    Alert.alert(`Remove ${name} from ${teamName}?`, `They stay in ${group.name}.`, [
+    Alert.alert(...alertWords(`Remove ${name} from ${teamName}?`, `They stay in ${group.name}.`, "Remove from team"), [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove from team",
         style: "destructive",
         onPress: () => void run(member.id, backend.servingSetMember({ id: member.id, name }, { id: teamId, name: teamName }, false)),
       },
-    ]);
+    ], { cancelable: true });
   }
 
   function openMenu(member: TeamRosterMember) {
