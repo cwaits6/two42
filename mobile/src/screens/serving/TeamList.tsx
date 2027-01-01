@@ -1,13 +1,13 @@
 import { Icon } from "@/ui/Icon";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { colorOrDefault } from "@/shared/groups";
 import { personInitials } from "@/shared/servingDisplay";
 import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
-import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { AdaptiveRow, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Card, PressableCard } from "@/ui/Card";
@@ -36,6 +36,7 @@ function TeamLead() {
 
 /** Who is on a team, at one height however many people it has. */
 function RosterSummary({ card }: { card: TeamCard }) {
+  const stacked = useStacked();
   const colors = useColors();
   const styles = useStyles();
   const { members } = card;
@@ -62,7 +63,7 @@ function RosterSummary({ card }: { card: TeamCard }) {
         </Text>
       </View>
       {lead ? (
-        <Text variant="callout" color={colors.muted} numberOfLines={1}>
+        <Text variant="callout" color={colors.muted} numberOfLines={stacked && Platform.OS === "android" ? undefined : 1}>
           {lead}
         </Text>
       ) : null}
@@ -94,23 +95,37 @@ function ShowAll({ card }: { card: TeamCard }) {
 function Team({ card, selected, onOpen }: { card: TeamCard; selected: boolean; onOpen: (teamId: string) => void }) {
   const colors = useColors();
   const styles = useStyles();
+  const words = (
+    <>
+      <TeamDot color={card.color} />
+      <View style={styles.text}>
+        <View style={styles.title}>
+          <Text variant="heading">{card.name}</Text>
+          {card.lead ? <TeamLead /> : null}
+        </View>
+        {card.lines.map((line) => (
+          <Text key={line} variant="callout" color={colors.muted}>
+            {line}
+          </Text>
+        ))}
+      </View>
+    </>
+  );
+  const chevron = card.opens ? <Icon name="chevronRight" size={14} tintColor={colors.muted} /> : null;
   const body = (
     <>
-      <AdaptiveRow style={styles.head}>
-        <TeamDot color={card.color} />
-        <View style={styles.text}>
-          <View style={styles.title}>
-            <Text variant="heading">{card.name}</Text>
-            {card.lead ? <TeamLead /> : null}
-          </View>
-          {card.lines.map((line) => (
-            <Text key={line} variant="callout" color={colors.muted}>
-              {line}
-            </Text>
-          ))}
+      {Platform.OS === "android" ? (
+        // The chevron stays beside the words at large text, as on every other row that opens a page.
+        <View style={styles.beside}>
+          <AdaptiveRow style={[styles.head, adaptiveText]}>{words}</AdaptiveRow>
+          {chevron}
         </View>
-        {card.opens ? <Icon name="chevronRight" size={14} tintColor={colors.muted} /> : null}
-      </AdaptiveRow>
+      ) : (
+        <AdaptiveRow style={styles.head}>
+          {words}
+          {chevron}
+        </AdaptiveRow>
+      )}
       {card.members.length > 0 || card.showEmptyRoster ? <RosterSummary card={card} /> : null}
       {!card.opens && card.members.length > 0 ? <ShowAll card={card} /> : null}
     </>
@@ -183,6 +198,7 @@ const useStyles = themedStyles((colors) =>
       paddingVertical: 2,
     },
     head: { gap: space.md },
+    beside: { flexDirection: "row", alignItems: "center", gap: space.md },
     text: { ...adaptiveText, gap: 2 },
     title: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
     summary: { gap: 2, marginTop: space.sm },

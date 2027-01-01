@@ -16,6 +16,7 @@ import { MIN_TARGET, radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { alertWords } from "@/ui/alertWords";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
@@ -143,7 +144,7 @@ function SettingsFields({
       router.back();
       return;
     }
-    Alert.alert("Leave without saving?", "Your changes to the team settings will be lost.", [
+    Alert.alert(...alertWords("Leave without saving?", "Your changes to the team settings will be lost.", "Team settings"), [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
     ], { cancelable: true });

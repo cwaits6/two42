@@ -4,7 +4,7 @@ import { join } from "path";
 import type { DatePickerDialogProps, TimePickerDialogProps } from "@expo/ui/jetpack-compose";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
-import { AccessibilityInfo, Alert, BackHandler, StyleSheet } from "react-native";
+import { AccessibilityInfo, Alert, BackHandler, Dimensions, StyleSheet } from "react-native";
 
 import { backend } from "@/services";
 import { palette } from "@/theme/palette";
@@ -67,6 +67,7 @@ jest.mock("@expo/ui/jetpack-compose", () => ({
   },
 }));
 
+const PIXEL_8 = { width: 412, height: 915, scale: 2.625, fontScale: 1 };
 const SMALL_PHONE = { width: 360, height: 640, scale: 2, fontScale: 1 };
 const mode = jest.spyOn(ReactNative, "useColorScheme");
 let said: jest.SpyInstance;
@@ -81,6 +82,7 @@ beforeEach(() => {
   backs = [];
   said = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
   asked = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  jest.spyOn(Dimensions, "get").mockImplementation(() => shell.window);
   jest.spyOn(BackHandler, "addEventListener").mockImplementation((_name, listener) => {
     backs.push(listener as () => boolean | null | undefined);
     return { remove: () => (backs = backs.filter((held) => held !== listener)) };
@@ -406,6 +408,11 @@ describe("the system Back", () => {
 describe("a question", () => {
   type Buttons = { text: string; style?: string; onPress?: () => void }[];
   const own = groupPage("Supper club as a member");
+  const resetLink = async () => {
+    // The demo data keeps a link once it is made.
+    if (screen.queryByLabelText("Get calendar link")) await press("Get calendar link");
+    await press("Reset link");
+  };
   const QUESTIONS: [name: string, page: GroupPage, ask: () => Promise<unknown>, title: string, message: string | undefined, buttons: string[]][] = [
     ["a request", groupPage("Request"), async () => press("Delete request"), "Delete this request?", "It’s gone for good, for you and for everyone in the group.", ["Cancel", "Delete request"]],
     ["someone's date", groupPage("a team as its lead"), async () => fireEvent.press(screen.getAllByLabelText(/^Remove .* from /)[0]), "Remove Chloe Mockingham from Sun, Jan 3, 2027?", undefined, ["Keep serving", "Remove from date"]],
@@ -415,7 +422,7 @@ describe("a question", () => {
     ["a team", groupPage("Edit team"), async () => press("Delete team"), "Delete Serving Team?", "4 members will be taken off this team.", ["Cancel", "Delete team"]],
     ["hosting", own, async () => press("Can't host this supper"), "Can't host this supper?", "The leader is told and finds another host, moves the supper or moves the guests. Your table hears once it's sorted.", ["Cancel", "Can't host"]],
     ["withdrawing", own, async () => press("Withdraw from this rotation"), "Withdraw from this rotation?", "Your seats at suppers still to come are freed. Suppers that have happened keep you.", ["Cancel", "Withdraw from this rotation"]],
-    ["the calendar link", own, async () => (await press("Get calendar link"), press("Reset link")), "Reset your calendar link?", "Your old link stops working, and calendars using it lose your suppers. You'll get a new link to add.", ["Cancel", "Reset link"]],
+    ["the calendar link", own, resetLink, "Reset your calendar link?", "Your old link stops working, and calendars using it lose your suppers. You'll get a new link to add.", ["Cancel", "Reset link"]],
     ["a rotation", groupPage("Rotation"), async () => press("End rotation"), "End this rotation?", "Members keep seeing their tables. Replies and moves stop, and nobody is told about suppers any more. An email already on its way when you end the rotation can still arrive. This can't be undone.", ["Cancel", "End rotation"]],
     ["a rotation's date", groupPage("Rotation taking sign-ups"), async () => (await fireEvent.press(screen.getAllByLabelText(/^Actions for /)[0]), choose("Delete date")), "Delete this date?", "It comes off the rotation's dates.", ["Cancel", "Delete date"]],
     ["the tables", groupPage("Tables"), async () => press("Shuffle again"), "Shuffle published tables again?", "This replaces the draft with new tables. Nothing changes for members until you publish.", ["Cancel", "Shuffle again"]],
@@ -426,6 +433,7 @@ describe("a question", () => {
   ];
 
   it.each(QUESTIONS)("about %s keeps its words, and Back closes it as its first button does", async (_name, page, ask, title, message, labels) => {
+    shell.window = PIXEL_8;
     await drawn(await opened(page));
     await ask();
     expect(asked).toHaveBeenCalledTimes(1);
@@ -434,6 +442,16 @@ describe("a question", () => {
     // Android leaves Back and a tap outside without an answer unless a question says it can be dismissed.
     expect(options).toEqual({ cancelable: true });
     expect(buttons[0]).toEqual({ text: labels[0], style: "cancel" });
+  });
+
+  it.each(QUESTIONS)("about %s is whole at the largest text, where a title is cut after two lines", async (_name, page, ask, title, message) => {
+    shell.window = { ...SMALL_PHONE, fontScale: 2 };
+    await drawn(await opened(page));
+    await ask();
+    const [words, detail] = asked.mock.calls[0] as [string, string | undefined];
+    // A line there takes about 11 letters.
+    expect(words.length).toBeLessThanOrEqual(22);
+    if (words !== title) expect(detail).toBe(message ? `${title}\n\n${message}` : title);
   });
 });
 

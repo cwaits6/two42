@@ -4,6 +4,7 @@ import { Alert, Appearance, Platform } from "react-native";
 import { API_URL, webUrl } from "@/config";
 import { logWarn } from "@/log";
 import { palette } from "@/theme/palette";
+import { alertWords } from "@/ui/alertWords";
 
 import { androidClaims } from "./links";
 
@@ -76,6 +77,6 @@ export async function openWeb(pathOrUrl: string): Promise<void> {
     await openInApp(url);
   } catch (error) {
     logWarn("Web page could not be opened", error, { route: "/web" });
-    Alert.alert("Couldn't open the page", "Check your connection and try again.", undefined, { cancelable: true });
+    Alert.alert(...alertWords("Couldn't open the page", "Check your connection and try again.", "two42"), undefined, { cancelable: true });
   }
 }

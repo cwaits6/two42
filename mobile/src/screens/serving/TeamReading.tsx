@@ -14,6 +14,7 @@ import { MIN_TARGET, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Icon } from "@/ui/Icon";
@@ -76,7 +77,7 @@ export function TeamReading({
   const itemForm = (params: { kind: "link" | "pdf" | "title"; itemId?: string; title?: string }) =>
     router.push({ pathname: `/g/${group.groupId}/group/serving/team-item`, params: { teamId, ...params } } as Href);
 
-  const say = (message: string) => Alert.alert(curly(message), undefined, undefined, { cancelable: true });
+  const say = (message: string) => Alert.alert(...alertWords(curly(message), undefined, COPY.files), undefined, { cancelable: true });
 
   async function openLink(name: string, address: string | null) {
     if (!address || !(await openAddress(address))) say(notOpened(name));
@@ -106,7 +107,7 @@ export function TeamReading({
   }
 
   function remove(item: TeamPageItem) {
-    Alert.alert(deleteQuestion(item.title), undefined, [
+    Alert.alert(...alertWords(deleteQuestion(item.title), undefined, COPY.delete), [
       { text: COPY.cancel, style: "cancel" },
       {
         text: COPY.delete,

@@ -27,6 +27,7 @@ import { useLoad } from "@/shared/useLoad";
 import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
@@ -221,7 +222,7 @@ function Form({ read }: { read: FundFormRead }) {
     setFailure(null);
     // A recipient the picker doesn't offer can't be checked, or read by members on Give.
     if (!validate(steward ? stewardId : "")) return;
-    Alert.alert(`Confirm ${fund.name}?`, confirmMessage(stewardNames, shownMethods, retiredOnceConfirmed), [
+    Alert.alert(...alertWords(`Confirm ${fund.name}?`, confirmMessage(stewardNames, shownMethods, retiredOnceConfirmed), "Confirm fund"), [
       { text: "Cancel", style: "cancel" },
       { text: "Confirm fund", onPress: () => void save(true) },
     ], { cancelable: true });
@@ -245,7 +246,7 @@ function Form({ read }: { read: FundFormRead }) {
 
   function confirmDelete() {
     if (sending.current || !fund) return;
-    Alert.alert(`Delete ${fund.name}?`, "The fund and its payment methods are removed. This can't be undone.", [
+    Alert.alert(...alertWords(`Delete ${fund.name}?`, "The fund and its payment methods are removed. This can't be undone.", "Delete fund"), [
       { text: "Cancel", style: "cancel" },
       { text: "Delete fund", style: "destructive", onPress: () => void remove(fund.id) },
     ], { cancelable: true });

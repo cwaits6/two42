@@ -6,6 +6,7 @@ import { shareCalendarLink } from "@/screens/calendar/calendarLinkActions";
 import { NoCalendarApp } from "@/screens/calendar/NoCalendarApp";
 import { backend } from "@/services";
 import { space } from "@/theme/tokens";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
@@ -45,7 +46,7 @@ export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
   }
 
   function confirmReset() {
-    Alert.alert(CALENDAR_LINK.resetTitle, CALENDAR_LINK.resetDescription, [
+    Alert.alert(...alertWords(CALENDAR_LINK.resetTitle, CALENDAR_LINK.resetDescription, CALENDAR_LINK.reset), [
       { text: "Cancel", style: "cancel" },
       { text: CALENDAR_LINK.reset, style: "destructive", onPress: () => void makeLink(CALENDAR_LINK.resetDone) },
     ], { cancelable: true });

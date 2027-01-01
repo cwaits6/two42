@@ -10,6 +10,7 @@ import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -67,7 +68,7 @@ function Form({ series, fromSeriesPage }: { series: LessonSeries | null; fromSer
 
   function confirmDelete() {
     if (!series || sending.current) return;
-    Alert.alert(`Delete ${series.name}?`, "Its lessons stay, but no longer belong to a series.", [
+    Alert.alert(...alertWords(`Delete ${series.name}?`, "Its lessons stay, but no longer belong to a series.", "Delete series"), [
       { text: "Cancel", style: "cancel" },
       { text: "Delete series", style: "destructive", onPress: () => void remove(series.id) },
     ], { cancelable: true });

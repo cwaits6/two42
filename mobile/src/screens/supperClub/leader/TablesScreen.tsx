@@ -33,6 +33,7 @@ import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, useStacked } from "@/ui/AdaptiveRow";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { useWide } from "@/ui/ListDetail";
@@ -144,7 +145,7 @@ export function TablesScreen({ rotationId }: { rotationId: string }) {
 }
 
 function confirm(title: string, description: string, action: string, run: () => void) {
-  Alert.alert(title, description, [
+  Alert.alert(...alertWords(title, description, action), [
     { text: "Cancel", style: "cancel" },
     { text: action, onPress: run },
   ], { cancelable: true });

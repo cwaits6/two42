@@ -8,6 +8,7 @@ import { REPLY_OPTIONS, type ReplyStatus } from "@/shared/supperLabels";
 import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Segmented } from "@/ui/Segmented";
@@ -104,8 +105,11 @@ export function SupperCard({ card, read }: { card: SupperCardView; read: object 
 
   function confirmCantHost() {
     Alert.alert(
-      "Can't host this supper?",
-      "The leader is told and finds another host, moves the supper or moves the guests. Your table hears once it's sorted.",
+      ...alertWords(
+        "Can't host this supper?",
+        "The leader is told and finds another host, moves the supper or moves the guests. Your table hears once it's sorted.",
+        "Can't host",
+      ),
       [
         { text: "Cancel", style: "cancel" },
         { text: "Can't host", onPress: () => void setHostUnavailable(true) },

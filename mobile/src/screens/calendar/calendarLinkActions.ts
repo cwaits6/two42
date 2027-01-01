@@ -2,6 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { Alert, Platform, Share } from "react-native";
 
 import { logWarn } from "@/log";
+import { alertWords } from "@/ui/alertWords";
 
 /** Where a calendar link is offered: its route, and the name its log lines use. */
 export type LinkSource = { route: string; name: string };
@@ -14,7 +15,7 @@ export async function shareCalendarLink(link: string, { route, name }: LinkSourc
     await Share.share(Platform.OS === "ios" ? { url: link } : { message: link });
   } catch {
     logWarn(`${name} could not be shared`, undefined, { route });
-    Alert.alert("Couldn’t share your calendar link", "Try again.", undefined, { cancelable: true });
+    Alert.alert(...alertWords("Couldn’t share your calendar link", "Try again.", "Calendar link"), undefined, { cancelable: true });
   }
 }
 

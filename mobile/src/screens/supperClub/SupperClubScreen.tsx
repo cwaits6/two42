@@ -9,6 +9,7 @@ import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -35,7 +36,7 @@ const REMOVE_SIGN_UP: WithdrawCopy = {
 };
 
 function confirm(copy: WithdrawCopy, write: () => Promise<WriteResult>) {
-  Alert.alert(copy.title, copy.description, [
+  Alert.alert(...alertWords(copy.title, copy.description, "Supper club"), [
     { text: "Cancel", style: "cancel" },
     {
       text: copy.label,

@@ -1,5 +1,6 @@
 import { useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
+import { alertWords } from "@/ui/alertWords";
 import { Icon } from "@/ui/Icon";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
@@ -86,7 +87,7 @@ export function TeamRosterSection({
 
   function remove(member: TeamRosterMember) {
     const name = personName(member);
-    Alert.alert(`Remove ${name} from ${teamName}?`, `They stay in ${group.name}.`, [
+    Alert.alert(...alertWords(`Remove ${name} from ${teamName}?`, `They stay in ${group.name}.`, "Remove from team"), [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove from team",

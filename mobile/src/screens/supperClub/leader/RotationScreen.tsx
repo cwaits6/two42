@@ -13,6 +13,7 @@ import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -41,7 +42,7 @@ function settled(result: WriteResult | SupperEmailed, success: string | null): b
 }
 
 function confirm(title: string, description: string, action: string, destructive: boolean, run: () => Promise<unknown>) {
-  Alert.alert(title, description, [
+  Alert.alert(...alertWords(title, description, action), [
     { text: "Cancel", style: "cancel" },
     { text: action, style: destructive ? "destructive" : "default", onPress: () => void run() },
   ], { cancelable: true });

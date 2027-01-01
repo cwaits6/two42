@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import * as ReactNative from "react-native";
 
 import type { ServingRosterMember } from "@/data/servingBackend";
 
@@ -114,5 +115,33 @@ describe("a team card's request line", () => {
     await show([card({ opens: false, members: people(2) })]);
     await fireEvent.press(screen.getByText("Welcome Team"));
     expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
+describe("a card at the largest text size", () => {
+  const { Platform, StyleSheet } = ReactNative;
+  const os = Platform.OS;
+  const lead = "Team lead: Person01 Sampleton";
+  const inRows = (view: ReturnType<typeof screen.getByText> | null): string[] =>
+    view ? [...inRows(view.parent), String(StyleSheet.flatten(view.props.style)?.flexDirection)] : [];
+  beforeEach(() => {
+    jest.spyOn(ReactNative, "useWindowDimensions").mockReturnValue({ width: 360, height: 640, scale: 2, fontScale: 2 });
+  });
+  afterEach(() => {
+    Platform.OS = os;
+    jest.restoreAllMocks();
+  });
+
+  it("gives the whole lead line on Android, with the chevron still beside the words", async () => {
+    Platform.OS = "android";
+    await show([card({ opens: true, members: people(2, 1) })]);
+    expect(screen.getByText(lead).props.numberOfLines).toBeUndefined();
+    expect(inRows(screen.getByText("Greets people")).slice(-4)).toContain("row");
+  });
+
+  it("stays as it was on the iPhone", async () => {
+    await show([card({ opens: true, members: people(2, 1) })]);
+    expect(screen.getByText(lead).props.numberOfLines).toBe(1);
+    expect(inRows(screen.getByText("Greets people"))).not.toContain("row");
   });
 });

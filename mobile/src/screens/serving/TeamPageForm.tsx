@@ -7,6 +7,7 @@ import { publishServingChange } from "@/member/servingChanges";
 import { curly } from "@/screens/calendar/curly";
 import { TEAM_PAGE_COPY as COPY } from "@/shared/teamPage";
 import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { FormTitle } from "@/ui/FormTitle";
 import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
@@ -50,7 +51,7 @@ export function TeamPageForm({
       router.back();
       return;
     }
-    Alert.alert("Leave without saving?", "Your changes will be lost.", [
+    Alert.alert(...alertWords("Leave without saving?", "Your changes will be lost.", title), [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
     ], { cancelable: true });

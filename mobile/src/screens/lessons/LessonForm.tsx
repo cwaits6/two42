@@ -23,6 +23,7 @@ import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
@@ -171,7 +172,7 @@ function Form({ read, preselected }: { read: LessonFormRead; preselected?: strin
 
   function confirmDelete() {
     if (!lesson || sending.current) return;
-    Alert.alert(`Delete ${lesson.title}?`, "Its recording link and lesson summary go with it. This can't be undone.", [
+    Alert.alert(...alertWords(`Delete ${lesson.title}?`, "Its recording link and lesson summary go with it. This can't be undone.", "Delete lesson"), [
       { text: "Cancel", style: "cancel" },
       { text: "Delete lesson", style: "destructive", onPress: () => void remove(lesson.id) },
     ], { cancelable: true });

@@ -18,6 +18,7 @@ import { themedStyles } from "@/theme/themedStyles";
 import { MIN_TARGET, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -295,7 +296,7 @@ export function TeamSchedule({
     const entry = row.entry;
     if (!entry) return;
     const prompt = cancelPrompt(row);
-    Alert.alert(prompt.title, prompt.message, [
+    Alert.alert(...alertWords(prompt.title, prompt.message, prompt.confirm), [
       { text: "Keep serving", style: "cancel" },
       { text: prompt.confirm, style: "destructive", onPress: () => void run(backend.servingCancel(entry.id)) },
     ], { cancelable: true });

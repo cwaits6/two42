@@ -1,4 +1,5 @@
 import { Redirect, Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { alertWords } from "@/ui/alertWords";
 import { ColorPickerField } from "@/ui/ColorPickerField";
 import { Icon } from "@/ui/Icon";
 import { useRef, useState } from "react";
@@ -139,7 +140,7 @@ function TeamFields({
       router.back();
       return;
     }
-    Alert.alert("Leave without saving?", "Your changes to this team will be lost.", [
+    Alert.alert(...alertWords("Leave without saving?", "Your changes to this team will be lost.", title), [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
     ], { cancelable: true });
@@ -192,7 +193,7 @@ function TeamFields({
 
   function remove() {
     if (!team) return;
-    Alert.alert(`Delete ${team.name}?`, membersText(members), [
+    Alert.alert(...alertWords(`Delete ${team.name}?`, membersText(members), "Delete team"), [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete team",

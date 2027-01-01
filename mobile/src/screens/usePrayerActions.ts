@@ -3,11 +3,12 @@ import { Alert } from "react-native";
 
 import type { PrayerBoard, PrayerComment, PrayerWallRow } from "@/data/types";
 import { backend } from "@/services";
+import { alertWords } from "@/ui/alertWords";
 
 type Update = (change: (board: PrayerBoard) => PrayerBoard) => void;
 
 const ask = (title: string, message: string, action: string, onConfirm: () => void) =>
-  Alert.alert(title, message, [
+  Alert.alert(...alertWords(title, message, action), [
     { text: "Cancel", style: "cancel" },
     { text: action, style: "destructive", onPress: onConfirm },
   ], { cancelable: true });

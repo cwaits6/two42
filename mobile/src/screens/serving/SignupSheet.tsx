@@ -10,6 +10,7 @@ import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { themedStyles } from "@/theme/themedStyles";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Button } from "@/ui/Button";
 import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
@@ -202,8 +203,11 @@ export function SignupSheet() {
           onSave={(who) => void finish(backend.servingChange(request.signupId, attendeesFor(who, userId, request.spouse.id)))}
           onCancelDate={() =>
             Alert.alert(
-              `Cancel your serving for ${formatServingDate(date, today)}?`,
-              "That date will open back up for someone else.",
+              ...alertWords(
+                `Cancel your serving for ${formatServingDate(date, today)}?`,
+                "That date will open back up for someone else.",
+                "Cancel serving",
+              ),
               [
                 { text: "Keep serving", style: "cancel" },
                 { text: "Cancel serving", style: "destructive", onPress: () => void finish(backend.servingCancel(request.signupId)) },

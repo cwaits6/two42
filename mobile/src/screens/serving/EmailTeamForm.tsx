@@ -12,6 +12,7 @@ import { useLoad } from "@/shared/useLoad";
 import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
+import { alertWords } from "@/ui/alertWords";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { FormTitle } from "@/ui/FormTitle";
@@ -55,7 +56,7 @@ export function EmailTeamForm() {
       router.back();
       return;
     }
-    Alert.alert("Leave without sending?", "Your note will be lost.", [
+    Alert.alert(...alertWords("Leave without sending?", "Your note will be lost.", ASK_TEAM), [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without sending", style: "destructive", onPress: () => router.back() },
     ], { cancelable: true });
