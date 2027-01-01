@@ -1,13 +1,15 @@
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 
 import { ReadError } from "@/data/backend";
 import type { FamilyMemberRelationship, MemberSearchResult } from "@/data/types";
 import { logError } from "@/log";
 import { useOwnProfile } from "@/screens/useOwnProfile";
+import { useSideControl } from "@/screens/useSideControl";
+import { useCloseForm } from "@/screens/useCloseForm";
 import { backend } from "@/services";
 import { displayName, initials } from "@/shared/names";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -17,6 +19,7 @@ import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { pageTitle } from "@/ui/pageTitle";
 
 const ROUTE = "/household/add-member";
 
@@ -36,7 +39,9 @@ const MIN_QUERY = 2;
 type Outcome = { status: "failed"; reference: string } | { status: "ready"; people: MemberSearchResult[] };
 
 function Search() {
-  const router = useRouter();
+  const colors = useColors();
+  const beside = useSideControl();
+  const close = useCloseForm();
   const [relationship, setRelationship] = useState<FamilyMemberRelationship>("spouse");
   const [query, setQuery] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -73,7 +78,7 @@ function Search() {
     setFailure(null);
     const added = await backend.addMemberToHousehold(person.id, relationship);
     setAdding(null);
-    if (added.ok) router.back();
+    if (added.ok) close();
     else setFailure(added.message);
   }
 
@@ -121,7 +126,7 @@ function Search() {
               label={displayName(person)}
               detail={person.email}
               leading={<Avatar initials={initials(person)} size={36} />}
-              trailing={
+              {...beside(
                 <Button
                   kind="plain"
                   label={adding === person.id ? "Adding…" : "Add"}
@@ -129,8 +134,8 @@ function Search() {
                   busy={adding === person.id}
                   disabled={!!adding}
                   onPress={() => void add(person)}
-                />
-              }
+                />,
+              )}
             />
           ))}
         </RowGroup>
@@ -144,7 +149,7 @@ export default function AddMember() {
   const household = state.status === "ready" ? state.data?.household : null;
   return (
     <>
-      <Stack.Screen options={{ title: "Add a member" }} />
+      <Stack.Screen options={pageTitle("Add a member")} />
       <Screen>
         {state.status === "loading" ? <Loading rows={1} label="Loading your household" /> : null}
         {state.status === "failed" ? <Failed what="your household" reference={state.reference} onRetry={reload} /> : null}

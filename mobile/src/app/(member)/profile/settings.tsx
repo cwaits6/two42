@@ -25,7 +25,9 @@ import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 import { APPEARANCES } from "@/theme/appearance";
 import { appearance } from "@/theme/appearanceChoice";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -35,12 +37,15 @@ import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { pageTitle } from "@/ui/pageTitle";
 
 type Panel = "none" | "password" | "email";
 
 const FIELD_ORDER: PasswordField[] = ["current", "next", "confirm"];
 
 export default function Settings() {
+  const colors = useColors();
+  const styles = useStyles();
   const { state, reload, refresh, refreshing } = useLoad(() => account.signInEmail(), [], "/settings");
   // `opened` counts openings, so a save from a form that was cancelled and reopened cannot close the new one.
   const [{ panel, opened }, setOpen] = useState<{ panel: Panel; opened: number }>({ panel: "none", opened: 0 });
@@ -100,7 +105,7 @@ export default function Settings() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Settings" }} />
+      <Stack.Screen options={pageTitle("Settings")} />
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={1} label="Loading your sign-in details" /> : null}
         {state.status === "failed" ? (
@@ -264,6 +269,8 @@ export default function Settings() {
 }
 
 function PasswordForm({ signInEmail, onCancel, onDone }: { signInEmail: string; onCancel: () => void; onDone: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -391,6 +398,8 @@ function PasswordForm({ signInEmail, onCancel, onDone }: { signInEmail: string; 
 }
 
 function EmailForm({ signInEmail, onCancel, onDone }: { signInEmail: string; onCancel: () => void; onDone: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -452,16 +461,18 @@ function EmailForm({ signInEmail, onCancel, onDone }: { signInEmail: string; onC
   );
 }
 
-const styles = StyleSheet.create({
-  card: { gap: space.md },
-  actions: { gap: space.sm, flexWrap: "wrap" },
-  form: {
-    gap: space.lg,
-    marginTop: space.sm,
-    paddingTop: space.lg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  reset: { gap: space.xs, alignItems: "flex-start" },
-  inlineButton: { alignSelf: "flex-start", paddingHorizontal: 0 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    card: { gap: space.md },
+    actions: { gap: space.sm, flexWrap: "wrap" },
+    form: {
+      gap: space.lg,
+      marginTop: space.sm,
+      paddingTop: space.lg,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    reset: { gap: space.xs, alignItems: "flex-start" },
+    inlineButton: { alignSelf: "flex-start", paddingHorizontal: 0 },
+  }),
+);

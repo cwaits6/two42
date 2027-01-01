@@ -1,6 +1,6 @@
 import { Stack } from "expo-router";
 
-import { useStackOptions } from "@/ui/stackOptions";
+import { DIRECTORY_TAB_PAGES, modePageLayoutWith, useTabStackOptions } from "@/member/modePages";
 
 /** Filter and Labels: sheets that size to their own content, which a native header is not part of. */
 const sheet = {
@@ -10,10 +10,12 @@ const sheet = {
   sheetGrabberVisible: true,
 } as const;
 
+const layout = modePageLayoutWith(DIRECTORY_TAB_PAGES);
+
 export default function TabStack() {
-  const options = useStackOptions();
+  const options = useTabStackOptions(DIRECTORY_TAB_PAGES);
   return (
-    <Stack screenOptions={options}>
+    <Stack screenOptions={options} screenLayout={layout}>
       <Stack.Screen name="filter" options={sheet} />
       <Stack.Screen name="label-members" options={{ presentation: "modal" }} />
       <Stack.Screen name="label-choices" options={sheet} />

@@ -5,16 +5,20 @@ import { View, type TextInputInstance } from "react-native";
 import { FEEDBACK_KINDS, FEEDBACK_MAX, FEEDBACK_SENT, type FeedbackKind } from "@/data/accountWrites";
 import { useViewer } from "@/member/MemberContext";
 import { settingsNotice } from "@/screens/account/settingsNotice";
+import { useHoldBack } from "@/screens/churchAdmin/useHoldBack";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
 
 export default function SendFeedback() {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
   const [kind, setKind] = useState<FeedbackKind>("idea");
@@ -22,6 +26,7 @@ export default function SendFeedback() {
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useHoldBack(busy);
   // An object, so a second empty send still refocuses.
   const [focus, setFocus] = useState<object | null>(null);
   const input = useRef<TextInputInstance>(null);
@@ -73,6 +78,7 @@ export default function SendFeedback() {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title="Send feedback" />
         <Text variant="callout" color={colors.muted}>
           Spotted a problem, or have an idea to make the app better? Tell us here.
         </Text>

@@ -5,7 +5,9 @@ import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from
 import type { ScopeOption } from "@/shared/directoryScope";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 export type DirectoryView = "members" | "households" | "birthdays" | "anniversaries" | "groups";
 
@@ -22,6 +24,8 @@ const VIEWS: { value: DirectoryView; label: string }[] = [
  * without wrapping the list off the first screen. The chosen pill is kept in view.
  */
 export function DirectoryViewSwitcher({ value, onChange }: { value: DirectoryView; onChange: (view: DirectoryView) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const scroller = useRef<ScrollViewInstance>(null);
   const [offsets, setOffsets] = useState<Partial<Record<DirectoryView, number>>>({});
   const offset = offsets[value];
@@ -73,6 +77,8 @@ export function ScopeChooser({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value) ?? options[0];
   return (
@@ -115,26 +121,28 @@ export function ScopeChooser({
   );
 }
 
-const styles = StyleSheet.create({
-  pills: { gap: space.sm, paddingVertical: space.xs },
-  pill: {
-    minHeight: MIN_TARGET,
-    paddingHorizontal: space.lg,
-    justifyContent: "center",
-    borderRadius: radius.pill,
-    backgroundColor: colors.sunken,
-  },
-  chosen: { backgroundColor: colors.espresso },
-  scope: {
-    minHeight: MIN_TARGET + 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  grow: { flex: 1, gap: 2 },
-  pressed: { backgroundColor: colors.panel },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    pills: { gap: space.sm, paddingVertical: space.xs },
+    pill: {
+      minHeight: MIN_TARGET,
+      paddingHorizontal: space.lg,
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      backgroundColor: colors.sunken,
+    },
+    chosen: { backgroundColor: colors.espresso },
+    scope: {
+      minHeight: MIN_TARGET + 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.md,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    grow: { flex: 1, gap: 2 },
+    pressed: { backgroundColor: colors.panel },
+  }),
+);

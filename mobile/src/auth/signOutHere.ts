@@ -1,7 +1,7 @@
 import { router } from "expo-router";
-import { Alert } from "react-native";
 
 import { logWarn } from "@/log";
+import { showDialog } from "@/screens/churchAdmin/dialog";
 import { backend, session } from "@/services";
 
 /** Whether signing out needs its page: this phone holds the person's messages, and the page says what happens to them. */
@@ -29,5 +29,5 @@ export async function signOutHere(): Promise<void> {
  */
 export async function signOutNow(options: { deleteMessages?: boolean } = {}): Promise<void> {
   const result = await session.signOut(options);
-  if (!result.ok) Alert.alert("Signed out", result.message);
+  if (!result.ok) showDialog("Signed out", result.message);
 }

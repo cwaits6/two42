@@ -3,6 +3,7 @@ import { AccessibilityInfo, StyleSheet, View } from "react-native";
 
 import { signOutNow } from "@/auth/signOutHere";
 import type { SignOutChoice } from "@/data/messages/types";
+import { useHoldBack } from "@/screens/churchAdmin/useHoldBack";
 import { LOCK_COPY as COPY, SIGN_OUT_LINE } from "@/screens/messages/lock/copy";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
@@ -21,6 +22,7 @@ export function SignOut({ userId, onCancel, onBusy }: { userId: string; onCancel
   const { state, reload, setData } = useLoad<SignOutChoice>(() => backend.signOutChoice(userId), [userId], "/sign-out");
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
+  useHoldBack(busy);
   const running = useRef(false);
   const choice = state.status === "ready" ? state.data : null;
   const line = choice && SIGN_OUT_LINE[choice];

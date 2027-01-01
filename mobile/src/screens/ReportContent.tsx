@@ -1,18 +1,22 @@
 import { Stack, usePreventRemove } from "expo-router";
 import { useRef, useState } from "react";
-import { Alert, StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
 import { REPORT_NOTE_MAX } from "@/data/messages/reportRequest";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
 import { Row } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty } from "@/ui/States";
+import { alertWords } from "@/ui/alertWords";
 import { Text } from "@/ui/Text";
 
+import { showDialog } from "./churchAdmin/dialog";
 import { REPORT_TITLES, type ReportTarget } from "./reportTarget";
 
 export const REPORT_THANKS = "Thanks. A church admin will look at this.";
@@ -20,11 +24,13 @@ const REPORT_FAILED = "Couldn’t send the report. Check your connection and try
 
 /** Report a prayer request, a comment or a profile: shows what goes to the church admins, takes a note, and sends once. */
 export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; target: ReportTarget | null; onClose: () => void }) {
+  const colors = useColors();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const sending = useRef(false);
+  const title = target ? REPORT_TITLES[target.kind] : "Report";
   const canSend = !!target && !busy;
   const sendLabel = busy && !sent ? "Sending…" : "Send report";
   // Android's Back would leave mid-send; released once sent so the acknowledgement can close the screen.
@@ -47,13 +53,15 @@ export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; tar
     }
     setSent(true);
     // Shown before the screen closes: iOS drops an alert presented while its screen is going.
-    Alert.alert(REPORT_THANKS, undefined, [{ text: "OK", onPress: onClose }], { cancelable: false });
+    // Android's Back closes the message, and the finished form goes with it.
+    const closing = Platform.OS === "android" ? { onDismiss: onClose } : { cancelable: false };
+    showDialog(...alertWords(REPORT_THANKS, undefined, "two42"), [{ text: "OK", onPress: onClose }], closing);
   }
 
   return (
     <>
       {/* Closed mid-send, the report would still go, with nothing to say it did. */}
-      <Stack.Screen options={{ title: target ? REPORT_TITLES[target.kind] : "Report", gestureEnabled: !busy, headerBackVisible: !busy }} />
+      <Stack.Screen options={{ title, gestureEnabled: !busy, headerBackVisible: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={onClose}>
           Cancel
@@ -65,6 +73,7 @@ export function ReportContent({ viewer, target, onClose }: { viewer: Viewer; tar
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={title} />
         {!target ? (
           <Empty message="There’s nothing to report here. Go back and choose Report again." />
         ) : (

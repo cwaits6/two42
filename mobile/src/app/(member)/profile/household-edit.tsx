@@ -1,13 +1,16 @@
 import { Stack, useRouter } from "expo-router";
 import { Icon } from "@/ui/Icon";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { HouseholdUpdate, OwnHousehold, OwnProfile } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
 import { householdForm, householdUpdate, phoneChoices, SHARED_PHONE, type HouseholdForm } from "@/screens/householdForm";
 import { RecordsNote } from "@/screens/RecordsNote";
+import { showMessage } from "@/screens/showMessage";
 import { useOwnProfile } from "@/screens/useOwnProfile";
+import { useShortCell } from "@/screens/useShortCell";
+import { useCloseForm } from "@/screens/useCloseForm";
 import { backend } from "@/services";
 import { FIELD_COLUMNS } from "@/shared/recordsCopy";
 import { HOUSEHOLD_FIELD_COLUMNS } from "@/shared/recordsHouseholds";
@@ -15,7 +18,8 @@ import { recordsLabel } from "@/shared/recordsLabels";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import { formatPhone } from "@/shared/sanitize";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -23,6 +27,7 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { pageTitle } from "@/ui/pageTitle";
 
 type HouseholdDetail = "address" | "phone_home" | "anniversary";
 const DETAIL_COLUMNS: Record<HouseholdDetail, readonly string[]> = { ...HOUSEHOLD_FIELD_COLUMNS, anniversary: FIELD_COLUMNS.anniversary };
@@ -38,14 +43,17 @@ function Form({
   records: ProfileRecords | null;
   onRestored: () => void;
 }) {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
+  const close = useCloseForm();
   const [form, setForm] = useState<HouseholdForm>(() => householdForm(household));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
   // What the form started from: a restored detail joins it, so the next save doesn't send it again.
   const [base, setBase] = useState(household);
+  const shortCell = useShortCell();
   const choices = phoneChoices(household, profile);
   const field = (key: Exclude<keyof HouseholdForm, "phone_choice">, label: string, extra: object = {}) => (
     <Field label={label} value={form[key]} onChangeText={(value) => setForm({ ...form, [key]: value })} {...extra} />
@@ -75,7 +83,7 @@ function Form({
       // The web app drops a spouse's mobile as the household phone when a home number is written.
       ...(detail === "phone_home" && church.phone_home ? { phone_profile_id: null } : {}),
     }));
-    Alert.alert("Your church's value is back.");
+    showMessage("Your church's value is back.");
     onRestored();
   }
   const note = (detail: HouseholdDetail) => (
@@ -96,7 +104,7 @@ function Form({
     setError(null);
     const saved = await backend.saveHousehold(viewer, household.id, result.update);
     setBusy(false);
-    if (saved.ok) router.back();
+    if (saved.ok) close();
     else setError(saved.message);
   }
 
@@ -139,9 +147,9 @@ function Form({
       <Card>
         <Text variant="heading">Anniversary</Text>
         <View style={styles.row}>
-          <View style={styles.cell}>{field("anniversary_month", "Month", { keyboardType: "number-pad" })}</View>
-          <View style={styles.cell}>{field("anniversary_day", "Day", { keyboardType: "number-pad" })}</View>
-          <View style={styles.cell}>{field("anniversary_year", "Year", { keyboardType: "number-pad" })}</View>
+          <View style={[styles.cell, shortCell]}>{field("anniversary_month", "Month", { keyboardType: "number-pad" })}</View>
+          <View style={[styles.cell, shortCell]}>{field("anniversary_day", "Day", { keyboardType: "number-pad" })}</View>
+          <View style={[styles.cell, shortCell]}>{field("anniversary_year", "Year", { keyboardType: "number-pad" })}</View>
         </View>
         <Text variant="caption" color={colors.muted}>
           The year is optional.
@@ -176,7 +184,7 @@ export default function EditHousehold() {
   const profile = state.status === "ready" ? state.data?.profile : null;
   return (
     <>
-      <Stack.Screen options={{ title: "Edit household" }} />
+      <Stack.Screen options={pageTitle("Edit household")} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading your household" /> : null}
         {state.status === "failed" ? <Failed what="your household" reference={state.reference} onRetry={reload} /> : null}

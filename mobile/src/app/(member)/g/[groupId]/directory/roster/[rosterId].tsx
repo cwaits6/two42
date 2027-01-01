@@ -6,6 +6,7 @@ import { GroupRoster, rosterPeople } from "@/screens/GroupsView";
 import { useDirectory } from "@/screens/useDirectory";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
+import { pageTitle } from "@/ui/pageTitle";
 
 export default function RosterScreen() {
   const { rosterId } = useLocalSearchParams<{ rosterId: string }>();
@@ -16,7 +17,7 @@ export default function RosterScreen() {
   const roster = groups.find((g) => g.groupId === rosterId);
   return (
     <>
-      <Stack.Screen options={{ title: roster?.name ?? "Group" }} />
+      <Stack.Screen options={pageTitle(roster?.name ?? "Group")} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading the group" /> : null}
         {state.status === "failed" ? <Failed what="the group" reference={state.reference} onRetry={reload} /> : null}

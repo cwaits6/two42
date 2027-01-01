@@ -1,7 +1,7 @@
 import { Contact } from "expo-contacts";
 import { Directory, File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import { Alert, Platform } from "react-native";
+import { Platform } from "react-native";
 
 import { IPHONE_CONTACT_NOTE } from "@/config";
 import { photoLinks } from "@/data/photoLinks";
@@ -9,6 +9,7 @@ import type { DirectoryHouseholdFull, DirectoryPerson } from "@/data/types";
 import { logWarn } from "@/log";
 import { churchDay } from "@/shared/contactDetails";
 
+import { showDialog } from "./churchAdmin/dialog";
 import { contactFromPerson } from "./contactFromPerson";
 
 const ROUTE = "/g/[groupId]/directory/person/[id]";
@@ -75,7 +76,7 @@ export async function saveContact(person: DirectoryPerson, context: ContactConte
     );
   } catch (error) {
     logWarn("Save to contacts failed", error, { route: ROUTE });
-    Alert.alert("Couldn’t open your contacts", "Try again.");
+    showDialog("Couldn’t open your contacts", "Try again.");
   } finally {
     removeQuietly(() => {
       if (folder.exists) folder.delete();

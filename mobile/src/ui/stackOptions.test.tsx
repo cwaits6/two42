@@ -75,7 +75,7 @@ it("has no stack that passes the options without the phone's setting", () => {
       const source = readFileSync(path, "utf8");
       const opened = source.match(/<Stack[\s>]/g) ?? [];
       const following = source.match(/<Stack screenOptions=\{options\}/g) ?? [];
-      return opened.length !== following.length || !source.includes("const options = useStackOptions();");
+      return opened.length !== following.length || !/const options = use(Tab)?StackOptions\((DIRECTORY_TAB_PAGES)?\);/.test(source);
     })
     .map((path) => relative(APP, path));
   expect(pinned).toEqual([]);

@@ -8,15 +8,17 @@ import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
 import { sayNameLine, socialProfileLinks, websiteDomain, websiteLabel } from "@/shared/socialProfiles";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
-import {  } from "@/ui/Icon";
+import { pageTitle } from "@/ui/pageTitle";
 
 export default function Profile() {
+  const colors = useColors();
   const router = useRouter();
   const { state, reload, refresh: refreshProfile, refreshing } = useOwnProfile("/profile");
   const [refreshes, setRefreshes] = useState(0);
@@ -48,7 +50,7 @@ export default function Profile() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "My profile" }} />
+      <Stack.Screen options={pageTitle("My profile")} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button hidden={!profile} onPress={() => router.push("/profile/profile-edit" as Href)}>
           Edit

@@ -65,9 +65,7 @@ const LIGHT = [
   "g/[groupId]",
   "switch-group",
   "subscribe-calendar",
-  "profile",
   "find-a-group",
-  "report",
   "event-message",
   "event-item",
   "event-item-assign",
@@ -77,7 +75,7 @@ it("keeps only the pages not laid out for dark yet light on a dark Android phone
   jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("dark");
   await render(<MemberLayout />);
   const names = Object.keys(mockOptions);
-  expect(names).toEqual(expect.arrayContaining(["index", "setup", "pending", "no-group", "notifications-intro"]));
+  expect(names).toEqual(expect.arrayContaining(["index", "setup", "pending", "no-group", "notifications-intro", "profile", "report"]));
   const drawnLight = names.filter((name) => ReactNative.StyleSheet.flatten(screen.getByText(name).props.style).color === palette.light.espresso);
   expect(drawnLight.sort()).toEqual([...LIGHT].sort());
   for (const name of LIGHT) expect(mockOptions[name]?.contentStyle).toEqual({ backgroundColor: palette.light.paper });

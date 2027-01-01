@@ -1,22 +1,24 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Alert } from "react-native";
 
 import type { FamilyMemberRelationship, OwnHousehold, OwnProfile } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
 import { HouseholdPersonForm } from "@/screens/HouseholdPersonFields";
 import { ProfileEditForm } from "@/screens/ProfileEditForm";
+import { showMessage } from "@/screens/showMessage";
+import { useCloseForm } from "@/screens/useCloseForm";
 import { backend } from "@/services";
 import { canEditSpouseProfiles } from "@/shared/household";
 import { displayName } from "@/shared/names";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { pageTitle } from "@/ui/pageTitle";
 
 const ROUTE = "/household/member";
 
@@ -31,6 +33,7 @@ const RELATIONSHIPS: { value: FamilyMemberRelationship; label: string }[] = [
 
 /** Saved on its own, as soon as it is chosen: the profile form below doesn't carry it. */
 function Relationship({ member, onSaved }: { member: OwnProfile; onSaved: () => void }) {
+  const colors = useColors();
   const viewer = useViewer();
   const [relationship, setRelationship] = useState(member.relationship);
   const [saving, setSaving] = useState(false);
@@ -45,7 +48,7 @@ function Relationship({ member, onSaved }: { member: OwnProfile; onSaved: () => 
     const saved = await backend.setMemberRelationship(viewer, member.id, next);
     setSaving(false);
     if (saved.ok) {
-      Alert.alert("Relationship saved.");
+      showMessage("Relationship saved.");
       onSaved();
     } else {
       setRelationship(before);
@@ -88,7 +91,7 @@ type Loaded =
 export default function EditHouseholdMember() {
   const { id, kind } = useLocalSearchParams<{ id: string; kind?: string }>();
   const viewer = useViewer();
-  const router = useRouter();
+  const close = useCloseForm();
   const { state, reload, refresh } = useLoad<Loaded>(
     async () => {
       const own = await backend.ownProfile(viewer);
@@ -113,14 +116,14 @@ export default function EditHouseholdMember() {
 
   return (
     <>
-      <Stack.Screen options={{ title }} />
+      <Stack.Screen options={pageTitle(title)} />
       <Screen>
         {state.status === "loading" ? <Loading rows={3} label="Loading their details" /> : null}
         {state.status === "failed" ? <Failed what="their details" reference={state.reference} onRetry={reload} /> : null}
         {data?.kind === "refused" ? <Empty message="The household’s primary member or spouse edits these details." /> : null}
         {data?.kind === "gone" ? <Empty message="They're no longer in your household." /> : null}
         {data?.kind === "person" ? (
-          <HouseholdPersonForm household={data.household} person={data.person} onDone={() => router.back()} />
+          <HouseholdPersonForm household={data.household} person={data.person} onDone={close} />
         ) : null}
         {data?.kind === "member" ? (
           <>
@@ -133,7 +136,7 @@ export default function EditHouseholdMember() {
               records={data.records}
               save={(update) => backend.saveHouseholdMemberProfile(viewer, data.member.id, update)}
               onChanged={refresh}
-              onDone={() => router.back()}
+              onDone={close}
             />
           </>
         ) : null}

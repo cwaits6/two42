@@ -208,6 +208,20 @@ appId: app.two42.mobile
           visible: "You can't undo this\\."
           timeout: 10000
       - takeScreenshot: ${SHOT}-8-delete-confirm
+      # Android's own Back answers Cancel, and the review stays open.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+            - extendedWaitUntil:
+                notVisible: "You can't undo this\\."
+                timeout: 10000
+            - tapOn:
+                id: "delete-account-confirm"
+            - extendedWaitUntil:
+                visible: "You can't undo this\\."
+                timeout: 10000
       # The flow stops here: the other button deletes.
       - tapOn: "Cancel"
       - assertVisible:

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { AccessibilityInfo, Alert, StyleSheet, View, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import type { HouseholdChoice as Household, MemberSave, MemberSaved, SamePerson } from "@/data/churchAdminBackend";
@@ -7,8 +7,8 @@ import { photoLinks } from "@/data/photoLinks";
 import type { FamilyMemberRelationship, Gender, OwnHousehold, OwnProfile, ProfileUpdate } from "@/data/types";
 import { logError } from "@/log";
 import { useMember, useViewer } from "@/member/MemberContext";
+import { askToRemove } from "@/screens/askToRemove";
 import { emailChange, householdChange } from "@/screens/churchAdmin/adminProfile";
-import { showDialog } from "@/screens/churchAdmin/dialog";
 import { HouseholdChoice } from "@/screens/churchAdmin/HouseholdChoice";
 import { RelationshipChoice } from "@/screens/churchAdmin/RelationshipChoice";
 import { useSamePerson } from "@/screens/churchAdmin/useSamePerson";
@@ -28,6 +28,7 @@ import {
 } from "@/screens/profileForm";
 import { MoreDetailsCard, moreDetailsInputOrder } from "@/screens/MoreDetailsCard";
 import { changedDetails } from "@/screens/moreDetailsChanges";
+import { showMessage } from "@/screens/showMessage";
 import { RecordsNote } from "@/screens/RecordsNote";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
 import { useShortCell } from "@/screens/useShortCell";
@@ -173,10 +174,7 @@ function PhotoCard({
     });
 
   const remove = () =>
-    Alert.alert("Remove your photo?", "Initials show in its place.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Remove photo", style: "destructive", onPress: () => void run("remove", () => backend.removeOwnPhoto(viewer)) },
-    ]);
+    askToRemove("Remove your photo?", "Initials show in its place.", "Remove photo", () => void run("remove", () => backend.removeOwnPhoto(viewer)));
 
   return (
     <Card style={styles.photo}>
@@ -327,7 +325,7 @@ export function ProfileEditForm({
     setErrors((shown) => withoutErrorsFor(shown, FIELD_COLUMNS[field]));
     // Functional, so an edit made to another field while the write was in flight is kept.
     setForm((draft) => ({ ...draft, ...Object.fromEntries(columns.map((column) => [column, fresh[column]])) }));
-    showDialog(claimed?.ok && claimed.kept ? `Your church's value is back. ${CLAIMED_BIRTHDAY_KEPT}` : "Your church's value is back.");
+    showMessage(claimed?.ok && claimed.kept ? `Your church's value is back. ${CLAIMED_BIRTHDAY_KEPT}` : "Your church's value is back.");
     onChanged();
     if (field === "photo" && profile.avatar_url) photoLinks.forget(profile.avatar_url);
     // The photo in every tab's header and the name Home greets come from the member read once per sign-in.
@@ -464,7 +462,7 @@ export function ProfileEditForm({
         return;
       }
     }
-    if (claimed?.ok && claimed.kept) showDialog(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
+    if (claimed?.ok && claimed.kept) showMessage(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
     if (same) onDone(true, samePersonSaved(named.first_name ?? ""));
     else onDone(true);
   }

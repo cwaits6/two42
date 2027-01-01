@@ -1,6 +1,6 @@
 import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Linking } from "react-native";
+import { Linking } from "react-native";
 
 import { ReadError } from "@/data/backend";
 import type { PushSettings } from "@/data/types";
@@ -14,18 +14,21 @@ import {
   type Registration,
 } from "@/push/notifications";
 import { NoticeRows } from "@/screens/account/NoticeRows";
+import { showDialog } from "@/screens/churchAdmin/dialog";
 import { useViewer } from "@/member/MemberContext";
 import { backend, pushDevices } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { NOTICE_SAVE_ACTION, type NoticeChoice, type NoticeChoices } from "@/shared/notificationChoices";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { pageTitle } from "@/ui/pageTitle";
 
 type Loaded = {
   permission: Permission;
@@ -37,6 +40,7 @@ type Loaded = {
 };
 
 export default function Notifications() {
+  const colors = useColors();
   const viewer = useViewer();
   // The choices on screen, so a refresh that can't read them keeps them rather than blanking the card.
   const shownChoices = useRef<{ userId: string; choices: NoticeChoices } | null>(null);
@@ -81,7 +85,7 @@ export default function Notifications() {
     setSaving(false);
     if (!result.ok) {
       show(!messages);
-      Alert.alert("Not saved", result.message);
+      showDialog("Not saved", result.message);
     }
   }
 
@@ -101,7 +105,7 @@ export default function Notifications() {
       setSaving(false);
     }
     show(result.ok ? value : !value);
-    if (!result.ok) Alert.alert("Not saved", result.message);
+    if (!result.ok) showDialog("Not saved", result.message);
   }
 
   const data = state.status === "ready" ? state.data : null;
@@ -112,7 +116,7 @@ export default function Notifications() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Notifications" }} />
+      <Stack.Screen options={pageTitle("Notifications")} />
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={1} label="Loading notification settings" /> : null}
         {state.status === "failed" ? (
@@ -165,6 +169,7 @@ export default function Notifications() {
 }
 
 function NotLoaded() {
+  const colors = useColors();
   return (
     <Text variant="caption" color={colors.muted}>
       Couldn’t load your notification settings. Pull down to try again.

@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { useViewer } from "@/member/MemberContext";
 import { SignOut } from "@/screens/account/SignOut";
+import { pageTitle } from "@/ui/pageTitle";
 
 /** Profile › Sign out, on a phone that holds the person's messages. */
 export default function ProfileSignOut() {
@@ -11,7 +12,7 @@ export default function ProfileSignOut() {
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <Stack.Screen options={{ title: "Sign out", gestureEnabled: !busy, headerBackVisible: !busy }} />
+      <Stack.Screen options={{ ...pageTitle("Sign out"), gestureEnabled: !busy, headerBackVisible: !busy }} />
       <SignOut userId={viewer.userId} onBusy={setBusy} onCancel={() => router.back()} />
     </>
   );

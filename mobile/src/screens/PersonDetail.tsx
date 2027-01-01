@@ -17,7 +17,9 @@ import { displayName, formalName, initials } from "@/shared/names";
 import { isOwnEntry, isOwnHousehold } from "@/shared/ownEntry";
 import { formatPhone } from "@/shared/sanitize";
 import { mailtoHref, sayNameLine, websiteDomain, websiteLabel } from "@/shared/socialProfiles";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -25,6 +27,7 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
 import type { LiveControls } from "./useDirectory";
+import { useSideControl } from "./useSideControl";
 
 /** What a detail from the church's records shows when the records can't be reached. */
 export const NOT_AVAILABLE = "Not available right now";
@@ -60,6 +63,7 @@ function hideButton(controls: LiveControls | null, field: HideableField, hidden:
 
 /** On an entry, when nothing about its details from the church's records could be read. */
 function LiveUnavailableNote({ controls }: { controls: LiveControls | null }) {
+  const colors = useColors();
   if (!controls?.live.unavailable) return null;
   return (
     <Text variant="callout" color={colors.muted} accessibilityRole="alert">
@@ -93,6 +97,9 @@ export function PersonDetail({
   /** Set when the viewer blocked this person: a notice with Unblock. */
   blocked?: { firstName: string; onUnblock: () => void };
 }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const beside = useSideControl();
   const mobile = person.phone_mobile;
   const email = person.email;
   const workEmail = person.work_email;
@@ -112,12 +119,12 @@ export function PersonDetail({
   const birthdayRow = hasBirthday ? (
     <Row
       label={`Birthday — ${formatBirthdayShort(person.birth_month!, person.birth_day!)}`}
-      trailing={ownBirthday && birthdaySlot?.state === "shown" ? hideButton(controls, "birthday", false) : undefined}
+      {...beside(ownBirthday && birthdaySlot?.state === "shown" ? hideButton(controls, "birthday", false) : undefined)}
     />
   ) : birthdaySlot?.state === "unavailable" ? (
     <Row label={`Birthday — ${NOT_AVAILABLE}`} />
   ) : ownBirthday && birthdaySlot?.state === "hidden" ? (
-    <Row label={`Birthday — ${NOT_SHOWN}`} trailing={hideButton(controls, "birthday", true)} />
+    <Row label={`Birthday — ${NOT_SHOWN}`} {...beside(hideButton(controls, "birthday", true))} />
   ) : null;
   const blockedNotice = blocked ? (
     <Card testID="person-blocked">
@@ -294,6 +301,8 @@ export function HouseholdDetail({
   onOpenPerson?: (person: DirectoryPerson) => void;
   onEdit?: () => void;
 }) {
+  const styles = useStyles();
+  const beside = useSideControl();
   const live = controls?.live;
   const slots = live?.households[household.id];
   const own = live?.canHide.household === household.id;
@@ -369,25 +378,25 @@ export function HouseholdDetail({
                 postal: household.postal_code,
               })}
               detail="address"
-              trailing={own && slots?.address?.state === "shown" ? hideButton(controls, "address", false) : undefined}
+              {...beside(own && slots?.address?.state === "shown" ? hideButton(controls, "address", false) : undefined)}
             />
           ) : null}
           {addressFallback ? (
             <Row
               label={`Address — ${addressFallback}`}
-              trailing={addressFallback !== NOT_AVAILABLE ? hideButton(controls, "address", true) : undefined}
+              {...beside(addressFallback !== NOT_AVAILABLE ? hideButton(controls, "address", true) : undefined)}
             />
           ) : null}
           {showAnniversary ? (
             <Row
               label={`Anniversary — ${formatAnniversary(household.anniversary_month!, household.anniversary_day!, household.anniversary_year)}`}
-              trailing={own && slots?.anniversary?.state === "shown" ? hideButton(controls, "anniversary", false) : undefined}
+              {...beside(own && slots?.anniversary?.state === "shown" ? hideButton(controls, "anniversary", false) : undefined)}
             />
           ) : null}
           {anniversaryFallback ? (
             <Row
               label={`Anniversary — ${anniversaryFallback}`}
-              trailing={anniversaryFallback !== NOT_AVAILABLE ? hideButton(controls, "anniversary", true) : undefined}
+              {...beside(anniversaryFallback !== NOT_AVAILABLE ? hideButton(controls, "anniversary", true) : undefined)}
             />
           ) : null}
         </RowGroup>
@@ -399,13 +408,15 @@ export function HouseholdDetail({
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { gap: space.lg },
-  head: { alignItems: "center", gap: space.sm },
-  center: { textAlign: "center" },
-  sayName: { fontStyle: "italic" },
-  chips: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.sm },
-  chip: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: colors.sunken },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  action: { flexGrow: 1 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: { gap: space.lg },
+    head: { alignItems: "center", gap: space.sm },
+    center: { textAlign: "center" },
+    sayName: { fontStyle: "italic" },
+    chips: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.sm },
+    chip: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: colors.sunken },
+    actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    action: { flexGrow: 1 },
+  }),
+);

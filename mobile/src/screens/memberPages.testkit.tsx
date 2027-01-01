@@ -74,7 +74,7 @@ export function resetPages() {
 export const viewer = () => shell.member.viewer as Viewer;
 export const groupA = () => (shell.member.groups as GroupMembership[]).find((g) => g.groupId === GROUP_A)!;
 
-const inGroup = (page: ReactElement) => <GroupContext.Provider value={{ viewer: viewer(), group: groupA() }}>{page}</GroupContext.Provider>;
+export const inGroup = (page: ReactElement) => <GroupContext.Provider value={{ viewer: viewer(), group: groupA() }}>{page}</GroupContext.Provider>;
 const reporting = () => {
   setReportTarget({ kind: "profile", id: AVA, writer: "Ava Sampleton", text: "", where: "Profile and photo in the directory" });
   return { kind: "profile", id: AVA };
@@ -134,6 +134,7 @@ export function opened({ page, params }: MemberPage): ReactElement {
 /** Draws the page once its reads have answered. */
 export async function open(name: string) {
   await cleanup();
+  shell.options = {};
   await render(opened(memberPage(name)));
   // Some reads start only when another has answered.
   for (let i = 0; i < 4; i += 1) await act(async () => {});

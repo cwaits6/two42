@@ -5,11 +5,12 @@ import { PersonDetail } from "@/screens/PersonDetail";
 import { saveContact } from "@/screens/saveContact";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { pageTitle } from "@/ui/pageTitle";
 
 /**
  * The member's own entry as other members see it. It carries no viewer and no
@@ -17,12 +18,13 @@ import { Text } from "@/ui/Text";
  * church's records.
  */
 export default function PreviewEntry() {
+  const colors = useColors();
   const viewer = useViewer();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.ownDirectoryEntry(viewer), [viewer.userId], "/profile/preview");
   const entry = state.status === "ready" ? state.data : null;
   return (
     <>
-      <Stack.Screen options={{ title: "How others see you" }} />
+      <Stack.Screen options={pageTitle("How others see you")} />
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={2} label="Loading your directory entry" /> : null}
         {state.status === "failed" ? <Failed what="your directory entry" reference={state.reference} onRetry={reload} /> : null}

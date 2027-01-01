@@ -10,7 +10,8 @@ import {
   type MoreDetailsState,
 } from "@/shared/moreDetailsForm";
 import { socialServiceName, websiteLabel, type WebsiteKind } from "@/shared/socialProfiles";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -60,6 +61,7 @@ export function MoreDetailsCard({
   errors: MoreDetailsErrors;
   inputRef: (id: string) => Ref<TextInputInstance>;
 }) {
+  const colors = useColors();
   const nextKey = state.social.reduce((max, row) => Math.max(max, row.key), -1) + 1;
   const free = servicesFor(state, null);
 
@@ -73,7 +75,8 @@ export function MoreDetailsCard({
 
   const chooseKind = () => {
     const options = [...KINDS.map(websiteLabel), "Cancel"];
-    showActionSheet({ title: "Shown as", options, cancelButtonIndex: KINDS.length }, (index) => {
+    const selectedIndex = state.website ? KINDS.indexOf(state.website.kind) : undefined;
+    showActionSheet({ title: "Shown as", options, cancelButtonIndex: KINDS.length, selectedIndex }, (index) => {
       const kind = KINDS[index];
       if (kind && state.website) onChange({ ...state, website: { ...state.website, kind } });
     });

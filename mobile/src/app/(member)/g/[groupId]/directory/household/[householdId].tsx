@@ -6,6 +6,7 @@ import { HouseholdDetail } from "@/screens/PersonDetail";
 import { useDirectory } from "@/screens/useDirectory";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
+import { pageTitle } from "@/ui/pageTitle";
 
 export default function HouseholdScreen() {
   const { householdId, from, churchWide, scope: scopeGroupId } = useLocalSearchParams<{
@@ -23,7 +24,7 @@ export default function HouseholdScreen() {
   const household = directory?.households.find((h) => h.id === householdId);
   return (
     <>
-      <Stack.Screen options={{ title: "Household" }} />
+      <Stack.Screen options={pageTitle("Household")} />
       <Screen onRefresh={refresh} refreshing={refreshing}>
         {state.status === "loading" ? <Loading rows={2} label="Loading the household" /> : null}
         {state.status === "failed" ? <Failed what="the household" reference={state.reference} onRetry={reload} /> : null}

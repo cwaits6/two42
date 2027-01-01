@@ -1,8 +1,8 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useRef } from "react";
-import { Alert } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
+import { showDialog } from "@/screens/churchAdmin/dialog";
 import { backend } from "@/services";
 
 import { useMessageableIds, useMessagesEnabled } from "./messagesState";
@@ -37,7 +37,7 @@ export function useMessagePerson(): (personId: string) => (() => void) | undefin
     starting.current = false;
     if (!focused.current) return;
     if (!result.ok) {
-      Alert.alert("Message not started", result.message);
+      showDialog("Message not started", result.message);
       return;
     }
     router.navigate(`/g/${group.groupId}/messages/${result.conversationId}` as Href);

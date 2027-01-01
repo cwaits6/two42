@@ -1,9 +1,11 @@
 import { useRef } from "react";
-import { Alert } from "react-native";
 
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { shareTempFile } from "@/ui/shareTempFile";
+
+import { showDialog } from "./churchAdmin/dialog";
+import { showMessage } from "./showMessage";
 
 export const SAVE_EVERYONE = "Save everyone to my contacts";
 export const DUPLICATE_NOTICE =
@@ -22,23 +24,23 @@ export function useSaveEveryone(groupId: string) {
     try {
       const file = await backend.groupContactsFile(groupId);
       if (!file.ok) {
-        Alert.alert(file.message);
+        showMessage(file.message);
         return;
       }
       const shared = await shareTempFile(
         { folder: "group-contacts", name: file.fileName, contents: file.contents },
         { route: "/g/[groupId]/directory", step: "save_everyone", what: "Group contact file" },
       );
-      if (!shared) Alert.alert(failureMessage("save everyone"));
+      if (!shared) showMessage(failureMessage("save everyone"));
     } catch {
-      Alert.alert(failureMessage("save everyone", "network"));
+      showMessage(failureMessage("save everyone", "network"));
     } finally {
       running.current = false;
     }
   }
 
   return () =>
-    Alert.alert(SAVE_EVERYONE, DUPLICATE_NOTICE, [
+    showDialog(SAVE_EVERYONE, DUPLICATE_NOTICE, [
       { text: "Cancel", style: "cancel" },
       { text: "Save contacts", onPress: () => void save() },
     ]);

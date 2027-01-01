@@ -4,7 +4,9 @@ import type { Viewer } from "@/data/types";
 import { BLOCK_EXCEPTIONS, readBlockedPeople, setBlocked, useBlockedIds } from "@/screens/messages/blocks";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { RowGroup } from "@/ui/Row";
@@ -14,6 +16,8 @@ import { Text } from "@/ui/Text";
 
 /** The people the member blocked, each with Unblock. */
 export function BlockedPeople({ viewer }: { viewer: Viewer }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { state, reload, refresh, refreshing } = useLoad(
     async () => backend.blockedNames(viewer, await readBlockedPeople(viewer)),
     [viewer.userId],
@@ -54,13 +58,15 @@ export function BlockedPeople({ viewer }: { viewer: Viewer }) {
   );
 }
 
-const styles = StyleSheet.create({
-  person: {
-    minHeight: MIN_TARGET + 8,
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    person: {
+      minHeight: MIN_TARGET + 8,
+      gap: space.md,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+  }),
+);
