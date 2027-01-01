@@ -331,7 +331,9 @@ appId: app.two42.mobile
     file: ../open-tab.yaml
     env:
       TAB: tab-group
-# Group is still scrolled down to Group settings, under both rows.
+# The tab still shows Group settings; the page beneath is scrolled down to its
+# row, with About just above it.
+- runFlow: back.yaml
 - scrollUntilVisible:
     element:
       text: "About"
@@ -381,7 +383,7 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-29-about-title-and-bio
-- runFlow: back.yaml
+- tapOn: "Done"
 - scrollUntilVisible:
     element:
       text: "You have unsaved changes."
@@ -405,6 +407,7 @@ appId: app.two42.mobile
     direction: UP
     timeout: 60000
     visibilityPercentage: 100
+    centerElement: true
 - tapOn: "Announcements"
 - scrollUntilVisible:
     element:
@@ -412,6 +415,7 @@ appId: app.two42.mobile
     direction: DOWN
     timeout: 60000
     visibilityPercentage: 40
+    centerElement: true
 - tapOn: ".*Parking lot repaving next week.*"
 - scrollUntilVisible:
     element:
@@ -434,6 +438,7 @@ appId: app.two42.mobile
     direction: UP
     timeout: 60000
     visibilityPercentage: 100
+    centerElement: true
 - takeScreenshot: ${SHOT}-34-announcements
 - tapOn:
     id: "announcements-drafts"
@@ -462,12 +467,13 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-37-edit-announcement-when
+# The line under the date and time; the date picker's own id is only known to work on Android.
 - scrollUntilVisible:
     element:
-      id: "announcement-publish-on"
+      text: "Times are in .*"
     direction: DOWN
     timeout: 60000
-    visibilityPercentage: 60
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-38-edit-announcement-date
 - scrollUntilVisible:
     element:
