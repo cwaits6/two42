@@ -32,7 +32,7 @@ image=$("$HERE/run-android.sh" --image)
 mkdir -p "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" "$ANDROID_HOME/${image//;//}"
 : >"$tmp/app.apk"
 export STAND_IN="$tmp"
-# A change of phone is watched for a system box this long; the tests that need it set it.
+# A change of phone is watched for a system box this long; the test that needs it sets it.
 export ANDROID_SETTLE=0
 
 # A phone that has booted, of the size SIZE and density DENSITY. "emu kill"
@@ -63,11 +63,13 @@ case "$*" in
   *"wm size "*) [ -n "${NO_RESIZE:-}" ] || echo "Override size: ${!#}" >"$STAND_IN/size" ;;
   *"wm density "*)
     [ -z "${BOX_ON_RESIZE:-}" ] || : >"$STAND_IN/box"
+    [ -z "${BOX_AFTER_RESIZE:-}" ] || : >"$STAND_IN/later"
     echo "Override density: ${!#}" >"$STAND_IN/density"
     ;;
   *"wm size") echo "Physical size: ${SIZE:-1080x2400}"; cat "$STAND_IN/size" 2>/dev/null || true ;;
   *"wm density") echo "Physical density: ${DENSITY:-420}"; cat "$STAND_IN/density" 2>/dev/null || true ;;
   *"dumpsys window windows"*)
+    if [ -f "$STAND_IN/late" ]; then mv "$STAND_IN/late" "$STAND_IN/box"; elif [ -f "$STAND_IN/later" ]; then mv "$STAND_IN/later" "$STAND_IN/late"; fi
     echo "  Window #1 Window{1a2b u0 app.two42.mobile/app.two42.mobile.MainActivity}:"
     [ ! -f "$STAND_IN/box" ] || echo "  Window #2 Window{3c4d u0 Application Not Responding: system}:"
     ;;
@@ -127,7 +129,7 @@ export XDG_CACHE_HOME="$tmp/cache"
 # Runs the tab flow and the groups in GROUPS_TOO with the stand-ins: the exit
 # status in $status.
 run() {
-  rm -rf "$tmp/out" "$tmp/tries" "$tmp/scales" "$tmp/screens" "$tmp/size" "$tmp/density" "$tmp/emulator.pid" "$tmp/box" "$tmp/taps" "$tmp/covered"
+  rm -rf "$tmp/out" "$tmp/tries" "$tmp/scales" "$tmp/screens" "$tmp/size" "$tmp/density" "$tmp/emulator.pid" "$tmp/box" "$tmp/late" "$tmp/later" "$tmp/taps" "$tmp/covered"
   : >"$tmp/tries"
   status=0
   "$tmp/maestro/run-android.sh" --groups "tabs ${GROUPS_TOO:-}" "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
@@ -196,6 +198,10 @@ taps() { grep -c . "$tmp/taps" 2>/dev/null || true; }
 GROUPS_TOO=small-check BOX_ON_RESIZE=1 MAESTRO="0 0 0 0" run
 check "a system box a change of phone brings up is closed with Wait before the flow" "0 4 1 360 804" \
   "$status $(tries) $(said "small-phone-first: $closing") $(cat "$tmp/taps")"
+# The box comes up at the second look after the change: the watch sees it, the one look before the flow does not.
+GROUPS_TOO=small-check BOX_AFTER_RESIZE=1 ANDROID_SETTLE=6 MAESTRO="0 0 0 0" run
+check "one that comes up some seconds after a change of phone is closed before the flow" "0 4 1" \
+  "$status $(tries) $(said "small-phone-first: $closing")"
 GROUPS_TOO=small-check BOX_ON_RESIZE=1 BOX_STAYS=1 MAESTRO="0 0 0 0" run
 check "one that stays open fails the run and is named" "1 1" \
   "$status $([ "$(said "small-phone-first: the box that says system isn't responding may still be open")" -ge 2 ] && echo 1 || echo 0)"
