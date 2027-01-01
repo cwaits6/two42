@@ -31,13 +31,13 @@ exports[`draws the iPhone's Add announcement as before at a large text size 1`] 
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "When to publish"
             View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Publish now"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Schedule"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Save as draft"
           Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
@@ -383,13 +383,13 @@ exports[`draws the iPhone's announcement form as before with a time to choose an
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "When to publish"
             View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Publish now"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Schedule"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Save as draft"
             View {"style":{"gap":8}}
@@ -459,10 +459,10 @@ exports[`draws the parts the iPhone's pages show only at times as before 1`] = `
     Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
       "Announcement deleted."
   View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-    View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+    View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
       Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
         "Now"
-    View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+    View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
       Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
         "Later"
   View {"style":{"gap":8}}
@@ -637,13 +637,13 @@ exports[`the iPhone's Add announcement is drawn as before: ready 1`] = `
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "When to publish"
             View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Publish now"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Schedule"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Save as draft"
           Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
@@ -1294,13 +1294,13 @@ exports[`the iPhone's Edit announcement is drawn as before: ready 1`] = `
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "When to publish"
             View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Publish now"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Schedule"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Save as draft"
             View {"style":{"gap":8}}
@@ -2289,13 +2289,13 @@ exports[`the iPhone's Label members is drawn as before: ready 1`] = `
         View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
           View {"style":{"gap":12}}
             View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "All (10)"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Male (4)"
-              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+              View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
                 Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                   "Female (3)"
             View {"style":{"alignItems":"center","flexDirection":"row","flexWrap":"wrap","gap":8}}
