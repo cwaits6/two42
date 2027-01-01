@@ -71,6 +71,15 @@ appId: app.two42.mobile
     timeout: 60000
     visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-06-details-switches
+# The end of Prayer team, the last section: its button is Teams while the
+# group has no team.
+- scrollUntilVisible:
+    element:
+      text: "Turn on prayer team|Teams"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-06a-details-prayer-team
 - runFlow: back.yaml
 - scrollUntilVisible:
     element:

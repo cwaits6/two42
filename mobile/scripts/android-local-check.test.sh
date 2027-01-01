@@ -154,6 +154,15 @@ check "the named groups are run, in the folder the check prints" \
   "android-check --groups events people $out/app/app-release.apk $out/run" "$(cat "$tmp/runner")"
 check "flows that pass pass the check" "0 result: passed Screenshots: $out/run/screenshots" \
   "$status $(tail -n 2 "$tmp/out" | tr '\n' ' ' | sed 's/ $//')"
+FLOWS=0 run android-local-check.sh --small events
+check "--small runs them on a small phone, in a folder of its own" \
+  "android-check --small --groups events $out-small/app/app-release.apk $out-small/run Screenshots: $out-small/run/screenshots" \
+  "$(cat "$tmp/runner") $(tail -n 1 "$tmp/out")"
+check "and leaves the Pixel 8's folder" yes "$([ -f "$tmp/app/$out/app/app-release.apk" ] && echo yes || echo no)"
+FLOWS=0 run android-local-check.sh --small
+check "--small with no group named still goes by the changed paths" \
+  "android-check --small --changed $out-small/changed-paths --added $out-small/added-paths $out-small/app/app-release.apk $out-small/run" \
+  "$(cat "$tmp/runner")"
 FLOWS=1 run android-local-check.sh events
 check "flows that fail fail the check" "1 result: failed; Maestro's output is in $out/run Screenshots: $out/run/screenshots" \
   "$status $(tail -n 2 "$tmp/out" | tr '\n' ' ' | sed 's/ $//')"

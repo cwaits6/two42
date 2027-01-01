@@ -701,7 +701,15 @@ npm run android:check -- account          # the tab flow and the account group
 npm run android:check -- areas people     # several groups
 npm run android:check -- all              # every group, as a pull request runs them
 npm run android:check                     # the groups this branch's changes call for
+npm run android:check -- --small people   # the same, on a small phone
 ```
+
+`--small` makes the emulator Android Studio's Small Phone, 360 × 640 dp. Use
+it for a page whose layout a narrow screen can break; CI runs the Pixel 8
+only. Its screenshots start with `small-phone-` and land in
+`build/android-check-small/run`, so the Pixel 8's stay. `leader-pages` pictures
+every leader page of Home, Group settings, Directory, About and Announcements
+in light, in dark and at the largest text size.
 
 The group names are `ios:check`'s; an unknown name stops it before anything is
 built. With no name, the changed paths choose the groups as on a pull request,

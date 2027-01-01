@@ -1,6 +1,6 @@
-# The leader pages of Home, Group settings, Directory, About and Announcements
-# at the largest text size, in light and in dark. The roles, groups,
-# announcements, people, group-settings and teams groups use them at the default
-# size.
-largest|leader-pages-largest-text|leader-pages-largest-text.yaml|leader
-largest|leader-pages-largest-text-dark-mode|leader-pages-largest-text-dark.yaml|leader
+# The leader pages of Home, Group settings, Directory, About and Announcements:
+# every one in light, in dark, and at the largest text size. The roles, groups,
+# announcements, people, group-settings and teams groups use them.
+pr|leader-pages|leader-pages.yaml|leader
+pr|leader-pages-dark-mode|leader-pages-dark.yaml|leader
+largest|leader-pages-largest-text|leader-pages.yaml|leader

@@ -1,7 +1,8 @@
 # Signs in to the demo build as EMAIL, a group's leader, and takes a screenshot
 # of each leader page of Home, Group settings, Directory, About and
-# Announcements in light mode. Its group runs it at the largest text size, where
-# nothing on them may be cut off. SHOT names the screenshots.
+# Announcements in light mode. Its group runs it at the default and at the
+# largest text size; nothing on them may be cut off at either. SHOT names the
+# screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
