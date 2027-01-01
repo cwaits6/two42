@@ -223,6 +223,14 @@ for file in "$HERE"/checks/android/*.sh; do
   check "checks/android/$name.sh has the flow $name.yaml" yes "$([ -f "$HERE/$name.yaml" ] && echo yes || echo no)"
 done
 
+# A file a flow saves is only proven by the check that opens it.
+for flow in "$HERE"/*.yaml; do
+  grep -q 'file: steps/save-shared-file\.yaml' "$flow" || continue
+  name=$(basename "$flow" .yaml)
+  check "$name.yaml saves a file, and its Android check opens it" yes \
+    "$(grep -qs 'open-saved-file\.sh' "$HERE/checks/android/$name.sh" && echo yes || echo no)"
+done
+
 # One Maestro for the iPhone and the Android runs, in CI and on a Mac.
 workflow="$HERE/../../.github/workflows/mobile.yml"
 for pair in "VERSION version" "SHA256 sha256"; do

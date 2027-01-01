@@ -32,7 +32,10 @@
 # is printed first on every run.
 # After a flow passes, checks/android/FLOW.sh, when there is one, is run with
 # the emulator's serial and the time the flow started, as checks/FLOW.sh is on
-# the iPhone.
+# the iPhone, and with the run's KEY=VALUE pairs in its environment.
+# A flow that runs steps/save-shared-file.yaml needs a file app, so
+# android-file-app.sh installs one when such a flow is chosen, and the
+# emulator's Downloads are emptied before each try of one.
 # The emulator is this run's own: a hand-written Pixel 8 definition in
 # OUT.avd, beside OUT so that it is never uploaded with the screenshots,
 # named ANDROID_PREFIX-pixel-8 (ANDROID_PREFIX is ci unless set),
@@ -416,6 +419,18 @@ if ! "$adb" -s "$serial" install -r "$APK" >"$OUT/install.log" 2>&1; then
   exit 1
 fi
 
+saves_files() { grep -q 'file: steps/save-shared-file\.yaml' "$HERE/$1"; }
+while read -r _ _ flow _; do
+  if [ -n "$flow" ] && saves_files "$flow"; then
+    if ! ADB="$adb" bash "$HERE/android-file-app.sh" "$serial" >"$OUT/install-file-app.log" 2>&1; then
+      cat "$OUT/install-file-app.log"
+      echo "$slug: the file app the flows save files with did not install" | tee -a "$OUT/devices.txt"
+      exit 1
+    fi
+    break
+  fi
+done <<<"$runs"
+
 # One flow, once: 15 minutes at most, as on the iPhone. When the driver stops
 # answering, the CLI can report the error and never exit.
 limit=900
@@ -430,6 +445,7 @@ run_once() {
     return 1
   fi
   for pair in "$@"; do extra+=(-e "$pair"); done
+  if saves_files "$flow"; then device rm -rf '/sdcard/Download/*'; fi
   started=$(date +%s)
   # In the background and waited for, so a signal to this script is acted on
   # at once and not when the flow ends.
@@ -453,7 +469,7 @@ run_once() {
     status=1
   fi
   check="$HERE/checks/android/$(basename "$flow" .yaml).sh"
-  if [ "$status" -eq 0 ] && [ -f "$check" ] && ! ADB="$adb" bash "$check" "$serial" "$started"; then
+  if [ "$status" -eq 0 ] && [ -f "$check" ] && ! env ADB="$adb" "$@" bash "$check" "$serial" "$started"; then
     echo "$label: the flow passed but checks/android/$(basename "$check") failed" | tee -a "$OUT/devices.txt"
     status=1
   fi

@@ -232,6 +232,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     "./plugins/withLinksOpenedOnce",
     ...(MESSAGE_EXTENSION ? ["./plugins/withMessageNotifications"] : []),
+    "./plugins/withVenmoQuery",
     ["expo-contacts", { contactsPermission: CONTACTS_PERMISSION }],
     [
       "expo-image-picker",

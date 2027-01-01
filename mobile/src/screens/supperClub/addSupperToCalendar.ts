@@ -1,7 +1,8 @@
-import { getDefaultCalendarSync, requestCalendarPermissions } from "expo-calendar";
+import { requestCalendarPermissions } from "expo-calendar";
 import { Alert } from "react-native";
 
 import { logWarn } from "@/log";
+import { openEventForm, sayCalendarAccessOff } from "@/screens/calendar/phoneCalendar";
 import { supperEndsAt } from "@/shared/supperLabels";
 
 import type { SupperCardView } from "./supperPage";
@@ -13,10 +14,10 @@ export async function addSupperToCalendar(
   try {
     const { granted } = await requestCalendarPermissions(true);
     if (!granted) {
-      Alert.alert("Calendar access is off", "Turn on calendar access for two42 in Settings to add events.");
+      sayCalendarAccessOff();
       return;
     }
-    await getDefaultCalendarSync().addEventWithForm({
+    await openEventForm({
       title: card.calendarTitle,
       startDate: new Date(card.startsAt),
       endDate: new Date(supperEndsAt(card.startsAt, card.lengthMinutes)),

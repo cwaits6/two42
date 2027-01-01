@@ -1,7 +1,9 @@
 import { ImageManipulator } from "expo-image-manipulator";
 import { launchImageLibraryAsync } from "expo-image-picker";
 
-import { base64Bytes, cropToJpeg, pickPhoto } from "./pickPhoto";
+import { AVATAR_EDGE } from "@/shared/avatarCrop";
+
+import { base64Bytes, cropToJpeg, pickPhoto, pickSquareJpeg } from "./pickPhoto";
 
 const mockCalls: unknown[][] = [];
 const mockSave = jest.fn();
@@ -43,6 +45,28 @@ describe("pickPhoto", () => {
     launch.mockResolvedValue({ canceled: true, assets: null });
     expect(await pickPhoto()).toBeNull();
     expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
+  });
+});
+
+describe("the phone's photo picker", () => {
+  it.each([
+    ["a profile photo", pickSquareJpeg],
+    ["a cover photo", pickPhoto],
+  ])("opens for %s without the older chooser", async (_name, pick) => {
+    launch.mockClear();
+    launch.mockResolvedValue({ canceled: true, assets: null });
+    expect(await pick()).toBeNull();
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(launch.mock.calls[0][0]).toMatchObject({ mediaTypes: "images" });
+    // `legacy` leaves Android's photo picker, which needs no permission.
+    expect(launch.mock.calls[0][0]).not.toHaveProperty("legacy");
+  });
+
+  it("gives a profile photo's bytes, no larger than the web saves", async () => {
+    launch.mockResolvedValue({ canceled: false, assets: [{ uri: "file:///p.jpg", width: 4000, height: 4000 }] } as never);
+    mockSave.mockResolvedValue({ uri: "file:///s.jpg", base64: btoa("xyz") });
+    expect((await pickSquareJpeg())?.byteLength).toBe(3);
+    expect(mockCalls).toEqual([["resize", { width: AVATAR_EDGE }]]);
   });
 });
 

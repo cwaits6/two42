@@ -1,5 +1,5 @@
 import * as Clipboard from "expo-clipboard";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 
 import { logWarn } from "@/log";
 import { methodHref, venmoAppHref, venmoWebPayHref, type ResolvedMethod } from "@/shared/givingMethods";
@@ -24,9 +24,11 @@ async function open(url: string, step: string): Promise<Opened> {
  * phone or refused the link. `amount` must come from parseGiveAmount.
  */
 export async function openVenmo(handle: string, fundName: string, amount: string | null): Promise<Opened> {
-  const installed = await Linking.canOpenURL("venmo://").catch(() => false);
+  const link = venmoAppHref(handle, fundName, amount);
+  // Android matches the whole link: a Venmo that takes only its payment links would not answer to a bare scheme.
+  const installed = await Linking.canOpenURL(Platform.OS === "android" ? link : "venmo://").catch(() => false);
   if (!installed) return "not-opened";
-  return open(venmoAppHref(handle, fundName, amount), "venmo");
+  return open(link, "venmo");
 }
 
 /** Venmo's web payment page, for a phone without the app. `amount` must come from parseGiveAmount. */

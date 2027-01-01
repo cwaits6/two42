@@ -178,6 +178,27 @@ check "an emulator a killed run left is stopped, and a builder's own is not" "0 
 INSTALL_STATUS=1 MAESTRO="0" run
 check "an APK that does not install fails the run before any flow" "1 0" "$status $(tries)"
 
+# A flow that saves a shared file, with stand-ins for the download and its
+# SHA-256 check, which fails when SHA_STATUS is set and until there is a file.
+printf '%s\n' '#!/usr/bin/env bash' 'while [ "$1" != -o ]; do shift; done' 'echo app >"$2"; echo x >>"$STAND_IN/downloads"' >"$tmp/bin/curl"
+printf '%s\n' '#!/usr/bin/env bash' 'read -r _ file; [ -f "$file" ] && exit "${SHA_STATUS:-0}"; exit 1' >"$tmp/bin/shasum"
+chmod +x "$tmp/bin/curl" "$tmp/bin/shasum"
+export XDG_CACHE_HOME="$tmp/cache"
+downloads() { grep -c . "$tmp/downloads" 2>/dev/null || true; }
+SHA_STATUS=1 GROUPS_TOO=event-messages MAESTRO="0 0" run
+check "a file app that is not the pinned one stops the run before any flow" "1 0 1" \
+  "$status $(tries) $(said 'the file app the flows save files with did not install')"
+check "and is not kept" "" "$(find "$tmp/cache" -type f)"
+clean "after a refused file app"
+rm "$tmp/downloads"
+GROUPS_TOO=event-messages MAESTRO="0 0" run
+GROUPS_TOO=event-messages MAESTRO="0 0" run
+check "the file app is downloaded once and kept" "0 2 1" "$status $(tries) $(downloads)"
+rm "$tmp/downloads"
+rm -r "$tmp/cache"
+MAESTRO="0" run
+check "a run with no flow that saves a file downloads none" "0 " "$status $(downloads)"
+
 # shellcheck disable=SC2016 # the check's own variables
 printf '%s\n' 'echo "$1 $2" >"$STAND_IN/checked"; exit "${CHECK_STATUS:-0}"' >"$tmp/maestro/checks/android/tabs.sh"
 MAESTRO="0" run
@@ -185,6 +206,12 @@ check "a flow's check that passes passes the run" "0 1" "$status $(grep -cE '^em
 CHECK_STATUS=1 MAESTRO="0 0" run
 check "a flow's check that fails fails the run" "1 2" "$status $(said 'the flow passed but checks/android/tabs.sh failed')"
 rm "$tmp/maestro/checks/android/tabs.sh"
+
+# shellcheck disable=SC2016 # the check's own variables
+printf '%s\n' 'echo "${ROLE:-none}" >>"$STAND_IN/roles"' >"$tmp/maestro/checks/android/event-messages.sh"
+GROUPS_TOO=event-messages MAESTRO="0 0 0" run
+check "a flow's check is told its run's role" "0 leader" "$status $(paste -sd ' ' "$tmp/roles")"
+rm "$tmp/maestro/checks/android/event-messages.sh"
 
 rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
 : >"$tmp/tries"

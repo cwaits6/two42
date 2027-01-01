@@ -1,0 +1,23 @@
+# Android only: from the phone's share sheet, saves the shared file with the
+# file app android-file-app.sh installs, in Downloads, and ends back in two42.
+# NAME is a pattern for the file's name. The flow's check in checks/android/
+# then reads and opens what was saved.
+appId: app.two42.mobile
+---
+- scrollUntilVisible:
+    element: "Material Files"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Material Files"
+- extendedWaitUntil:
+    visible:
+      id: ".*:id/bottomCreateFileNameEdit"
+      text: ${NAME}
+    timeout: 30000
+- takeScreenshot: ${SHOT}
+- tapOn:
+    id: ".*:id/action_create"
+- extendedWaitUntil:
+    notVisible:
+      id: ".*:id/bottomCreateFileNameEdit"
+    timeout: 30000

@@ -538,6 +538,14 @@ tapping it; and match no text the system draws, which differs between
 Android versions. A system dialog's buttons have the ids `android:id/button1`
 (the confirming one), `button2` and `button3`.
 
+A file shared on Android is proven by saving it. `steps/save-shared-file.yaml`
+picks Material Files, an open-source file app, in the share sheet and saves
+the file to the emulator's Downloads; the flow's script in `checks/android/`
+then runs `open-saved-file.sh`, which reads the saved file and opens it in
+that app. `run-android.sh` installs the app only when a chosen flow uses the
+step. `android-file-app.sh` names its version and SHA-256 and keeps the
+download in `~/.cache/two42-android-file-app`.
+
 ### When each run happens
 
 | Run | When | What it does |
@@ -895,8 +903,11 @@ uses, so `mobile/.env.local` needs no change. Sign in as
 `henry.mockingham@example.test` / `password123`.
 
 Not on Android yet: push notifications (the build carries no Firebase
-project), and **Add to calendar**, which answers "Couldn't open your
-calendar" because the calendar module's form is iPhone-only.
+project).
+
+A new emulator has no calendar until one is added, so there **Add to
+calendar** answers "Couldn't open your calendar". When no app on it opens a
+calendar link, **Subscribe** stays open with **Copy link** and **Share link**.
 
 ### Links on Android
 
@@ -1014,7 +1025,7 @@ has its own sentence in `app.config.ts`:
 
 | Permission | Asked when | Used for |
 |---|---|---|
-| Calendar (add only) | **Add to calendar** on an event | Opening the system's new-event form |
+| Calendar (add only) | **Add to calendar** on an event or a supper | Opening the system's new-event form |
 | Contacts | Never: the system's new-contact form, opened by **Save to my phone contacts** on a Directory entry, needs no access | The sentence is required because the app includes the Contacts module |
 | Photos | **Change photo** on the profile form | Choosing a profile photo |
 

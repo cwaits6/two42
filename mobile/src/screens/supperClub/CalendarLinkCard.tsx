@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { Alert, Linking, Platform, Share, StyleSheet, View } from "react-native";
+import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 
 import { logWarn } from "@/log";
+import { shareCalendarLink } from "@/screens/calendar/calendarLinkActions";
+import { NoCalendarApp } from "@/screens/calendar/NoCalendarApp";
 import { backend } from "@/services";
 import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -11,7 +13,7 @@ import { Text } from "@/ui/Text";
 import { CALENDAR_LINK, webcalUrl } from "./calendarLink";
 import { supperSession } from "./supperSession";
 
-const ROUTE = "/g/[groupId]/group/supper-club";
+const SOURCE = { route: "/g/[groupId]/group/supper-club", name: "Supper calendar link" };
 
 /** The member's private calendar link: their own tables' suppers, with times and addresses. */
 export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
@@ -21,6 +23,8 @@ export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
   const [madeHere, setMadeHere] = useState(false);
   const made = hasLink || madeHere;
   const [busy, setBusy] = useState(false);
+  // Android only: no app on the phone opened the link.
+  const [noApp, setNoApp] = useState(false);
 
   async function makeLink(done: string | null) {
     setBusy(true);
@@ -28,7 +32,10 @@ export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
     setBusy(false);
     if (!result.ok) {
       // A reset can go through on the server even when its answer is lost, so the old link is no longer offered.
-      if (done) setUrl(null);
+      if (done) {
+        setUrl(null);
+        setNoApp(false);
+      }
       supperSession.say({ kind: "error", text: result.message });
       return;
     }
@@ -44,23 +51,15 @@ export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
     ]);
   }
 
-  // Neither failure names the link: it carries the token.
+  // The failure never names the link: it carries the token.
   async function openInCalendar(link: string) {
+    setNoApp(false);
     try {
       await Linking.openURL(webcalUrl(link));
     } catch {
-      logWarn("Supper calendar link could not be opened", undefined, { route: ROUTE });
-      Alert.alert("Couldn’t open your calendar", "Try again.");
-    }
-  }
-
-  async function share(link: string) {
-    try {
-      // Only iOS shares `url`; elsewhere the link has to be the message.
-      await Share.share(Platform.OS === "ios" ? { url: link } : { message: link });
-    } catch {
-      logWarn("Supper calendar link could not be shared", undefined, { route: ROUTE });
-      Alert.alert("Couldn’t share your calendar link", "Try again.");
+      logWarn(`${SOURCE.name} could not be opened`, undefined, { route: SOURCE.route });
+      if (Platform.OS === "android") setNoApp(true);
+      else Alert.alert("Couldn’t open your calendar", "Try again.");
     }
   }
 
@@ -71,9 +70,10 @@ export function CalendarLinkCard({ hasLink }: { hasLink: boolean }) {
       {url ? (
         <View style={styles.actions}>
           <Button label={CALENDAR_LINK.open} disabled={busy} onPress={() => void openInCalendar(url)} />
-          <Button kind="secondary" label="Add on another device" disabled={busy} onPress={() => void share(url)} />
+          <Button kind="secondary" label="Add on another device" disabled={busy} onPress={() => void shareCalendarLink(url, SOURCE)} />
         </View>
       ) : null}
+      {url && noApp ? <NoCalendarApp key={url} link={url} source={SOURCE} disabled={busy} /> : null}
       {!url && !made ? <Button label={CALENDAR_LINK.get} busy={busy} onPress={() => void makeLink(null)} /> : null}
       {made ? <Button kind="secondary" label={CALENDAR_LINK.reset} disabled={busy} onPress={confirmReset} /> : null}
     </Card>

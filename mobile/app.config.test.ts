@@ -233,6 +233,7 @@ describe("payment apps", () => {
   it("lists Venmo's link scheme, so the app can ask whether Venmo is on the phone", () => {
     const { built } = loadConfig({}) as { built: { ios?: { infoPlist?: { LSApplicationQueriesSchemes?: string[] } } } };
     expect(built.ios?.infoPlist?.LSApplicationQueriesSchemes).toEqual(["venmo"]);
+    expect((built as { plugins?: unknown[] }).plugins).toContain("./plugins/withVenmoQuery");
   });
 });
 

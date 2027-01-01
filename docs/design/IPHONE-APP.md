@@ -226,7 +226,7 @@ Every screen in the app follows these. A ticket links here instead of repeating 
 
 **Sharing and copying**
 - An invite link or an export goes to the iOS share sheet.
-- A calendar subscription opens its `webcal://` link, which iOS hands to the Calendar app; Calendar asks before it subscribes. The link is never shown, copied or logged in the app.
+- A calendar subscription opens its `webcal://` link, which iOS hands to the Calendar app; Calendar asks before it subscribes. The link is never shown, copied or logged in the app. On Android, when no app opens the link, the member can copy it or share it; it is still never logged.
 - A copy, such as Zelle details, confirms with a short message and a light haptic tap.
 
 **Feedback**

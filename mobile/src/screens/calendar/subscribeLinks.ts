@@ -1,17 +1,16 @@
 import type { CalendarLinkToken } from "@/data/backend";
 
-/** The web's origin with `webcal:` in place of its scheme, which iOS hands to Calendar. */
-const webcalOrigin = (apiUrl: string) => apiUrl.replace(/\/+$/, "").replace(/^https?:/, "webcal:");
+const origin = (apiUrl: string) => apiUrl.replace(/\/+$/, "");
 
 /** The feed of every group the member is in, or of one group, as the web's Subscribe menu builds it. */
-export function feedWebcal(apiUrl: string, token: string, groupId?: string): string {
+export function feedUrl(apiUrl: string, token: string, groupId?: string): string {
   const group = groupId ? `&group=${encodeURIComponent(groupId)}` : "";
-  return `${webcalOrigin(apiUrl)}/api/calendar/feed.ics?token=${encodeURIComponent(token)}${group}`;
+  return `${origin(apiUrl)}/api/calendar/feed.ics?token=${encodeURIComponent(token)}${group}`;
 }
 
 /** One event's feed, every date of a repeating one, as the web's event page builds it. */
-export function eventWebcal(apiUrl: string, token: string, eventId: string): string {
-  return `${webcalOrigin(apiUrl)}/api/events/${encodeURIComponent(eventId)}/ics?token=${encodeURIComponent(token)}`;
+export function eventUrl(apiUrl: string, token: string, eventId: string): string {
+  return `${origin(apiUrl)}/api/events/${encodeURIComponent(eventId)}/ics?token=${encodeURIComponent(token)}`;
 }
 
 export type LinkTokens = {

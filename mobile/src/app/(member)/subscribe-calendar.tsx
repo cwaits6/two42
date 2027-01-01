@@ -1,12 +1,14 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Linking, Platform, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
 import { API_URL } from "@/config";
 import { offersAllGroups } from "@/groups/activeGroup";
 import { logWarn } from "@/log";
 import { useMember, useViewer } from "@/member/MemberContext";
-import { createLinkTokens, eventWebcal, feedWebcal } from "@/screens/calendar/subscribeLinks";
+import { NoCalendarApp } from "@/screens/calendar/NoCalendarApp";
+import { createLinkTokens, eventUrl, feedUrl } from "@/screens/calendar/subscribeLinks";
+import { webcalUrl } from "@/screens/supperClub/calendarLink";
 import { backend } from "@/services";
 import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
@@ -14,12 +16,18 @@ import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
-import {  } from "@/ui/Icon";
 
 const tokens = createLinkTokens(() => backend.calendarLinkToken());
 
+const SOURCE = { route: "/subscribe-calendar", name: "Calendar subscription link" };
+
+/** `link` gives the web address, which other calendar apps take too. */
 type Choice = { id: string; link: (token: string) => string };
-type Progress = { status: "idle" } | { status: "preparing"; choice: Choice } | { status: "failed"; choice: Choice; message: string };
+type Progress =
+  | { status: "idle" }
+  | { status: "preparing"; choice: Choice }
+  | { status: "failed"; choice: Choice; message: string }
+  | { status: "no-app"; choice: Choice; link: string };
 
 /** Subscribe from the phone's Calendar app: every group, one group, or the event the sheet was opened from. */
 export default function SubscribeCalendar() {
@@ -29,6 +37,12 @@ export default function SubscribeCalendar() {
   const router = useRouter();
   const [progress, setProgress] = useState<Progress>({ status: "idle" });
   const busy = progress.status === "preparing";
+  const noApp = progress.status === "no-app";
+  const page = useRef<ScrollViewInstance>(null);
+  // The message shows above the groups, which a member of many may have scrolled past.
+  useEffect(() => {
+    if (noApp) page.current?.scrollTo({ y: 0, animated: false });
+  }, [noApp]);
   // The sheet can be swiped away while its link is prepared; nothing may open or go back after that.
   const open = useRef(true);
   useEffect(() => {
@@ -47,13 +61,19 @@ export default function SubscribeCalendar() {
       setProgress({ status: "failed", choice, message: result.message });
       return;
     }
+    const link = choice.link(result.token);
     try {
       // iOS hands a webcal link to Calendar, which asks before it subscribes.
-      await Linking.openURL(choice.link(result.token));
+      await Linking.openURL(webcalUrl(link));
     } catch (error) {
       // The link holds the token, so only the failure itself is logged.
-      logWarn("Calendar subscription link could not be opened", error, { route: "/subscribe-calendar" });
+      logWarn(`${SOURCE.name} could not be opened`, error, { route: SOURCE.route });
       if (!open.current) return;
+      // Android has no standard app for these links.
+      if (Platform.OS === "android") {
+        setProgress({ status: "no-app", choice, link });
+        return;
+      }
       setProgress({ status: "idle" });
       Alert.alert("Couldn’t open your calendar", "Try again.");
       return;
@@ -67,11 +87,11 @@ export default function SubscribeCalendar() {
     testID: `subscribe-${id}`,
     selected: progress.status !== "idle" && progress.choice.id === id,
   });
-  const eventChoice: Choice | null = eventId ? { id: "event", link: (token) => eventWebcal(API_URL, token, eventId) } : null;
-  const allChoice: Choice = { id: "all", link: (token) => feedWebcal(API_URL, token) };
+  const eventChoice: Choice | null = eventId ? { id: "event", link: (token) => eventUrl(API_URL, token, eventId) } : null;
+  const allChoice: Choice = { id: "all", link: (token) => feedUrl(API_URL, token) };
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView ref={page} style={styles.page} contentContainerStyle={styles.content}>
       <Text variant="title">Subscribe</Text>
       <Text variant="body" color={colors.subtle}>
         A new link replaces your earlier one, and the earlier link stops working.
@@ -89,6 +109,7 @@ export default function SubscribeCalendar() {
           <Button kind="secondary" label="Try again" onPress={() => void subscribe(progress.choice)} />
         </View>
       ) : null}
+      {progress.status === "no-app" ? <NoCalendarApp link={progress.link} source={SOURCE} /> : null}
       {eventChoice ? (
         <RowGroup>
           <Row
@@ -122,7 +143,7 @@ export default function SubscribeCalendar() {
             }
             {...row(group.groupId)}
             onPress={() =>
-              void subscribe({ id: group.groupId, link: (token) => feedWebcal(API_URL, token, group.groupId) })
+              void subscribe({ id: group.groupId, link: (token) => feedUrl(API_URL, token, group.groupId) })
             }
           />
         ))}
