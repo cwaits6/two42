@@ -1,0 +1,14 @@
+# The runs only the Android job makes, each a run of a flow group made again on
+# another phone or at another text size; run-android.sh explains the lines.
+
+# Church admin's pages. The group's own runs are the Pixel 8 in dark mode at
+# the largest text size, and the church-admin group shows the Pixel 8 in light.
+# A run with "-light" in its name stays in light mode.
+church-admin-largest-text|church-admin-dark|pixel-8|default
+church-admin-largest-text|church-admin-light|small-phone|default
+church-admin-largest-text|church-admin-dark|small-phone|default
+church-admin-largest-text|church-admin-largest-text|small-phone|largest
+church-admin-largest-text-groups|church-admin-dark-groups|pixel-8|default
+church-admin-largest-text-groups|church-admin-light-groups|small-phone|default
+church-admin-largest-text-groups|church-admin-dark-groups|small-phone|default
+church-admin-largest-text-groups|church-admin-largest-text-groups|small-phone|largest

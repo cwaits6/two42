@@ -31,6 +31,33 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1b-save-everyone
 - tapOn: "Cancel"
 - assertNotVisible: "People already in your contacts will be added again.*"
+# On Android a file app saves the contact file, and the flow's check opens it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "Save everyone to my contacts"
+          timeout: 10000
+      - tapOn: "Save everyone to my contacts"
+      - extendedWaitUntil:
+          visible: "Save contacts"
+          timeout: 10000
+      - tapOn: "Save contacts"
+      - extendedWaitUntil:
+          visible: ".*Group-A-contacts.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-1b2-save-everyone-share-sheet
+      - runFlow:
+          file: steps/save-shared-file.yaml
+          env:
+            NAME: "Group-A-contacts\\.vcf"
+            SHOT: ${SHOT}-1b3-save-contact-file
+      - extendedWaitUntil:
+          visible:
+            id: "directory-filter"
+          timeout: 30000
 # Print: the More menu's second item opens the print screen; with no group checked it asks for one.
 # android-skip: print
 - runFlow:

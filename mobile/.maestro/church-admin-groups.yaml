@@ -268,3 +268,10 @@ appId: app.two42.mobile
           notVisible:
             id: "android:id/alertTitle"
           timeout: 10000
+      # Edit's questions, from the Church admin page.
+      - runFlow: steps/back.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "admin-households"
+          timeout: 30000
+      - runFlow: church-admin-questions.yaml

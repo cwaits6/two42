@@ -1,3 +1,0 @@
-# The step both flows start with. The screens' own rows are in run-devices.sh
-# and give the church-admin group; the nightly run makes these runs as well.
-church-admin-largest-text|mobile/.maestro/steps/church-admin-in-dark.yaml

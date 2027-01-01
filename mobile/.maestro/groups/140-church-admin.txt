@@ -5,3 +5,4 @@ pr|church-admin-members|church-admin-members.yaml|admin
 pr|church-admin-groups|church-admin-groups.yaml|admin
 pr|church-admin-pages-leader|church-admin.yaml|leader
 full|church-admin-pages-member|church-admin.yaml|member
+helper|church-admin-questions.yaml

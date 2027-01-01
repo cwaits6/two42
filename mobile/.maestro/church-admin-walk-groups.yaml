@@ -1,15 +1,15 @@
-# Signs in to the demo build as EMAIL, the church admin, chooses dark mode, and
-# takes a screenshot of Church admin's Households, a household and its two forms,
-# Groups, a group, Manage leaders, Add leader, Add group, Usage, Church settings
-# and Time zone. Nothing is saved. Its group runs it at the largest text size, as
-# church-admin-largest-text.yaml, which walks the other pages. SHOT names the
+# Signs in to the demo build as EMAIL, the church admin, chooses dark mode unless
+# SHOT has "-light", and takes a screenshot of Church admin's Households, a
+# household and its two forms, Groups, a group, Manage leaders, Add leader, Add
+# group, Usage, Church settings and Time zone. Nothing is saved. It runs as
+# church-admin-walk.yaml does, which walks the other pages. SHOT names the
 # screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
     file: sign-in.yaml
 - runFlow: wait-for-home.yaml
-- runFlow: steps/church-admin-in-dark.yaml
+- runFlow: church-admin-walk-start.yaml
 - scrollUntilVisible:
     element:
       id: "admin-households"
@@ -19,9 +19,12 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "admin-households"
-- extendedWaitUntil:
-    visible: "\\d+ households"
-    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "\\d+ households"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-1-households
 - scrollUntilVisible:
     element:
@@ -78,9 +81,12 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-6-household-buttons
 - tapOn:
     id: "household-edit"
-- extendedWaitUntil:
-    visible: "Household name \\*"
-    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Household name \\*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-7-edit-household
 - scrollUntilVisible:
     element:
@@ -158,10 +164,12 @@ appId: app.two42.mobile
 - runFlow: steps/back.yaml
 - runFlow: steps/back.yaml
 - tapOn: "Add group"
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "group-name"
-    timeout: 30000
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-14-add-group
 - tapOn: "Cancel"
 - runFlow: steps/back.yaml
@@ -174,9 +182,12 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "admin-usage"
-- extendedWaitUntil:
-    visible: "Last 7 days"
-    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Last 7 days"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-15-usage
 - scrollUntilVisible:
     element:

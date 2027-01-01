@@ -214,15 +214,17 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           notVisible: "Save to Files"
           timeout: 10000
-# Android's share sheet closes on Back.
+# On Android a file app saves the file, and the flow's check opens it.
 - runFlow:
     when:
       platform: Android
-    commands:
-      - back
-      - extendedWaitUntil:
-          notVisible: "members-hillside-church.*"
-          timeout: 30000
+    file: steps/save-shared-file.yaml
+    env:
+      NAME: "members-hillside-church\\.csv"
+      SHOT: ${SHOT}-4c-save-members
+- extendedWaitUntil:
+    notVisible: "members-hillside-church.*"
+    timeout: 30000
 # A member without an account goes into a household, which asks how they are related.
 - scrollUntilVisible:
     element:

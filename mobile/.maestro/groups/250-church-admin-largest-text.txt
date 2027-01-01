@@ -1,5 +1,7 @@
 # Church admin's pages at the largest text size in dark mode, as the church
 # admin, in two flows so each finishes well inside the time limit. What they do
-# at the default size is the church-admin group's.
-largest|church-admin-largest-text|church-admin-largest-text.yaml|admin
-largest|church-admin-largest-text-groups|church-admin-largest-text-groups.yaml|admin
+# at the default size is the church-admin group's. On Android the same two flows
+# also run on a small phone and at the default size (android-extra-runs.txt).
+largest|church-admin-largest-text|church-admin-walk.yaml|admin
+largest|church-admin-largest-text-groups|church-admin-walk-groups.yaml|admin
+helper|church-admin-walk-start.yaml

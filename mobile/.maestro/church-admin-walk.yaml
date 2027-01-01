@@ -1,17 +1,18 @@
-# Signs in to the demo build as EMAIL, the church admin, chooses dark mode, and
-# takes a screenshot of Church admin, Requests, Members and the pages it opens:
-# a person, Edit member, Delete account, Invite member and Import members.
-# Nothing is saved. Its group runs it at the largest text size, where nothing on
-# them may be cut off, so every control is scrolled wholly into view first.
-# church-admin-largest-text-groups.yaml walks the rest; they are separate flows
-# because one flow has to finish inside run-flow.sh's time limit. SHOT names the
+# Signs in to the demo build as EMAIL, the church admin, chooses dark mode unless
+# SHOT has "-light", and takes a screenshot of Home's To do, Church admin,
+# Requests, Members with its search, and the pages it opens: a person, Edit
+# member, Delete account, Invite member and Import members. Nothing is saved. It
+# runs at the largest text size and on a small phone too, where nothing on them
+# may be cut off, so every control is scrolled to before it is pictured.
+# church-admin-walk-groups.yaml walks the rest; they are separate flows because
+# one flow has to finish inside run-flow.sh's time limit. SHOT names the
 # screenshots.
 appId: app.two42.mobile
 ---
 - runFlow:
     file: sign-in.yaml
 - runFlow: wait-for-home.yaml
-- runFlow: steps/church-admin-in-dark.yaml
+- runFlow: church-admin-walk-start.yaml
 - takeScreenshot: ${SHOT}-1-church-admin
 - scrollUntilVisible:
     element:
@@ -48,12 +49,46 @@ appId: app.two42.mobile
     visible: "All \\(\\d+\\)"
     timeout: 30000
 - takeScreenshot: ${SHOT}-4-members
+# The open search field. Android's X empties it, then closes it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "search_button"
+          timeout: 30000
+      - tapOn:
+          id: "search_button"
+      - extendedWaitUntil:
+          visible:
+            id: "search_src_text"
+            focused: true
+          timeout: 30000
+      - inputText: "Piper"
+      - takeScreenshot: ${SHOT}-4b-members-search
+      - tapOn:
+          id: "search_close_btn"
+      - extendedWaitUntil:
+          notVisible:
+            id: "search_src_text"
+            text: "Piper"
+          timeout: 30000
+      - tapOn:
+          id: "search_close_btn"
+      - extendedWaitUntil:
+          visible:
+            id: "search_button"
+          timeout: 30000
+      - runFlow: steps/keyboard-closed.yaml
 - tapOn: "Add"
 - tapOn: "Invite member"
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "invite-email"
-    timeout: 10000
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-5-invite
 - scrollUntilVisible:
     element:
@@ -114,9 +149,12 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "member-a0000000-0000-0000-0000-000000000111"
-- extendedWaitUntil:
-    visible: "henry.mockingham@example.test"
-    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "henry.mockingham@example.test"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
 - takeScreenshot: ${SHOT}-11-member
 - scrollUntilVisible:
     element:

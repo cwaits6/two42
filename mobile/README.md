@@ -490,6 +490,22 @@ demo app, with the same demo data and no database, and takes no macOS runner.
   and `links.sh` checks which `https` links open the app, opens two of them,
   and checks that the app reopened later does not follow its old link again.
   A new one needs its row in `.maestro/paths/android.txt`.
+- **A file a flow shares** is saved by `.maestro/steps/save-shared-file.yaml`
+  with Material Files, an open-source file app, and the flow's own check opens
+  it with `.maestro/open-saved-file.sh`. The emulator has no app that saves a
+  file, so `run-android.sh` installs that one when a chosen flow uses the step:
+  `.maestro/android-file-app.sh` downloads the pinned version once, keeps it in
+  `~/.cache/two42-android-file-app` and checks its SHA-256 every time. It is
+  never part of two42. `church-admin-members.yaml`, `directory.yaml` and
+  `settings.yaml` use it.
+- **A small phone, and other extra runs.** `.maestro/android-extra-runs.txt`
+  names runs only Android makes: a run of a flow group again, on the Pixel 8 or
+  on a small phone, at the default or the largest text size. The small phone is
+  the same emulator drawn at the Device Manager's **Small Phone** size
+  (720 × 1280 at 320 dpi, 360 × 640 dp). Church admin's pages run there in
+  light, in dark and at the largest text. A group's extra runs come with it in
+  CI and in `npm run android:check -- church-admin-largest-text`. Look through
+  the screenshots: a flow cannot tell that a text is cut off.
 - **A file a flow chooses from the phone** is in `.maestro/downloads/<flow>/`.
   `run-android.sh` puts that folder's files in the emulator's Downloads before
   the flow: `church-admin-members.yaml` imports `new-members.csv` from there. A

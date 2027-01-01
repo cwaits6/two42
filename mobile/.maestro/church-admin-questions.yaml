@@ -1,0 +1,222 @@
+# Android only, from the Church admin page as the church admin: pictures the
+# questions Edit asks about someone a household lists without an account. First
+# the one about making Liam a child, which loses the birth year saved just
+# before, then whether Rowan, a member without an account, is the same person
+# as the Rowans two households list: a sheet where there are two and an alert
+# where there is one. Each is closed with Back, which saves nothing. SHOT names
+# the screenshots.
+appId: app.two42.mobile
+---
+- tapOn:
+    id: "admin-households"
+- extendedWaitUntil:
+    visible: "\\d+ households"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "household-f0000000-0000-0000-0000-000000000002"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-f0000000-0000-0000-0000-000000000002"
+- scrollUntilVisible:
+    element:
+      id: "listed-d0000000-0000-0000-0000-000000000006"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "listed-d0000000-0000-0000-0000-000000000006"
+- scrollUntilVisible:
+    element:
+      id: "person-birth_year"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "person-birth_year"
+- inputText: "1990"
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible:
+      id: "person-birth_year"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "listed-d0000000-0000-0000-0000-000000000006"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "listed-d0000000-0000-0000-0000-000000000006"
+- scrollUntilVisible:
+    element:
+      text: "Child"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Child"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Change Liam to Child\\?"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-32-change-to-child-confirm
+- back
+- extendedWaitUntil:
+    notVisible: "Change Liam to Child\\?"
+    timeout: 10000
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "person-first_name"
+    timeout: 30000
+# Fakeworth lists one Rowan, and Dummyfield two. The form opens in First name.
+- scrollUntilVisible:
+    element:
+      id: "household-add-someone"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "household-add-someone"
+- extendedWaitUntil:
+    visible:
+      id: "person-first_name"
+      focused: true
+    timeout: 30000
+- inputText: "Rowan"
+- takeScreenshot: ${SHOT}-33-add-someone-keyboard
+- tapOn: "Add"
+- extendedWaitUntil:
+    notVisible:
+      id: "person-first_name"
+    timeout: 30000
+- runFlow: steps/back.yaml
+- scrollUntilVisible:
+    element:
+      id: "household-f0000000-0000-0000-0000-000000000006"
+    direction: UP
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-f0000000-0000-0000-0000-000000000006"
+- repeat:
+    times: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "household-add-someone"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "household-add-someone"
+      - extendedWaitUntil:
+          visible:
+            id: "person-first_name"
+            focused: true
+          timeout: 30000
+      - inputText: "Rowan"
+      - tapOn: "Add"
+      - extendedWaitUntil:
+          notVisible:
+            id: "person-first_name"
+          timeout: 30000
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "household-f0000000-0000-0000-0000-000000000006"
+    timeout: 30000
+- runFlow: steps/back.yaml
+- tapOn:
+    id: "admin-members"
+- extendedWaitUntil:
+    visible: "Invited \\(\\d+\\)"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "member-menu-9f000000-0000-0000-0000-000000000002"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "member-menu-9f000000-0000-0000-0000-000000000002"
+- tapOn: "Edit"
+- scrollUntilVisible:
+    element:
+      id: "household-choice"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-choice"
+- tapOn: "Dummyfield"
+- extendedWaitUntil:
+    visible: "Relationship, Choose a relationship"
+    timeout: 10000
+- tapOn:
+    id: "relationship-choice"
+- tapOn: "Parent"
+- extendedWaitUntil:
+    visible: "Relationship, Parent"
+    timeout: 10000
+# The button is several screens down, and a loaded emulator takes longer over each.
+- scrollUntilVisible:
+    element: "Save profile"
+    direction: DOWN
+    timeout: 180000
+    visibilityPercentage: 100
+- tapOn: "Save profile"
+- extendedWaitUntil:
+    visible: "Is this the same Rowan\\?"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-34-same-person-sheet
+- back
+- extendedWaitUntil:
+    notVisible: "Is this the same Rowan\\?"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "household-choice"
+    direction: UP
+    timeout: 180000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-choice"
+- tapOn: "Fakeworth"
+- extendedWaitUntil:
+    visible: "Relationship, Choose a relationship"
+    timeout: 10000
+- tapOn:
+    id: "relationship-choice"
+- tapOn: "Parent"
+- extendedWaitUntil:
+    visible: "Relationship, Parent"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Save profile"
+    direction: DOWN
+    timeout: 180000
+    visibilityPercentage: 100
+- tapOn: "Save profile"
+- extendedWaitUntil:
+    visible: "Is this the same Rowan\\?"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-35-same-person-alert
+- back
+- extendedWaitUntil:
+    notVisible: "Is this the same Rowan\\?"
+    timeout: 10000
+# Still on Edit member, with nothing saved.
+- extendedWaitUntil:
+    visible: "Save profile"
+    timeout: 10000

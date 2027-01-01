@@ -157,14 +157,17 @@ appId: app.two42.mobile
           commands:
             - swipe:
                 direction: DOWN
+# On Android a file app saves the file, and the flow's check opens it.
 - runFlow:
     when:
       platform: Android
-    commands:
-      - back
-      - extendedWaitUntil:
-          notVisible: ".*my-two42-data.*"
-          timeout: 30000
+    file: steps/save-shared-file.yaml
+    env:
+      NAME: "my-two42-data\\.json"
+      SHOT: ${SHOT}-5b-save-data
+- extendedWaitUntil:
+    notVisible: ".*my-two42-data.*"
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: "delete-my-account"

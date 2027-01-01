@@ -2,6 +2,14 @@
 none|mobile/.maestro/run-android.sh
 none|mobile/.maestro/android-holds.txt
 none|mobile/.maestro/android-minutes.txt
+# The runs only Android makes, all of church admin's pages so far.
+church-admin-largest-text|mobile/.maestro/android-extra-runs.txt
+# The file app that saves what a flow shares, and the check that opens it.
+account church-admin directory|mobile/.maestro/android-file-app.sh
+account church-admin directory|mobile/.maestro/open-saved-file.sh
+account|mobile/.maestro/checks/android/settings.sh
+church-admin|mobile/.maestro/checks/android/church-admin-members.sh
+directory|mobile/.maestro/checks/android/directory.sh
 # The Android form of the contact form's check of what was saved.
 contact-form|mobile/.maestro/checks/android/contact-form.sh
 # Opens the app's https links, which links.yaml does not.

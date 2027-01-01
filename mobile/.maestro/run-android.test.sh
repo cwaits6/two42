@@ -90,8 +90,8 @@ done
 gap() {
   local k
   for k in 1 2 3 4 5 6; do
-    awk -F'|' 'FNR == NR { if ($1 !~ /^#/) s["pixel-8-" $1] = $2; next }
-      { split($0, word, " "); total += (word[1] in s) ? s[word[1]] : 180 } END { print total + 0 }' "$HERE/android-minutes.txt" "$tmp/part-$k"
+    awk -F'|' 'FNR == NR { if ($1 !~ /^#/) s[$1] = $2; next }
+      { split($0, word, " "); sub(/^pixel-8-/, "", word[1]); total += (word[1] in s) ? s[word[1]] : 180 } END { print total + 0 }' "$HERE/android-minutes.txt" "$tmp/part-$k"
   done | sort -n | awk 'NR == 1 { least = $1 } { most = $1 } END { print most - least }'
 }
 android "$HERE" --groups all >"$tmp/all"
@@ -154,6 +154,46 @@ check "only the runs marked largest are at another text size" "$(sed -n 's/^larg
   "$(awk '$2 != "large" { print $1 }' <<<"$ALL")"
 check "no run repeats a group in dark mode" 0 "$(grep -c -- '-dark ' <<<"$ALL" || true)"
 check "an unknown group is refused" 2 "$(android "$tmp/free" --groups nope >/dev/null; echo $?)"
+
+# The runs only Android makes, beside the run they repeat.
+copy extra
+extra() { printf '%s\n' "$1" >"$tmp/extra/android-extra-runs.txt"; }
+extra 'prayer-leader|prayer-small|small-phone|default
+prayer-leader|prayer-large|pixel-8|largest'
+as_leader="prayer.yaml ROLE=leader EMAIL=zoe.dummyfield@example.test"
+check "an extra run follows its run, on its own phone and text size" "pixel-8-default large tabs.yaml
+pixel-8-prayer-leader large $as_leader
+small-phone-prayer-small large $as_leader
+pixel-8-prayer-large largest $as_leader" "$(android "$tmp/extra" --groups prayer)"
+check "an extra run is made only with its run" "pixel-8-default large tabs.yaml" "$(android "$tmp/extra" --groups tabs)"
+check "with extra runs, the six parts are the runs, each once" "$(android "$tmp/extra" --groups all | sort)" \
+  "$(six_parts "$tmp/extra" --groups all | sort)"
+echo 'hold|prayer|Not yet.' >>"$tmp/extra/android-holds.txt"
+check "a held group's extra runs are held" "pixel-8-default large tabs.yaml" "$(android "$tmp/extra" --groups prayer)"
+bad_extra() {
+  extra "$2"
+  check "$1" "$3" "$(refusal extra | sed -E 's/^android-extra-runs.txt line [0-9]+: //')"
+}
+bad_extra "an extra run of an unknown run is refused" 'nope|nope-small|small-phone|default' "no flow group makes the run nope"
+bad_extra "an extra run on another phone is refused" 'prayer-leader|prayer-small|tablet|default' \
+  "the phone is pixel-8 or small-phone and the text default or largest"
+bad_extra "an extra run with no name is refused" 'prayer-leader||small-phone|default' "a line is LABEL|NEW|PHONE|TEXT"
+bad_extra "an extra run named as another run is refused" 'prayer-leader|moderation|pixel-8|largest' "there is already a run pixel-8-moderation"
+bad_extra "two extra runs of one name are refused" 'prayer-leader|twice|small-phone|default
+prayer-leader|twice|small-phone|largest' "there is already a run small-phone-twice"
+# walk FLOW: each run of FLOW as "PHONE TEXT MODE".
+walk() {
+  android "$HERE" --groups church-admin-largest-text | awk -v flow="$1" '$3 == flow {
+    print ($1 ~ /^small-phone-/ ? "small-phone" : "pixel-8"), ($2 == "large" ? "default" : "largest"), ($1 ~ /-light/ ? "light" : "dark") }' | sort
+}
+both="pixel-8 default dark
+pixel-8 largest dark
+small-phone default dark
+small-phone default light
+small-phone largest dark"
+for flow in church-admin-walk.yaml church-admin-walk-groups.yaml; do
+  check "$flow runs on both phones, in dark and at the largest text, and in light on the small one" "$both" "$(walk "$flow")"
+done
 
 # A held group's runs are gone and every other run stays.
 copy held
@@ -221,6 +261,14 @@ for file in "$HERE"/checks/android/*.sh; do
   [ -f "$file" ] || continue
   name=$(basename "$file" .sh)
   check "checks/android/$name.sh has the flow $name.yaml" yes "$([ -f "$HERE/$name.yaml" ] && echo yes || echo no)"
+done
+
+# A file a flow saves is only proven by the check that opens it.
+for flow in "$HERE"/*.yaml; do
+  grep -q 'file: steps/save-shared-file\.yaml' "$flow" || continue
+  name=$(basename "$flow" .yaml)
+  check "$name.yaml saves a file, and its Android check opens it" yes \
+    "$(grep -qs 'open-saved-file\.sh' "$HERE/checks/android/$name.sh" && echo yes || echo no)"
 done
 
 for folder in "$HERE"/downloads/*/; do
