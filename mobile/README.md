@@ -852,7 +852,9 @@ straight on. The `passkeys` flow group signs in as Ivy.
 
 Needs Android Studio, with one emulator made in its Device Manager and a JDK
 17 (Android Studio's own works). Make it a Pixel 8 (1080 × 2400, 420 dpi), the
-phone the Android screens are checked on. Nothing here uses EAS or a Google account.
+phone the Android screens are checked on. To see a page where there is least
+room, make a second one from the Device Manager's **Small Phone** (720 × 1280,
+320 dpi, which is 360 × 640 dp). Nothing here uses EAS or a Google account.
 
 ```bash
 export ANDROID_HOME="$HOME/Library/Android/sdk"
@@ -893,6 +895,13 @@ npm run phone:dev -- up
 The emulator reaches the Mac at its Wi-Fi address, the same one an iPhone
 uses, so `mobile/.env.local` needs no change. Sign in as
 `henry.mockingham@example.test` / `password123`.
+
+To try **Import members**, put a CSV file where the emulator's file picker
+lists it. Use made-up people:
+
+```bash
+"$ANDROID_HOME/platform-tools/adb" push members.csv /sdcard/Download/
+```
 
 Not on Android yet: push notifications (the build carries no Firebase
 project), and **Add to calendar**, which answers "Couldn't open your
@@ -959,6 +968,10 @@ screen; from another tab's first screen it goes to Home, and from Home's it
 leaves the app. The predictive Back opt-in
 (`android.predictiveBackGestureEnabled`) stays off: with it on, Back never
 reached the app on the emulator and left the app from any screen.
+The church admin pages ask through `src/screens/churchAdmin/dialog.ts`, because
+React Native's own alert ignores Back on Android unless told otherwise; Back or
+a tap outside then counts as Cancel. Where the iPhone
+holds its swipe during a save, `useHoldBack` holds Back.
 
 | Part | Files |
 |---|---|
