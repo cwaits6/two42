@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { Alert, TextInput } from "react-native";
 
 import Announcements from "@/app/(member)/g/[groupId]/(home)/announcements/index";
 import type { ManagedAnnouncement } from "@/data/types";
@@ -7,7 +7,6 @@ import { backend } from "@/services";
 
 import { AnnouncementForm } from "./AnnouncementForm";
 import { announcementSession } from "./announcementSession";
-import { CONTENT_FORMATTED } from "./announcementContent";
 import { DraftsScreen } from "./DraftsScreen";
 import { AddAnnouncementScreen, EditAnnouncementScreen } from "./EditAnnouncementScreen";
 
@@ -67,6 +66,9 @@ jest.mock("@/member/GroupContext", () => ({
     group: mockGroup,
   }),
 }));
+
+// The library's stand-in for a text box has no setSelection.
+(TextInput as unknown as { prototype: { setSelection: unknown } }).prototype.setSelection = jest.fn();
 
 const api = jest.mocked(backend);
 const DAY = 24 * 60 * 60 * 1000;
@@ -216,8 +218,8 @@ describe("Add announcement", () => {
     expect(input).toMatchObject({ title: "Snow day", is_published: true });
     expect(Date.parse(input.published_at!)).toBeGreaterThanOrEqual(before - 1000);
     expect(JSON.parse(input.content)).toEqual([
-      { type: "paragraph", content: [{ type: "text", text: "No group tonight.", styles: {} }] },
-      { type: "paragraph", content: [{ type: "text", text: "Stay safe.", styles: {} }] },
+      { type: "paragraph", content: [{ type: "text", text: "No group tonight.", styles: {} }], children: [] },
+      { type: "paragraph", content: [{ type: "text", text: "Stay safe.", styles: {} }], children: [] },
     ]);
     expect(announcementSession.get().notice).toEqual({ kind: "success", text: "Announcement published." });
   });
@@ -278,12 +280,12 @@ describe("Edit announcement", () => {
     api.managedAnnouncement.mockResolvedValue(draft);
     await render(<EditAnnouncementScreen id="a2" />);
     expect(await screen.findByDisplayValue("Christmas party plans")).toBeTruthy();
-    expect(screen.getByDisplayValue("Bring a dish.")).toBeTruthy();
+    expect(screen.getByTestId("announcement-content")).toHaveTextContent("Bring a dish.");
     await fireEvent.press(screen.getByText("Publish now"));
     await fireEvent.press(screen.getByLabelText("Publish announcement"));
     await waitFor(() => expect(api.saveAnnouncement).toHaveBeenCalled());
     expect(api.saveAnnouncement.mock.calls[0].slice(1, 3)).toEqual(["g1", "a2"]);
-    expect(api.saveAnnouncement.mock.calls[0][3]).toMatchObject({ content: draft.content, is_published: true });
+    expect(api.saveAnnouncement.mock.calls[0][3]).toEqual({ title: draft.title, is_published: true, published_at: expect.any(String) });
   });
 
   it("goes back to Drafts and scheduled after saving a draft opened from it", async () => {
@@ -301,20 +303,66 @@ describe("Edit announcement", () => {
     expect(mockBack).not.toHaveBeenCalled();
   });
 
-  it("keeps formatted content as stored and says to edit it on the web", async () => {
-    await render(<AnnouncementForm announcement={formatted} />);
-    expect(screen.getByText(CONTENT_FORMATTED)).toBeTruthy();
-    expect(screen.getByText("Books")).toBeTruthy();
-    expect(screen.queryByTestId("announcement-content")).toBeNull();
+  const older = "<h2>Books</h2><p>Pick up <b>a copy</b> at the <a href='https://example.test/desk'>desk</a>.</p><ol start='3'><li>Read</li></ol>";
+  const colored = JSON.stringify([
+    { type: "paragraph", props: { textAlignment: "center", textColor: "red" }, content: [{ type: "text", text: "Books", styles: { textColor: "blue" } }] },
+  ]);
+
+  it.each([
+    ["with a heading", formatted.content],
+    ["stored as HTML", older],
+    ["with alignment and color", colored],
+  ])("opens content %s and doesn't send it when only the title or the time changes", async (_kind, content) => {
+    await render(<AnnouncementForm announcement={{ ...formatted, content }} />);
+    expect(screen.getByTestId("announcement-content")).toHaveTextContent("Books");
+    expect(screen.queryByText(/has formatting|on the web|Each line is a paragraph/)).toBeNull();
     await fireEvent.changeText(screen.getByTestId("announcement-title"), "New study starts");
+    await fireEvent.press(screen.getByText("Save as draft"));
+    await fireEvent.press(screen.getByLabelText("Save draft"));
+    await waitFor(() => expect(api.saveAnnouncement).toHaveBeenCalled());
+    expect(api.saveAnnouncement.mock.calls[0][3]).toStrictEqual({ title: "New study starts", is_published: false, published_at: null });
+  });
+
+  it("doesn't send content that was changed and changed back", async () => {
+    await render(<AnnouncementForm announcement={{ ...formatted, content: older }} />);
+    await fireEvent.changeText(screen.getByTestId("announcement-content"), "Books!");
+    await fireEvent.changeText(screen.getByTestId("announcement-content"), "Books");
     await fireEvent.press(screen.getByLabelText("Publish announcement"));
     await waitFor(() => expect(api.saveAnnouncement).toHaveBeenCalled());
-    expect(api.saveAnnouncement.mock.calls[0][3]).toEqual({
-      title: "New study starts",
-      content: formatted.content,
-      is_published: true,
-      published_at: formatted.published_at,
-    });
+    expect(api.saveAnnouncement.mock.calls[0][3]).not.toHaveProperty("content");
+  });
+
+  it("stores a changed older announcement as the website's blocks, everything else in it kept", async () => {
+    await render(<AnnouncementForm announcement={{ ...formatted, content: older }} />);
+    await fireEvent.changeText(screen.getByTestId("announcement-content"), "New books");
+    await fireEvent.press(screen.getByLabelText("Publish announcement"));
+    await waitFor(() => expect(api.saveAnnouncement).toHaveBeenCalled());
+    const words = (text: string, styles: object = {}) => ({ type: "text", text, styles });
+    expect(JSON.parse(api.saveAnnouncement.mock.calls[0][3].content!)).toEqual([
+      { type: "heading", props: { level: 2 }, content: [words("New books")], children: [] },
+      {
+        type: "paragraph",
+        content: [words("Pick up "), words("a copy", { bold: true }), words(" at the "), { type: "link", href: "https://example.test/desk", content: [words("desk")] }, words(".")],
+        children: [],
+      },
+      { type: "numberedListItem", props: { start: 3 }, content: [words("Read")], children: [] },
+    ]);
+  });
+
+  it("applies a safe link still being entered, and stops the save for an unsafe one", async () => {
+    await render(<AnnouncementForm announcement={{ ...formatted, content: older }} />);
+    const second = screen.getByTestId("announcement-content-2");
+    await fireEvent(second, "focus");
+    await fireEvent(second, "selectionChange", { nativeEvent: { selection: { start: 0, end: 4 } } });
+    await fireEvent.press(screen.getByLabelText("Create link"));
+    await fireEvent.changeText(screen.getByTestId("link-address"), "example.com");
+    await fireEvent.press(screen.getByLabelText("Publish announcement"));
+    expect(screen.getByText("Enter a link that starts with http://, https://, mailto: or tel:.")).toBeTruthy();
+    expect(api.saveAnnouncement).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("link-address"), "mailto:a@example.test");
+    await fireEvent.press(screen.getByLabelText("Publish announcement"));
+    await waitFor(() => expect(api.saveAnnouncement).toHaveBeenCalled());
+    expect(JSON.parse(api.saveAnnouncement.mock.calls[0][3].content!)[1].content[0]).toMatchObject({ type: "link", href: "mailto:a@example.test" });
   });
 
   it("asks before it deletes, naming the announcement, then closes to the list", async () => {

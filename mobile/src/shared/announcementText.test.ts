@@ -29,6 +29,17 @@ describe("announcementParagraphs", () => {
     ]);
   });
 
+  it("previews every format as plain text, with no marks", () => {
+    const link = { type: "link", href: "https://example.test", content: [{ type: "text", text: "the map", styles: { bold: true } }] };
+    for (const type of ["paragraph", "heading", "bulletListItem", "numberedListItem", "quote"]) {
+      const block = { type, props: { level: 2, start: 4 }, content: [{ type: "text", text: "See ", styles: { bold: true, italic: true } }, link] };
+      expect(announcementPreview(JSON.stringify([block]))).toBe("See the map");
+    }
+    for (const tag of ["p", "h2", "h3", "li", "blockquote"]) {
+      expect(announcementPreview(`<${tag}><b><i>See</i></b> <a href="https://example.test">the map</a></${tag}>`)).toBe("See the map");
+    }
+  });
+
   it("reads plain text, which is what the seed stores", () => {
     expect(announcementPreview("RSVP on the calendar.")).toBe("RSVP on the calendar.");
     expect(announcementParagraphs(null)).toEqual([]);

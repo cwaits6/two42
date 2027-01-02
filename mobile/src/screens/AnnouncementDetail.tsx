@@ -3,7 +3,6 @@ import { StyleSheet, View } from "react-native";
 import type { Announcement } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { announcementParagraphs } from "@/shared/announcementText";
 import { useLoad } from "@/shared/useLoad";
 import { formatInZone } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
@@ -11,6 +10,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AnnouncementResponses } from "./announcements/AnnouncementResponses";
+import { FormattedContent } from "./announcements/FormattedContent";
 
 export function AnnouncementBody({
   announcement,
@@ -32,16 +32,7 @@ export function AnnouncementBody({
         {(groupName ? `${groupName} · ${date}` : date).toUpperCase()}
       </Text>
       <Text variant="title">{announcement.title}</Text>
-      {announcementParagraphs(announcement.content).map((paragraph, i) => (
-        <Text
-          key={i}
-          variant={paragraph.kind === "heading" ? "heading" : "body"}
-          color={paragraph.kind === "quote" ? colors.subtle : colors.espresso}
-          style={paragraph.kind === "quote" ? styles.quote : undefined}
-        >
-          {paragraph.kind === "bullet" ? `•  ${paragraph.text}` : paragraph.text}
-        </Text>
-      ))}
+      <FormattedContent content={announcement.content} />
       {/* Keyed to the announcement, so what is open for one never shows on the next. */}
       <AnnouncementResponses key={announcement.id} announcementId={announcement.id} title={announcement.title} />
     </View>
@@ -64,5 +55,4 @@ export function AnnouncementDetail({ id, namesGroup = false }: { id: string; nam
 
 const styles = StyleSheet.create({
   body: { gap: space.md },
-  quote: { borderLeftWidth: 3, borderLeftColor: colors.clayTint, paddingLeft: space.md },
 });

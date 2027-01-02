@@ -101,6 +101,13 @@ describe("saveAnnouncement", () => {
     expect(has(write, "eq", "id", "a1")).toBe(true);
   });
 
+  it("leaves the content column out when the content didn't change", async () => {
+    const { client, statements } = recordingClient(() => ok([{ id: "a1" }]));
+    const { content: _content, ...change } = LATER;
+    await expect(saveAnnouncement(client, viewer, "g1", "a1", change)).resolves.toEqual({ ok: true });
+    expect(Object.keys(statements[0].values as object).sort()).toEqual(["is_published", "published_at", "title"]);
+  });
+
   it.each([
     ["an error", failed()],
     ["no row matched", ok([])],

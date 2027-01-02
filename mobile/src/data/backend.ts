@@ -60,6 +60,7 @@ import type { OwnDirectoryEntry } from "./ownEntry";
 import type { SuggestedChild } from "./profileRecords";
 import type {
   Announcement,
+  AnnouncementChange,
   AnnouncementInput,
   DirectoryHousehold,
   DirectoryHouseholdFull,
@@ -144,7 +145,7 @@ export type Backend = {
   managedAnnouncement(viewer: Viewer, groupId: string, id: string): Promise<ManagedAnnouncement | null>;
   /** Stores an announcement as the web form does; the push job sends it once it is published. */
   addAnnouncement(viewer: Viewer, groupId: string, input: AnnouncementInput): Promise<WriteResult>;
-  saveAnnouncement(viewer: Viewer, groupId: string, id: string, input: AnnouncementInput): Promise<WriteResult>;
+  saveAnnouncement(viewer: Viewer, groupId: string, id: string, input: AnnouncementChange): Promise<WriteResult>;
   deleteAnnouncement(viewer: Viewer, groupId: string, id: string): Promise<WriteResult>;
   /** The group's dates for Home of all groups: those that are on, and a notice for each cancelled one. */
   homeDates(viewer: Viewer, groupId: string, endedGraceMs?: number): Promise<HomeDates>;

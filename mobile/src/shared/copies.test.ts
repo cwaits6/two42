@@ -10,6 +10,7 @@ const REPO = new URL("../../", SRC);
 // differ in its header line and where its imports point.
 const COPIES: Record<string, string> = {
   "shared/address-case.ts": "supabase/functions/_shared/address-case.ts",
+  "shared/announcementFormat.ts": "supabase/functions/_shared/announcement-format.ts",
   "shared/announcementResponses.ts": "lib/announcementResponses.ts",
   "shared/assignCopy.ts": "lib/serving/assignCopy.ts",
   "shared/couple.ts": "lib/serving/couple.ts",

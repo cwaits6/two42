@@ -3,7 +3,7 @@
 // app's emails is pinned on the other side, in lib/email/layout.test.ts.
 
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { announcementParagraphs } from "../_shared/announcement-text.ts";
+import { isSafeLink, readContent, shownBlocks } from "../_shared/announcement-format.ts";
 import {
   announcementEmail,
   supperCancelledEmail,
@@ -382,51 +382,143 @@ Deno.test("supper emails say supper, never dinner, and the reminder names the Su
   }
 });
 
-Deno.test("an announcement email escapes its title, group and body, and says how to stop it", () => {
-  const email = announcementEmail({
-    ...BASE,
-    groupName: "Young <b>Couples</b>",
-    title: "Picnic <u>Sunday</u>",
-    paragraphs: [
-      { kind: "heading", text: "Bring <food>" },
-      { kind: "text", text: "Noon & after" },
-      { kind: "bullet", text: "Chairs" },
+const ANNOUNCEMENT = {
+  ...BASE,
+  groupName: "Young Couples",
+  title: "Picnic",
+  announcementsUrl: "https://two42.io/g/g1/announcements",
+  settingsUrl: "https://two42.io/settings",
+  isSafeLink,
+};
+const announced = (content: string, opts: Partial<typeof ANNOUNCEMENT> = {}) =>
+  announcementEmail({ ...ANNOUNCEMENT, ...opts, blocks: shownBlocks(readContent(content)) });
+/** The body's own markup, without the styles, which a mail app needs and a reader of this test doesn't. */
+const announcedBody = (content: string) => {
+  const { html } = announced(content);
+  const from = html.indexOf("there&#39;s a new announcement");
+  return html.slice(html.indexOf("<td", from), html.indexOf("</td>", from))
+    .replace(/^<td[^>]*>/, "").replace(/ style="[^"]*"/g, "").replace(/\n/g, "");
+};
+const t = (text: string, styles: Record<string, unknown> = {}) => ({ type: "text", text, styles });
+const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+const OWN_LINKS = hrefs(announced("[]").html);
+
+// As the website's editor stores it, with the settings it puts on every block.
+const website = { backgroundColor: "default", textColor: "default", textAlignment: "left" };
+const EVERY_FORMAT = [
+  { id: "1", type: "heading", props: { ...website, level: 2, isToggleable: false }, content: [t("Big")], children: [] },
+  { id: "2", type: "heading", props: { ...website, level: 3, isToggleable: false }, content: [t("Small")], children: [] },
+  {
+    id: "3",
+    type: "paragraph",
+    props: website,
+    content: [
+      t("Plain "), t("bold", { bold: true }), t(" "), t("italic", { italic: true }), t(" "), t("both", { bold: true, italic: true }), t(" "),
+      { type: "link", href: "https://example.test/a?b=1&c=2", content: [t("a "), t("link", { bold: true })] },
     ],
-    announcementsUrl: "https://two42.io/g/g1/announcements",
-    settingsUrl: "https://two42.io/settings",
-  });
-  assertEquals(email.subject, "Young <b>Couples</b>: Picnic <u>Sunday</u>");
-  assert(!email.html.includes("<u>"));
-  assert(!email.html.includes("<b>Couples"));
-  assertStringIncludes(email.html, "Picnic &lt;u&gt;Sunday&lt;/u&gt;");
-  assertStringIncludes(email.html, "<strong>Bring &lt;food&gt;</strong>");
-  assertStringIncludes(email.html, "Noon &amp; after");
-  assertStringIncludes(email.html, "&bull; Chairs");
-  assertStringIncludes(email.html, "View announcements");
-  assertStringIncludes(plain(email.html), "To stop these emails, turn off Email for Announcements in Settings.");
+    children: [],
+  },
+  { id: "4", type: "bulletListItem", props: website, content: [t("One")], children: [
+    { id: "5", type: "numberedListItem", props: { ...website, start: 4 }, content: [t("Four")], children: [] },
+    { id: "6", type: "numberedListItem", props: website, content: [t("Five")], children: [] },
+    { id: "7", type: "paragraph", props: website, content: [t("Under")], children: [] },
+  ] },
+  { id: "8", type: "bulletListItem", props: website, content: [t("Two")], children: [] },
+  { id: "9", type: "quote", props: website, content: [t("Said")], children: [] },
+  { id: "10", type: "paragraph", props: website, content: [], children: [] },
+];
+// As the phone app stores it: no id on a new block, and only the settings it uses.
+const fromTheApp = JSON.stringify(EVERY_FORMAT.slice(0, -1), (key, value) => {
+  if (key === "id") return undefined;
+  if (key !== "props") return value;
+  const { level, start } = value as { level?: number; start?: number };
+  return level || start ? { level, start } : undefined;
+});
+const EVERY_FORMAT_HTML = '<h2>Big</h2><h3>Small</h3><p>Plain <strong>bold</strong> <em>italic</em> <strong><em>both</em></strong> ' +
+  '<a href="https://example.test/a?b=1&amp;c=2">a <strong>link</strong></a></p>' +
+  '<ul><li>One<ol start="4"><li>Four</li><li>Five</li></ol><p>Under</p></li><li>Two</li></ul><blockquote>Said</blockquote>';
+
+Deno.test("an announcement email shows every format, written on the website or in the app", () => {
+  assertEquals(announcedBody(JSON.stringify(EVERY_FORMAT)), EVERY_FORMAT_HTML);
+  assertEquals(announcedBody(fromTheApp), EVERY_FORMAT_HTML);
+  const { html } = announced(fromTheApp);
+  const sizes = [...html.matchAll(/<h([23]) style="[^"]*font-size:(\d+)px/g)].map((m) => Number(m[2]));
+  assert(sizes.length === 2 && sizes[0] >= sizes[1] + 4);
 });
 
-Deno.test("an announcement body reads as paragraphs from editor blocks and from older HTML", () => {
-  const blocks = JSON.stringify([
-    { type: "heading", content: [{ type: "text", text: "Picnic" }] },
-    { type: "paragraph", content: [{ type: "text", text: "At " }, { type: "link", content: [{ type: "text", text: "the park" }] }] },
-    { type: "bulletListItem", content: [{ type: "text", text: "Chairs" }], children: [{ type: "paragraph", content: "Blankets" }] },
-    { type: "paragraph", content: [] },
-  ]);
-  assertEquals(announcementParagraphs(blocks), [
-    { kind: "heading", text: "Picnic" },
-    { kind: "text", text: "At the park" },
-    { kind: "bullet", text: "Chairs" },
-    { kind: "text", text: "Blankets" },
-  ]);
-  assertEquals(announcementParagraphs("<p>One &amp; two</p><ul><li>Three</li></ul><script>x</script>"), [
-    { kind: "text", text: "One & two" },
-    { kind: "bullet", text: "Three" },
-  ]);
-  assertEquals(announcementParagraphs("<p>We&#8217;re meeting &mdash; or &#x2014; &bogus; &constructor; &amp;#39;</p>"), [
-    { kind: "text", text: "We\u2019re meeting \u2014 or \u2014 &bogus; &constructor; &#39;" },
-  ]);
-  assertEquals(announcementParagraphs(null), []);
+Deno.test("an announcement stored as HTML shows the same formatting, never its own markup", () => {
+  const older = '<h1 class="x" onclick="go()">Big</h1><h4>Small</h4><p style="color:red">Plain <b>bold</b> <i>italic</i> <b><i>both</i></b> ' +
+    '<a href="https://example.test/a?b=1&amp;c=2" target="_blank">a <b>link</b></a></p>' +
+    '<ul><li>One<ol start="4"><li>Four</li><li>Five</li></ol><p>Under</p></li><li>Two</li></ul><blockquote><p>Said</p></blockquote>' +
+    "<script>alert(1)</script><img src=x onerror=alert(1)>";
+  assertEquals(announcedBody(older), EVERY_FORMAT_HTML);
+  assert(!/onclick|onerror|alert|<script|<img|class=/.test(announced(older).html));
+});
+
+Deno.test("an announcement with nothing in it has no content box", () => {
+  for (const content of ["", "[]", JSON.stringify([{ type: "paragraph", content: [], children: [] }])]) {
+    assert(!announced(content).html.includes("background-color:#F3E7D9"));
+  }
+  assertStringIncludes(announced("Hello").html, "background-color:#F3E7D9");
+});
+
+const SAFE = ["http://example.test", "https://example.test/a", "HTTPS://Example.test", "mailto:a@example.test", "MailTo:a@example.test", "tel:+15550100", "TEL:5550100"];
+const UNSAFE = [
+  "javascript:alert(1)", "JaVaScRiPt:alert(1)", "java\tscript:alert(1)", "java\nscript:alert(1)", " https://example.test", " javascript:alert(1)",
+  "\u0001javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "vbscript:x", "ftp://example.test", "file:///etc/hosts", "//example.test",
+  "/settings", "#top", "example.com", "www.example.com", "mail to:a@example.test", "xhttps://example.test", "",
+];
+
+Deno.test("only a safe address is linked; any other link keeps its words and their style", () => {
+  const block = (href: string) => JSON.stringify([{ type: "paragraph", content: [{ type: "link", href, content: [t("the words", { bold: true })] }] }]);
+  const html = (href: string) => `<p>${`<a href="${escapeHtml(href)}">the words</a>`}</p>`;
+  for (const href of SAFE) {
+    for (const content of [block(href), html(href)]) {
+      assertEquals(hrefs(announced(content).html), [escapeHtml(href), ...OWN_LINKS], href);
+    }
+  }
+  for (const href of UNSAFE) {
+    for (const content of [block(href), html(href)]) {
+      const email = announced(content).html;
+      assertEquals(hrefs(email), OWN_LINKS, href);
+      assertStringIncludes(email, "the words");
+    }
+    assertStringIncludes(announced(block(href)).html, "<strong>the words</strong>");
+  }
+  // Written as character references, as a page would try to hide one.
+  for (const hidden of ["java&#115;cript:alert(1)", "&#x6A;avascript:alert(1)", "&#9;javascript:alert(1)", "java&Tab;script:x"]) {
+    assertEquals(hrefs(announced(`<a href="${hidden}">x</a>`).html), OWN_LINKS, hidden);
+  }
+});
+
+Deno.test("code in a name, title, text or address shows as typed and changes nothing else in the email", () => {
+  const code = `"><img src=x onerror=alert(1)></a></td></table><script>alert('1')</script>&amp;<!--`;
+  const body = (text: string) =>
+    JSON.stringify([
+      { type: "heading", props: { level: 2 }, content: [t(text)] },
+      { type: "paragraph", content: [t(text, { bold: true }), { type: "link", href: `https://example.test/${text}`, content: [t(text)] }] },
+      { type: "numberedListItem", props: { start: text }, content: [t(text)], children: [{ type: text, content: text }] },
+      { type: "quote", content: [t(text, { italic: true })] },
+    ]);
+  const email = (text: string) =>
+    announced(body(text), { orgName: text, name: text, groupName: text, title: `${text}\r\nBcc: x@example.test` });
+  const hostile = email(code);
+  // A tag runs from "<" to the next ">", and no value may hold either.
+  const shape = (html: string) => [...html.matchAll(/<[^>]*>/g)].map((m) => m[0].replace(/href="https:\/\/example\.test\/[^"]*"/, "href"));
+  assertEquals(shape(hostile.html), shape(email("harmless").html));
+  assertEquals(hrefs(hostile.html), [escapeHtml(`https://example.test/${code}`), ...OWN_LINKS]);
+  assertEquals(hostile.html.split(escapeHtml(code)).length, email("harmless").html.split("harmless").length);
+  assertEquals(hostile.subject, `${code}: ${code} Bcc: x@example.test`);
+  assertStringIncludes(plain(hostile.html), "To stop these emails, turn off Email for Announcements in Settings.");
+});
+
+Deno.test("HTML stored as an older post can't close the email's own markup", () => {
+  const shape = announced("<p>a</p>").html.replace("a</p>", "</p>");
+  for (const content of ["</td></table></div>", '<p title="', "<", "<!--", "<svg onload=alert(1)>", "<a href='", "</li></ul>"]) {
+    const { html } = announced(`<p>a</p>${content}`);
+    const count = (tag: string, of: string) => of.split(tag).length;
+    for (const tag of ["<table", "</table>", "<td", "</td>", "</ul>", "<svg", "<!--"]) assertEquals(count(tag, html), count(tag, shape), content);
+  }
 });
 
 Deno.test("the email for an answer has the push's line, one button and where to change it", () => {

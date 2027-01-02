@@ -215,6 +215,11 @@ export interface AnnouncementInput {
   published_at: string | null;
 }
 
+/** A change to an announcement. Without `content`, what is stored stays exactly as it is. */
+export interface AnnouncementChange extends Omit<AnnouncementInput, "content"> {
+  content?: string;
+}
+
 export interface ReplySummary {
   going: number;
   maybe: number;
