@@ -83,8 +83,7 @@ const HOME_B = `/g/${GROUP_B}/dashboard`;
 const DETAILS_B = `/g/${GROUP_B}/settings/details`;
 const TEAM_PATH = `/g/${GROUP_B}/serving/${TEAM_ID}`;
 const PERSON = `/directory/families?person=${ZOE}`;
-const COPY =
-  "Messages is in the two42 iPhone app. Your messages are end-to-end encrypted: only the people in each chat can read them, not your church and not two42.";
+const COPY = "Read and send messages in the two42 iPhone app.";
 
 const UNREAD = /^Messages ?, 1 unread$/;
 
@@ -302,7 +301,8 @@ test.describe("a member of another group", () => {
 
   test("counts nothing from a chat they are not in", async ({ page }) => {
     await page.goto("/messages");
-    await expect(page.getByRole("status").filter({ hasText: "new messages" })).toHaveText("No new messages.");
+    await expect(page.getByText(COPY)).toBeVisible();
+    await expect(page.getByText(/new messages/)).toHaveCount(0);
     await expect(await menuRow(page, false)).toHaveAccessibleName("Messages");
   });
 });
