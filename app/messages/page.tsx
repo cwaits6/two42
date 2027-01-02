@@ -6,7 +6,7 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { configuredAppStoreLink } from "@/lib/messages/links";
-import { configuredTestFlightLink } from "@/lib/messages/testFlight";
+import { configuredTestFlightLink } from "./testFlight";
 import { getMessagesOn, getUnreadConversations } from "@/lib/messages/web";
 import { pageTitle } from "@/lib/pageTitle";
 import { getOptionalUser } from "@/lib/supabase/current-user";

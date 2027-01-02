@@ -40,7 +40,7 @@ vi.mock("@/lib/messages/links", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/messages/links")>()),
   configuredAppStoreLink: () => appStore,
 }));
-vi.mock("@/lib/messages/testFlight", () => ({ configuredTestFlightLink: () => testFlight }));
+vi.mock("./testFlight", () => ({ configuredTestFlightLink: () => testFlight }));
 
 const { default: MessagesPage } = await import("./page");
 
