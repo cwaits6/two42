@@ -58,6 +58,8 @@ for file in "$HERE"/test-changes/*.txt; do
   check "$name: the iPhone's pull request runs" "$(iphone "$tmp/free" --changed "$file")" "$(android "$tmp/free" --changed "$file")"
 done
 check "every group: the iPhone's pull request runs" "$(iphone "$tmp/free" --groups all)" "$ALL"
+check "a small phone makes the Pixel 8's runs under its own name" "$(sed 's/^pixel-8-/small-phone-/' <<<"$ALL")" \
+  "$(android "$tmp/free" --small --groups all)"
 check "no selection is every group" "$ALL" "$(android "$tmp/free")"
 : >"$tmp/empty"
 check "an empty list of changed paths is every group" "$ALL" "$(android "$tmp/free" --changed "$tmp/empty")"
