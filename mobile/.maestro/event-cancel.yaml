@@ -267,6 +267,22 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Remove from your calendar."
     timeout: 10000
+# Android's Back closes the question and takes nothing off the calendar.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible: "Remove from your calendar."
+          timeout: 10000
+      - assertVisible: "This date is cancelled."
+      - assertNotVisible: "You removed this from your calendar."
+      - tapOn:
+          id: "event-remove"
+      - extendedWaitUntil:
+          visible: "Remove from your calendar."
+          timeout: 10000
 - tapOn: "Remove"
 - extendedWaitUntil:
     visible: "You removed this from your calendar."
