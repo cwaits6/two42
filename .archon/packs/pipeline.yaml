@@ -18,8 +18,9 @@ settings:
   # Runs of the pack take turns in order; the wait is for a check started by hand.
   device_check: cd mobile && IOS_CHECK_WAIT=21600 npm run ios:check
   device_check_full: cd mobile && IOS_CHECK_WAIT=21600 npm run ios:check -- all
-  # Risky: sign-in, passkeys, Messages (its encryption and backup), native code, packages and
-  # the app's own settings. To check every phone change again, delete device_affected.
+  # Risky: sign-in, sign-out, passkeys, first-run setup, Messages (its encryption and backup),
+  # push notifications, the update check, native code, packages and the app's own settings.
+  # To check every phone change again, delete device_affected.
   device_affected: >-
     left=$(mobile/scripts/iphone-paths.sh "$CHANGED_PATHS") || exit 1;
     printf '%s\n' "$left" | grep -E '^"|^mobile/(package(-lock)?\.json|app\.config\.ts|eas\.json|fingerprint\.config\.js|ios-entitlements\.json|patches/|plugins/|modules/|src/(auth|push|update|data/messages|screens/(messages|passkeys|setup))/|src/services\.ts|src/app/(_layout|sign-in|sign-out|forgot-password|update-password|setup-account|\+native-intent)\.tsx|src/app/(auth|join)/|src/app/\(member\)/_layout\.tsx|src/app/.*(messages|passkeys|sign-out))' || true
