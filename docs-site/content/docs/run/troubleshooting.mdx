@@ -85,9 +85,9 @@ If the website had both until an upgrade, it was using a key in the browser, whi
 
 An event whose location is not a full address, such as "Room 242" or a town alone, never shows a map. The Android app has neither suggestions nor a map.
 
-## The Messages page has no store link
+## The Messages page has no link to the app
 
-**Get the app** links the App Store only when `NEXT_PUBLIC_APP_STORE_URL` is set to an `https://apps.apple.com/` address. Any other value is ignored, and the page says "The two42 iPhone app is coming soon." It is built into the app, so a change takes a new build. There is no Google Play link: the page says the Android app is coming soon. If the page itself can't be opened, **Messages** is off in the church's settings.
+**Get the app** links the App Store only when `NEXT_PUBLIC_APP_STORE_URL` is set to an `https://apps.apple.com/` address. Without it, the page links the TestFlight invitation in `NEXT_PUBLIC_TESTFLIGHT_URL`, which must be an `https://testflight.apple.com/join/` address. Any other value is ignored, and with neither set the page says "The two42 iPhone app is coming soon." Both are built into the app, so a change takes a new build. There is no Google Play link: the page says the Android app is coming soon. If the page itself can't be opened, **Messages** is off in the church's settings.
 
 ## Creating the first user fails with "signup rejected"
 
