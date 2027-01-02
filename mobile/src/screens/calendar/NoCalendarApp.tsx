@@ -9,6 +9,8 @@ import { Text } from "@/ui/Text";
 
 import { copyCalendarLink, shareCalendarLink, type LinkSource } from "./calendarLinkActions";
 
+export const NO_CALENDAR_APP = "No calendar app opened the link";
+
 /**
  * What to do with a calendar link no app on an Android phone opens. `link` is the web address. Give it a new
  * `key` with a new link, so "Link copied" never stands for one the clipboard doesn't hold. `show` says a
@@ -45,7 +47,7 @@ export function NoCalendarApp({
   return (
     <View style={styles.frame} testID="no-calendar-app">
       <Text variant="bodyStrong" accessibilityRole="alert">
-        No calendar app opened the link
+        {NO_CALENDAR_APP}
       </Text>
       <Text>
         Google Calendar adds a calendar by link only on a computer. Send yourself the link. On the computer, open Google

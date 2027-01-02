@@ -42,7 +42,7 @@ import DatePicker from "@/ui/DatePicker";
 import { showDialog } from "@/ui/dialog";
 import { Field } from "@/ui/Field";
 import { FormTitle } from "@/ui/FormTitle";
-import { useReadOutOnAndroid } from "@/ui/readOut";
+import { readOutOnAndroid, useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -69,7 +69,6 @@ import {
   gettingThereOf,
   everyDateOnlyChanges,
   everyDateOnlyLine,
-  hasErrors,
   isSeries,
   loadedTimes,
   newEventErrors,
@@ -504,10 +503,17 @@ function EventFormBody({
   }
 
   /** What stops the questions from saving; a moved date and an event without RSVPs save none. */
-  function checkQuestions(): boolean {
+  function checkQuestions(): Record<string, string> {
     const empty = values.rsvp && !moved ? questionErrors(values.questions) : {};
     setEmptyQuestions(empty);
-    return Object.keys(empty).length > 0;
+    return empty;
+  }
+
+  /** Whether anything found stops the save, which TalkBack then hears: the fields can be far from Save. */
+  function isRefused(found: EventFormErrors, empty: Record<string, string> = {}): boolean {
+    const said = [...new Set([...Object.values(found), ...Object.values(empty)].filter(Boolean))].join(" ");
+    if (said) readOutOnAndroid(said);
+    return said !== "";
   }
 
   /** Stores changed questions; null once done, or the refusal, and then nothing else saves. */
@@ -668,7 +674,7 @@ function EventFormBody({
     // A copy starts with no dates, and the host who missed one is likely far below it.
     const missed = found.start_time ? timesTop : found.recurrence_until ? repeatsTop : null;
     if (missed) scroller.current?.scrollTo({ y: Math.max(0, missed.current - HEADER_ROOM), animated: true });
-    if (hasErrors(found) || emptyFields) return;
+    if (isRefused(found, emptyFields)) return;
     setSaving(true);
     setFailure(null);
     const row = { ...newEventRow(values, group.groupId, zone, messagesOn, hostChoices), id: newId };
@@ -734,7 +740,7 @@ function EventFormBody({
     const found = editEventErrors(values, moved ? null : { event, loaded: loadedAt, zone, seriesStart });
     setErrors(found);
     const emptyFields = checkQuestions();
-    if (hasErrors(found) || emptyFields) return;
+    if (isRefused(found, emptyFields)) return;
     const shownAsHost = hasHostSwitch ? initial.showAsHost : null;
     const change = eventUpdate(event, values, loadedAt, zone, sharingTouched, seriesStart, messagesOn, shownAsHost, hostSent);
     await submit({
@@ -768,7 +774,7 @@ function EventFormBody({
     if (!series || !occurrence) return void saveEvery();
     const found = editEventErrors(values, null);
     setErrors(found);
-    if (hasErrors(found)) return;
+    if (isRefused(found)) return;
     const left = everyDateOnlyChanges(event, values, initial, sharingTouched, coverChanged) ? ` ${everyDateOnlyLine(hasHostSwitch)}` : "";
     showActionSheet(
       {

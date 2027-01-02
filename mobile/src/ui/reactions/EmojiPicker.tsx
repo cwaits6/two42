@@ -7,6 +7,7 @@ import { MIN_TARGET, radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Text } from "@/ui/Text";
 
 import { inTone, searchEmoji, SKIN_TONES, type EmojiCategory, type PickerEmoji, type SkinTone } from "./emojiList";
@@ -16,6 +17,7 @@ const GLYPH_SIZE = 28;
 // Glyphs stop growing here so a row still holds several at the largest text sizes.
 const GLYPH_MAX_SCALE = 1.5;
 const GUTTER = space.lg;
+const LIST_FAILED = "The emoji list couldn’t load.";
 
 type Load = { status: "loading" } | { status: "failed" } | { status: "ready"; categories: EmojiCategory[] };
 
@@ -78,6 +80,7 @@ function Sheet({
   // The sheet is narrower than the window on a wide screen, so the grid measures itself.
   const [measured, setMeasured] = useState<number | null>(null);
   const [state, setState] = useState<Load>({ status: "loading" });
+  useReadOutOnAndroid(state.status === "failed" ? LIST_FAILED : null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
@@ -186,7 +189,7 @@ function Sheet({
       {state.status === "failed" ? (
         <View style={styles.note}>
           <Text variant="body" accessibilityRole="alert">
-            The emoji list couldn’t load.
+            {LIST_FAILED}
           </Text>
           <Button
             kind="secondary"

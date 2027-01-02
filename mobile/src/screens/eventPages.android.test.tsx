@@ -4,14 +4,21 @@ import { join } from "path";
 import type { DatePickerDialogProps, TimePickerDialogProps } from "@expo/ui/jetpack-compose";
 import { act, fireEvent, renderHook, screen } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
-import { AccessibilityInfo, Alert, BackHandler, Dimensions, StyleSheet } from "react-native";
+import { AccessibilityInfo, Alert, BackHandler, Dimensions, Keyboard, Linking, Share, StyleSheet, View, type HostInstance } from "react-native";
 
 import { backend } from "@/services";
+import { ANSWER_REQUIRED } from "@/shared/answerDetails";
+import { ANSWER_NOTICES_FAILED } from "@/shared/answerNotices";
+import { COUNT_FAILED, SEND_FAILED } from "@/shared/hostMessages";
 import { palette } from "@/theme/palette";
 import { radius, space } from "@/theme/tokens";
 import { sheetRequest } from "@/ui/actionSheet.android";
 import { dialogRequests, showDialog } from "@/ui/dialog.android";
+import { EmojiPicker } from "@/ui/reactions/EmojiPicker";
 
+import { addToCalendar } from "./addToCalendar";
+import { announcementSession } from "./announcements/announcementSession";
+import { publishMessageSent } from "./calendar/messageSent";
 import { sayCalendarAccessOff } from "./calendar/phoneCalendar.android";
 import { shell } from "./eventPages.mocks";
 import { eachState, EVENT_PAGES, eventPage, EVENTS, inBar, opened, settled, signedIn, signIn, wrote } from "./eventPages.testkit";
@@ -36,6 +43,7 @@ jest.mock("@/ui/sheetEnd", () => jest.requireActual("@/ui/sheetEnd.android"));
 jest.mock("./calendar/phoneCalendar", () => jest.requireActual("./calendar/phoneCalendar.android"));
 jest.mock("expo-router", () => jest.requireActual("./eventPages.mocks").router);
 jest.mock("expo-notifications", () => ({}));
+jest.mock("expo-calendar", () => ({ getCalendars: jest.fn(), requestCalendarPermissions: jest.fn(async () => ({ granted: false })) }));
 jest.mock("@/services", () => jest.requireActual("./eventPages.mocks").fixtureServices());
 jest.mock("@/member/MemberContext", () => {
   const { shell: held } = jest.requireActual("./eventPages.mocks");
@@ -224,7 +232,9 @@ const answerDialog = async (button?: string) => {
   await act(async () => request.answer(button === undefined ? undefined : request.buttons.findIndex(({ text }) => text === button)));
   await wait(0);
 };
+const GROUP_A = "c0000000-0000-0000-0000-00000000000a";
 const OK = { ok: true as const };
+const pressPerson = () => fireEvent.press(screen.getAllByRole("button").find((view) => view.props.testID !== "toolbar-button")!);
 const REFUSED = { ok: false as const, message: "Couldn’t save. Try again." };
 const never = () => new Promise<never>(() => {});
 
@@ -260,6 +270,48 @@ describe("the system Back", () => {
     expect(shell.router.back).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["Edit event", "event-title"],
+    ["Send a message", "event-message-text"],
+  ])("asks once on %s when Back and Cancel are pressed again before the question is drawn, and leaves one page", async (name, field) => {
+    await open(name);
+    await type(field, "Changed");
+    await systemBack();
+    await systemBack();
+    await fireEvent.press(inBar("Cancel"));
+    expect(dialogRequests.get()).toHaveLength(1);
+    await answerDialog(dialog().buttons.find(({ style }) => style === "destructive")!.text);
+    expect([dialogRequests.get(), shell.router.back.mock.calls.length]).toEqual([[], 1]);
+  });
+
+  const modal = () => screen.container.queryAll((view) => typeof view.props.onRequestClose === "function")[0];
+
+  it("closes the sheet that tells people, writing nothing and staying on the page, but not while it runs", async () => {
+    const check = wrote("checkTell").mockResolvedValue("nobody");
+    const cancel = wrote("changeCancelled").mockImplementation(never);
+    await open("an event as its host");
+    await fireEvent.press(inBar("Cancel event"));
+    await wait(0);
+    await fireEvent(modal(), "requestClose");
+    expect(screen.queryByTestId("tell-sheet")).toBeNull();
+    expect([cancel.mock.calls, shell.router.back.mock.calls]).toEqual([[], []]);
+
+    await fireEvent.press(inBar("Cancel event"));
+    await wait(0);
+    await press("tell-confirm");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await fireEvent(modal(), "requestClose");
+    expect(screen.getByTestId("tell-sheet")).toBeTruthy();
+    for (const spy of [check, cancel]) spy.mockRestore();
+  });
+
+  it("closes the emoji picker, choosing nothing", async () => {
+    const [onClose, onSelect] = [jest.fn(), jest.fn()];
+    await settled(<EmojiPicker open onClose={onClose} onSelect={onSelect} skinTone={0} onSkinToneChange={() => {}} load={async () => []} />);
+    await fireEvent(modal(), "requestClose");
+    expect([onClose.mock.calls.length, onSelect.mock.calls.length, shell.router.back.mock.calls.length]).toEqual([1, 0, 0]);
+  });
+
   it("does nothing while the event saves", async () => {
     const saving = wrote("addEvent").mockImplementation(never);
     await open("Add event");
@@ -271,11 +323,15 @@ describe("the system Back", () => {
     saving.mockRestore();
   });
 
-  it("does nothing while an item or a sign-up saves, and leaves an item form without asking", async () => {
-    const saving = wrote("changeEventItem").mockImplementation(never);
-    await open("Edit item");
+  it.each([
+    ["Edit item", "changeEventItem", () => fireEvent.press(inBar("Save"))],
+    ["Sign up for an item", "signUpForItem", () => fireEvent.press(inBar("Sign up"))],
+    ["Assign someone", "assignItem", () => pressPerson()],
+  ] as const)("does nothing while %s saves, and leaves it without asking before that", async (name, write, save) => {
+    const saving = wrote(write).mockImplementation(never);
+    await open(name);
     expect(await systemBack()).toBe(false);
-    await fireEvent.press(inBar("Save"));
+    await save();
     await wait(0);
     expect(saving).toHaveBeenCalledTimes(1);
     expect(await systemBack()).toBe(true);
@@ -395,6 +451,12 @@ describe("a list of choices", () => {
     ]);
   });
 
+  it.each(["light", "dark"] as const)("draws the event's menu in the app's own colors in %s", async (scheme) => {
+    mode.mockReturnValue(scheme);
+    await open("an event as its host");
+    expect(screen.getByTestId("toolbar-right").props).toMatchObject({ tintColor: palette[scheme].espresso, backgroundColor: palette[scheme].paper });
+  });
+
   it("shows both deletes of a repeating item in red, and deletes nothing when closed", async () => {
     const remove = wrote("deleteEventItem").mockResolvedValue(OK);
     await signedInWeeklyItems();
@@ -476,6 +538,23 @@ describe("a question or a failure, in the Material dialog", () => {
     await wait(0);
     expect(inDialog()).toEqual(["Not saved", REFUSED.message, "OK"]);
     reply.mockRestore();
+  });
+
+  it("says calendar access is off when an event is added, with Android's own buttons", async () => {
+    await act(async () => addToCalendar({ id: "e1", title: "Potluck", start_time: "2027-01-10T15:00:00Z" } as never));
+    expect(inDialog()).toEqual(["Calendar access is off", expect.any(String), "Cancel", "Open Settings"]);
+  });
+
+  it("says when the Subscribe link could not be shared", async () => {
+    const opening = jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no app"));
+    const sharing = jest.spyOn(Share, "share").mockRejectedValue(new Error("no"));
+    await open("Subscribe from an event");
+    await press("subscribe-event");
+    await wait(0);
+    await pressLabel("Share link");
+    await wait(0);
+    expect(inDialog()).toEqual(["Couldn’t share your calendar link", "Try again.", "OK"]);
+    for (const spy of [opening, sharing]) spy.mockRestore();
   });
 
   it("leaves the alert of a page that is not one of these", async () => {
@@ -606,6 +685,28 @@ describe("the bars and the keyboard", () => {
     check.mockRestore();
   });
 
+  it("end the sheet that tells people where the keyboard starts, with the note and the button above it", async () => {
+    const shown: ((event: { endCoordinates: { screenY: number } }) => void)[] = [];
+    const listen = jest.spyOn(Keyboard, "addListener").mockImplementation(((name: string, heard: (typeof shown)[number]) => {
+      if (name === "keyboardDidShow") shown.push(heard);
+      return { remove: () => {} };
+    }) as never);
+    const measure = jest
+      .spyOn(View.prototype as unknown as HostInstance, "measureInWindow")
+      .mockImplementation((callback) => callback(0, 0, SMALL_PHONE.width, SMALL_PHONE.height));
+    const check = wrote("checkTell").mockResolvedValue("ask");
+    await open("an event as its host");
+    await fireEvent.press(inBar("Cancel event"));
+    await wait(0);
+    await fireEvent(screen.getByTestId("tell-switch"), "valueChange", true);
+    await fireEvent(screen.getByTestId("tell-note"), "focus");
+    await act(async () => shown.forEach((heard) => heard({ endCoordinates: { screenY: 380 } })));
+    const held = screen.getByTestId("tell-sheet");
+    for (const id of ["tell-note", "tell-confirm"]) expect(held.queryAll((view) => view.props.testID === id)).toHaveLength(1);
+    expect(styleOf(held.parent!.parent!).paddingBottom).toBe(SMALL_PHONE.height - 380);
+    for (const spy of [check, measure, listen]) spy.mockRestore();
+  });
+
   it.each(["Subscribe", "Subscribe from an event", "Cancelled events"])("leave the end of %s in view", async (name) => {
     await open(name);
     const ends = screen.container.queryAll((view) => [view.props.contentContainerStyle, view.props.style].some((style) => StyleSheet.flatten(style)?.paddingBottom === space.lg + 48));
@@ -628,10 +729,15 @@ describe("at the largest text on a small phone", () => {
     expect(screen.container.queryAll((view) => Number(view.props.numberOfLines) > 0 || view.props.allowFontScaling === false).map((view) => view.children)).toEqual([]);
   });
 
-  it.each(["Add event", "Edit event", "Make a copy"])("gives %s its title on the page, where it can wrap", async (name) => {
+  it.each([
+    ["Add event", "Add event"],
+    ["Edit event", "Edit event"],
+    ["Make a copy", "Add event"],
+    ["Assign someone", "Assign someone"],
+  ])("gives %s its title on the page, where it can wrap", async (name, title) => {
     shell.window = { ...SMALL_PHONE, fontScale: 2 };
     await open(name);
-    expect(screen.getAllByRole("header").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("header", { name: title })).toHaveLength(1);
   });
 });
 
@@ -645,12 +751,124 @@ describe("what TalkBack reads", () => {
     add.mockRestore();
   });
 
-  it("is one announcement for a message that was not sent", async () => {
-    const count = wrote("hostMessageCount").mockRejectedValue(new Error("offline"));
-    await open("Send a message");
-    await fireEvent.press(screen.getAllByRole("tab")[0] ?? screen.getAllByRole("radio")[0]);
-    expect(await spoken()).toHaveLength(1);
-    count.mockRestore();
+  const reading = (held: object) => Object.entries(held).forEach(([read, answer]) => wrote(read as keyof typeof backend).mockResolvedValue(answer));
+  /** What each page says after something on it worked or failed, each time once. */
+  const NOTICES: [what: string, page: string, cause: () => Promise<unknown>, words: string][] = [
+    ["a refused answer to the sheet that tells people", "an event as its host", async () => {
+      reading({ checkTell: "nobody", changeCancelled: REFUSED });
+      await fireEvent.press(inBar("Cancel event"));
+      await wait(0);
+      await press("tell-confirm");
+    }, REFUSED.message],
+    ["a calendar link that was not made", "Subscribe", async () => {
+      reading({ calendarLinkToken: REFUSED, calendarLinkTokenCurrent: false });
+      await fireEvent.press(screen.getAllByTestId(/^subscribe-/)[0]);
+    }, REFUSED.message],
+    ["a calendar link no app opens", "Subscribe", async () => {
+      jest.spyOn(Linking, "openURL").mockRejectedValueOnce(new Error("no app"));
+      await fireEvent.press(screen.getAllByTestId(/^subscribe-/)[0]);
+    }, "No calendar app opened the link"],
+    ["an item that was not saved", "Edit item", async () => {
+      reading({ changeEventItem: REFUSED });
+      await fireEvent.press(inBar("Save"));
+    }, REFUSED.message],
+    ["a person who was not assigned", "Assign someone", async () => {
+      reading({ assignItem: REFUSED });
+      await pressPerson();
+    }, REFUSED.message],
+    ["a choice about answers that was not saved", "an event as its host", async () => {
+      reading({ saveAnswerChoice: REFUSED });
+      const tabs = screen.getByTestId("answer-notices").queryAll((view) => view.props.accessibilityRole === "tab");
+      await fireEvent.press(tabs.find((tab) => !tab.props.accessibilityState.selected)!);
+    }, ANSWER_NOTICES_FAILED],
+    ["a message that was sent", "an event as its host", async () => {
+      await act(async () => publishMessageSent({ rootId: EVENTS.potluck, date: "", result: { sent: 3, waiting: 0, missed: 0 } }));
+    }, "Sent to 3 people."],
+    ["a message that was not sent", "Send a message", async () => {
+      reading({ hostMessageCount: { people: 3, notified: 3, emailed: 0, unreachable: 0 } });
+      wrote("sendHostMessage").mockRejectedValue(new Error("offline"));
+      await fireEvent.press(screen.getAllByRole("tab")[0]);
+      await type("event-message-text", "Bring a chair.");
+      await fireEvent.press(screen.getAllByTestId("toolbar-button").find((button) => /^Send/.test(button.props.accessibilityLabel))!);
+      expect(backend.sendHostMessage).toHaveBeenCalledTimes(1);
+    }, SEND_FAILED],
+    ["people who could not be counted", "Send a message", async () => {
+      wrote("hostMessageCount").mockRejectedValue(new Error("offline"));
+      await fireEvent.press(screen.getAllByRole("tab")[0]);
+    }, COUNT_FAILED],
+    ["an announcement that was saved", "Announcements as a leader", async () => {
+      await act(async () => announcementSession.say({ kind: "success", text: "Announcement published." }));
+    }, "Announcement published."],
+    ["a comment that was not posted", "an announcement as a leader", async () => {
+      reading({ addAnnouncementComment: REFUSED });
+      await type("announcement-comment-input", "Amen");
+      await press("announcement-comment-post");
+    }, REFUSED.message],
+    ["a comment that was not changed", "an announcement as a leader", async () => {
+      await type("announcement-comment-input", "Amen");
+      await press("announcement-comment-post");
+      await wait(0);
+      reading({ saveAnnouncementComment: REFUSED });
+      await fireEvent.press(screen.getAllByTestId("announcement-comment-edit")[0]);
+      await type("announcement-comment-edit-input", "Amen to that");
+      await press("announcement-comment-save");
+    }, REFUSED.message],
+    ["a co-host who was not added", "Edit event", async () => {
+      reading({ addCoHost: REFUSED });
+      await press("add-co-host");
+      await wait(0);
+      await fireEvent.changeText(screen.getByTestId("co-host-search"), "Henry");
+      await wait(650);
+      said.mockClear();
+      await fireEvent.press(screen.getByLabelText(/^Add Henry/));
+    }, REFUSED.message],
+    ["an event with no title", "Add event", async () => {
+      await type("event-title", "");
+      await fireEvent.press(inBar("Save"));
+    }, "Enter a title."],
+    ["a required question left empty", "an event with questions", async () => {
+      await press("event-reply-yes");
+      await wait(0);
+      await press("event-save-answer");
+    }, ANSWER_REQUIRED],
+  ];
+
+  describe("once", () => {
+    beforeEach(() => announcementSession.wrote(GROUP_A, null));
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(NOTICES)("is %s", async (_what, page, cause, words) => {
+      await open(page);
+      await cause();
+      expect(await spoken()).toEqual([words]);
+    });
+
+    it("is an emoji list that did not load", async () => {
+      await settled(<EmojiPicker open onClose={() => {}} onSelect={() => {}} skinTone={0} onSkinToneChange={() => {}} load={() => Promise.reject(new Error("no"))} />);
+      expect(await spoken()).toEqual(["The emoji list couldn’t load."]);
+    });
+  });
+
+  it("is the same words again when a comment is refused twice", async () => {
+    await open("an announcement as a leader");
+    const words = "Write your comment first.";
+    for (const times of [[words], [words, words]]) {
+      await press("announcement-comment-post");
+      expect(await spoken()).toEqual(times);
+    }
+  });
+
+  it("is the dates that kept the earlier others coming, and nothing when the page opens", async () => {
+    await open("a date of a repeating event");
+    expect(await spoken()).toEqual([]);
+    const save = wrote("setEveryDate").mockResolvedValue({ ok: true, refused: [{ occurrence_date: "2026-12-31", starts_at: "2027-01-01T01:00:00.000Z", spots_left: 1 }] });
+    for (const times of [1, 2]) {
+      await press("every-date-no");
+      const words = await spoken();
+      expect(words).toHaveLength(times);
+      expect(words.at(-1)).toMatch(/^Only 1 spot is left on .*\. That date keeps your earlier others coming\./);
+    }
+    save.mockRestore();
   });
 
   it("is one announcement for a restored event", async () => {

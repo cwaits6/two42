@@ -1011,7 +1011,7 @@ the app's colors:
 |---|---|---|
 | `actionSheet` | A list of choices from the bottom of the screen | A sheet from the bottom with every choice and **Cancel**. `showActionSheet` asks for it and `ActionSheetHost`, mounted once in the root layout, draws it in a `MaterialSheet`. `selectedIndex` marks the choice in use, for a list that sets a value |
 | `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog, and the form gets the value after the last one, so Cancel in either keeps the old one |
-| `dialog` | `Alert.alert`, with the same arguments | A dialog in the app's colors with the same words and buttons. `showDialog` asks for it and `DialogHost`, mounted once in the root layout, draws it. Back and a tap outside close it and run no button, unless `{ cancelable: false }` is passed |
+| `dialog` | `Alert.alert`, with the same arguments | A dialog in the app's colors with the same words and buttons. `showDialog` asks for it and `DialogHost`, mounted once in the root layout, draws it. Back and a tap outside close it and run no button, unless `{ cancelable: false }` is passed. A question still waiting for its answer is not asked a second time |
 | `ColorPickerField` | The system color well | Eight preset colors, a plain stand-in for now |
 
 ### Build an APK

@@ -127,7 +127,9 @@ export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: str
   }
 
   useFormBack(busy ? stay : text.trim() ? cancel : null);
-  useReadOutOnAndroid(sendFailed ? SEND_FAILED : countFailed ? COUNT_FAILED : null);
+  // Apart, since a count can fail while the last send's failure still shows.
+  useReadOutOnAndroid(sendFailed ? SEND_FAILED : null);
+  useReadOutOnAndroid(countFailed ? COUNT_FAILED : null);
 
   return (
     <>

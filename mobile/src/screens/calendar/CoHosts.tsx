@@ -26,6 +26,7 @@ import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Icon } from "@/ui/Icon";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -241,6 +242,7 @@ export function CoHosts({
   const { state, reload, refresh, updateData } = useLoad(() => backend.eventHosts(viewer, groupId, eventId), [groupId, eventId], ROUTE);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  useReadOutOnAndroid(failure);
 
   async function write(save: () => Promise<WriteResult>, change: (held: CoHost[]) => CoHost[]): Promise<boolean> {
     if (busy || disabled) return false;

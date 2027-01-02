@@ -9,6 +9,7 @@ import { showActionSheet } from "@/ui/actionSheet";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Icon } from "@/ui/Icon";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Text } from "@/ui/Text";
 
 /** One choice in a comment's `…` menu. */
@@ -142,20 +143,22 @@ export function CommentForm({
   const styles = useStyles();
   const [body, setBody] = useState(initialBody);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // An object, so the same words twice in a row are read out twice.
+  const [refusal, setRefusal] = useState<{ text: string } | null>(null);
+  useReadOutOnAndroid(refusal?.text ?? null, refusal);
 
   async function post() {
     const text = body.trim();
     if (!text) {
-      setError("Write your comment first.");
+      setRefusal({ text: "Write your comment first." });
       return;
     }
     setBusy(true);
-    setError(null);
+    setRefusal(null);
     const result = await onPost(text);
     setBusy(false);
     if (!result.ok) {
-      setError(result.message);
+      setRefusal({ text: result.message });
       return;
     }
     setBody("");
@@ -173,7 +176,7 @@ export function CommentForm({
         // Counted in characters as a person sees them on the web; a UTF-16 maxLength never passes that limit.
         maxLength={max}
         editable={!busy}
-        error={error}
+        error={refusal?.text}
       />
       {extras?.(busy)}
       <Button label={submitLabel} busy={busy} onPress={post} testID={postTestID} />

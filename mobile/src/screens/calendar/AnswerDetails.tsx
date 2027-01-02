@@ -25,13 +25,17 @@ import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { Field } from "@/ui/Field";
 import { Icon } from "@/ui/Icon";
+import { besideReadOut } from "@/ui/liveRegion";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Stepper } from "@/ui/Stepper";
 import { Text } from "@/ui/Text";
 
-function ErrorLine({ text }: { text: string }) {
+/** Why the answer can't be saved as it is, read out when it appears unless the page reads it for several lines at once. */
+export function ErrorLine({ text, isReadByPage = false }: { text: string; isReadByPage?: boolean }) {
   const colors = useColors();
+  useReadOutOnAndroid(isReadByPage ? null : text);
   return (
-    <Text variant="callout" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion="polite">
+    <Text variant="callout" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion={besideReadOut()}>
       {text}
     </Text>
   );
@@ -77,6 +81,8 @@ export function AnswerDetails({
       ...details,
       people: { ...details.people, [personId]: { ...(details.people[personId] ?? NO_PERSON_DETAILS), ...next } },
     });
+  // Once, however many questions are empty.
+  useReadOutOnAndroid(missing.length > 0 ? ANSWER_REQUIRED : null);
   const who = (personId: string) => (personId === viewerId ? "you" : "other");
 
   return (
@@ -159,7 +165,7 @@ export function AnswerDetails({
                     })}
                   </View>
                   {person.id === viewerId ? (
-                    error ? <ErrorLine text={error} /> : null
+                    error ? <ErrorLine text={error} isReadByPage /> : null
                   ) : (
                     <Text variant="caption" color={colors.muted}>
                       {KEEPS_SAVED}

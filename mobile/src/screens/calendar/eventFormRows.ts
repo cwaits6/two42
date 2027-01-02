@@ -314,8 +314,6 @@ export function editEventErrors(values: EventFormValues, from: EditedFrom | null
   };
 }
 
-export const hasErrors = (errors: EventFormErrors) => Object.values(errors).some(Boolean);
-
 const orNull = (text: string) => text.trim() || null;
 
 /**

@@ -39,6 +39,19 @@ describe("showDialog on Android", () => {
     expect(titles()).toEqual(["Second"]);
   });
 
+  it("asks a question once however often it is asked before the answer, and again after it", () => {
+    const left = jest.fn();
+    const ask = () => showDialog("Leave?", "It is lost.", [{ text: "Stay", style: "cancel" }, { text: "Leave", onPress: left }]);
+    ask();
+    showDialog("Leave?", "Something else is lost.");
+    ask();
+    expect(titles()).toEqual(["Leave?", "Leave?"]);
+    dialogRequests.get()[0].answer(1);
+    expect(left).toHaveBeenCalledTimes(1);
+    ask();
+    expect(titles()).toHaveLength(2);
+  });
+
   it("shows the dialog a button opens", () => {
     showDialog("First", undefined, [{ text: "Go on", onPress: () => showDialog("Second") }]);
     dialogRequests.get()[0].answer(0);

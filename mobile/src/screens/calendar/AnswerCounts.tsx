@@ -16,6 +16,8 @@ import { Icon } from "@/ui/Icon";
 import { Stepper } from "@/ui/Stepper";
 import { Text } from "@/ui/Text";
 
+import { ErrorLine } from "./AnswerDetails";
+
 /** What a Going answer is asked for: others coming, and how many kids need childcare. */
 export function AnswerCounts({
   settings,
@@ -48,11 +50,6 @@ export function AnswerCounts({
     return { max: isCapped ? ceiling[key] : most, onLimit: isCapped ? undefined : () => setLimitPressed(true) };
   };
   const needsChildcare = counts.childcare_kids > 0;
-  const error = (text: string) => (
-    <Text variant="callout" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion="polite">
-      {text}
-    </Text>
-  );
 
   return (
     <View style={styles.stack} testID="answer-counts">
@@ -77,7 +74,7 @@ export function AnswerCounts({
             disabled={disabled}
             testID="others-kids"
           />
-          {othersError ? error(othersError) : null}
+          {othersError ? <ErrorLine text={othersError} /> : null}
         </View>
       ) : null}
       {asksAboutChildcare(settings) ? (
@@ -122,7 +119,7 @@ export function AnswerCounts({
               testID="childcare-kids"
             />
           ) : null}
-          {errors.childcare ? error(errors.childcare) : null}
+          {errors.childcare ? <ErrorLine text={errors.childcare} /> : null}
         </View>
       ) : null}
       {ceiling ? (

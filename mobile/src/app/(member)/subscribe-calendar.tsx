@@ -6,7 +6,7 @@ import { API_URL } from "@/config";
 import { offersAllGroups } from "@/groups/activeGroup";
 import { logWarn } from "@/log";
 import { useMember, useViewer } from "@/member/MemberContext";
-import { NoCalendarApp } from "@/screens/calendar/NoCalendarApp";
+import { NO_CALENDAR_APP, NoCalendarApp } from "@/screens/calendar/NoCalendarApp";
 import { createLinkTokens, eventUrl, feedUrl } from "@/screens/calendar/subscribeLinks";
 import { webcalUrl } from "@/screens/supperClub/calendarLink";
 import { backend } from "@/services";
@@ -45,7 +45,7 @@ export default function SubscribeCalendar() {
   const [progress, setProgress] = useState<Progress>({ status: "idle" });
   const busy = progress.status === "preparing";
   const noApp = progress.status === "no-app";
-  useReadOutOnAndroid(progress.status === "failed" ? progress.message : null);
+  useReadOutOnAndroid(progress.status === "failed" ? progress.message : noApp ? NO_CALENDAR_APP : null);
   const page = useRef<ScrollViewInstance>(null);
   // The message shows above the groups, which a member of many may have scrolled past.
   useEffect(() => {
