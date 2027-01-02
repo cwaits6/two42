@@ -244,7 +244,7 @@ test("the report lists each difference and the run, and no value from a reply", 
 });
 
 test("the workflow that builds Rock never runs on a pull request", () => {
-  const workflow = readFileSync(join(HERE, "../../../.github/workflows/rock-runner-proof.yml"), "utf8");
+  const workflow = readFileSync(join(HERE, "../../../.github/workflows/rock-runner-proof.yml"), "utf8").replaceAll("\r\n", "\n");
   const triggers = workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:\n"));
   assert.match(triggers, /^ {2}schedule:$/m);
   assert.match(triggers, /^ {2}workflow_dispatch:$/m);
