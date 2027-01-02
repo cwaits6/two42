@@ -208,6 +208,8 @@ describe("changeLeft", () => {
     ["two letters in turn", "<p>Hello world</p>", 5, 5, ["Hellox world", "Helloxy world"], ["Hello", "xy world"], [1, 2, 2]],
     ["at the end", "<ul><li>Hello</li></ul>", 5, 5, ["Hellox"], ["- Hello", "- x"], [1, 1, 1]],
     ["over what was selected", "<p>abc</p>", 1, 2, ["axc"], ["a", "xc"], [1, 1, 1]],
+    ["over a long selection, before the box changes", "<p>abcdef</p>", 1, 5, ["axf"], ["a", "xf"], [1, 1, 1]],
+    ["the letter that follows a long selection, once the box has changed", "<p>abcdef</p>", 1, 5, ["af"], ["a", "ff"], [1, 1, 1]],
     ["a letter and its Backspace", "<p>Hello world</p>", 5, 5, ["Hellox world", "Hello world"], ["Hello", " world"], [1, 0, 0]],
     ["Backspace alone, which undoes the Enter", "<p>Hello world</p>", 5, 5, ["Hell world"], ["Hello world"], [0, 5, 5]],
     ["autocorrect of the word before Enter", "<p>teh</p>", 3, 3, ["the"], ["the", ""], [1, 0, 0]],

@@ -240,7 +240,11 @@ export function changeLeft(
   if (text === left.text || text === keptText) return null;
   let cursor: { start: number; end: number } = left;
   let change = textChange(left.text, text, cursor);
-  if (keptText !== undefined) {
+  // Something typed, with the text after the cursor still there: the box has not changed yet.
+  const after = left.text.slice(left.end);
+  const unchanged =
+    after !== "" && text.length > left.start + after.length && text.startsWith(left.text.slice(0, left.start)) && text.endsWith(after);
+  if (keptText !== undefined && !unchanged) {
     // By now it may show only what stayed in the block, which makes this the smaller change.
     const end = keptText.length;
     const shorter = textChange(keptText, text, { start: end, end });
