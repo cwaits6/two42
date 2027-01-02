@@ -409,7 +409,8 @@ describe("a message too long for a dialog's title at the largest text on a small
   });
 });
 
-const held = () => backTaps.some((tap) => tap({} as never) === true);
+/** By the router, which refuses the top bar's arrow with it, or by the page's own hold on the phone's Back. */
+const held = () => shell.preventRemove || backTaps.some((tap) => tap({} as never) === true);
 
 /** Each form that closes itself once it is saved: what a member types and taps, and the write it waits for. */
 const FORMS: [name: string, write: keyof typeof backend, save: () => Promise<unknown>][] = [
@@ -458,10 +459,13 @@ describe("a form that closes itself once it is saved", () => {
   it.each(FORMS)("stays open until its save has finished, then closes once: %s", async (...form) => {
     const answer = await saving(form);
     expect(held()).toBe(true);
-    expect(shell.bar).toMatchObject({ headerBackVisible: false });
+    expect(shell.preventRemove).toBe(true);
     expect(shell.router.back).not.toHaveBeenCalled();
     await answer({ ok: true });
     expect(shell.router.back).toHaveBeenCalledTimes(1);
+    expect(held()).toBe(false);
+    // A native header changed as its page closes can crash the app.
+    expect(shell.bar).toEqual({});
   });
 
   it.each(FORMS)("says a save failed, and can be left again: %s", async (...form) => {
@@ -469,7 +473,6 @@ describe("a form that closes itself once it is saved", () => {
     await answer({ ok: false, message: "Couldn't save that." });
     expect(screen.getByText("Couldn't save that.")).toBeTruthy();
     expect(held()).toBe(false);
-    expect(shell.bar.headerBackVisible).toBeUndefined();
     expect(shell.router.back).not.toHaveBeenCalled();
   });
 
@@ -527,10 +530,9 @@ describe("the phone's Back", () => {
     const expectReleasedAfter = async (limit: number) => {
       await act(async () => jest.advanceTimersByTime(limit - 1_000));
       expect(held()).toBe(true);
-      expect(shell.bar.headerBackVisible).toBe(false);
+      expect(shell.preventRemove).toBe(true);
       await act(async () => jest.advanceTimersByTime(1_000));
       expect(held()).toBe(false);
-      expect(shell.bar.headerBackVisible).toBeUndefined();
     };
 
     it.each(FORMS)("is let go, with the top bar's arrow: %s", async (...form) => {
@@ -544,6 +546,7 @@ describe("the phone's Back", () => {
       await open("Sign out");
       await press("sign-out-confirm");
       await settle();
+      expect(shell.options).not.toHaveProperty("headerBackVisible");
       await expectReleasedAfter(HOLD_MS);
     });
 

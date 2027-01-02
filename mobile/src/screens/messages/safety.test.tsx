@@ -378,7 +378,7 @@ describe("blocking", () => {
   });
 
   it("tells the prayer and announcement screens to read again after a block lands, and not after one that fails", async () => {
-    jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const changed = jest.fn();
     await renderHook(() => useBlockChanges(changed));
     await act(async () => void (await setBlocked(viewer, { id: "ann", firstName: "Ann" }, true)));
@@ -386,6 +386,7 @@ describe("blocking", () => {
     jest.mocked(backend.unblockPerson).mockResolvedValueOnce({ ok: false, message: "Couldn't unblock that person. Try again." });
     await act(async () => void (await setBlocked(viewer, { id: "ann", firstName: "Ann" }, false)));
     expect(changed).toHaveBeenCalledTimes(1);
+    expect(alert.mock.lastCall?.slice(0, 2)).toEqual(["Not unblocked", "Couldn't unblock that person. Try again."]);
   });
 
   it("says so when a block isn't saved, and changes nothing", async () => {
