@@ -142,6 +142,7 @@ const MEMBER_COPIES: Record<string, string> = {
   "shared/ownEntry.ts": "components/directory/ownEntry.ts",
   "shared/permissions.ts": "lib/groups/permissions.ts",
   "shared/permissionSources.ts": "lib/groups/permissionSources.ts",
+  "shared/rotationDelete.ts": "lib/supperClub/rotationDelete.ts",
   "shared/rotationTitle.ts": "lib/supperClub/rotationTitle.ts",
   "shared/rotationValues.ts": "lib/supperClub/rotationValues.ts",
   "shared/roles.ts": "lib/roles.ts",

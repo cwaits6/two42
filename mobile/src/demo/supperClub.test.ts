@@ -4,7 +4,8 @@ import { findCard, supperPage } from "@/screens/supperClub/supperPage";
 import { signUpInput, signUpSetup, startForm } from "@/screens/supperClub/supperSignUp";
 
 import { DEMO_GROUPS } from "./seedPeople";
-import { createDemoSupper, DEMO_ABOUT_HOSTING, DEMO_SUPPER } from "./supperClub";
+import { createDemoSupper, DEMO_ABOUT_HOSTING, DEMO_SUPPER, seedDemoSupper } from "./supperClub";
+import { createDemoSupperLeader } from "./supperLeader";
 
 const person = (n: number) => `a0000000-0000-0000-0000-000000000${n}`;
 const AVA = person(101);
@@ -160,5 +161,34 @@ describe("the demo Supper club", () => {
     expect((await read(GROUP_A)).hasFeedLink).toBe(false);
     await expect(backend.supperFeedLink()).resolves.toMatchObject({ ok: true });
     expect((await read(GROUP_A)).hasFeedLink).toBe(true);
+  });
+});
+
+describe("deleting a demo rotation", () => {
+  it("refuses a changed stage and leaves the rotation as it was", async () => {
+    const store = seedDemoSupper();
+    const before = structuredClone(store);
+    await expect(createDemoSupperLeader(store).supperRotationDelete(DEMO_SUPPER.rotationA, "open")).resolves.toEqual({
+      ok: false,
+      message: "The rotation has changed. Refresh and try again.",
+    });
+    expect(store).toEqual(before);
+  });
+
+  it("takes everything the rotation holds, and only clears the link of one started from it", async () => {
+    const store = seedDemoSupper();
+    const next = store.rotations.find((r) => r.id === DEMO_SUPPER.rotationB)!;
+    next.previous_rotation_id = DEMO_SUPPER.rotationA;
+    const leader = createDemoSupperLeader(store);
+    await expect(leader.supperRotationDelete(DEMO_SUPPER.rotationA, "published")).resolves.toEqual({
+      ok: true,
+      notice: { kind: "success", text: "Rotation deleted." },
+    });
+    expect(store.rotations).toEqual([{ ...next, previous_rotation_id: null }]);
+    expect(store.dates.map((d) => d.rotation_id)).toEqual([DEMO_SUPPER.rotationB, DEMO_SUPPER.rotationB]);
+    for (const rows of ["parties", "members", "addresses", "notes", "seats", "suppers", "replies", "contributions"] as const) {
+      expect([rows, store[rows]]).toEqual([rows, []]);
+    }
+    await expect(leader.supperRotationDelete(DEMO_SUPPER.rotationA, "published")).resolves.toMatchObject({ ok: false });
   });
 });

@@ -23,10 +23,12 @@ import {
   greeting,
   greetingName,
   openDatesEmail,
+  rotationOffEmail,
   servingReminderEmail,
   spotNoticeEmail,
   teamRequestApprovedEmail,
 } from "../_shared/email-html.ts";
+import { rotationOffPush } from "../_shared/supper-push.ts";
 
 const BASE = { orgName: "Grace <b>Fellowship</b>", accent: "#B85C38", name: "Ava <i>S</i>" };
 
@@ -365,6 +367,28 @@ Deno.test("the supper reminder says nothing about bringing when the party brings
     pageUrl: "https://two42.example/g/g1/supper-club",
   });
   assert(!html.includes("bringing"));
+});
+
+Deno.test("a deleted rotation's email names the rotation, and says what is off for the person", () => {
+  const send = (notice: "signed_up" | "supper" | "waiting", name: string | null = "Ava") =>
+    rotationOffEmail({ ...BASE, name, rotationTitle: "Fall 2026", notice, pageUrl: "https://two42.example/g/g1/supper-club" });
+  const bodies = {
+    signed_up: "Hi Ava, Fall 2026 won't go ahead. Your sign-up has been deleted, and there is nothing you need to do.",
+    supper: "Hi Ava, Fall 2026 won't go ahead, so your suppers still to come are off.",
+    waiting: "Hi Ava, Fall 2026 won't go ahead, so you're no longer waiting for a table. There is nothing you need to do.",
+  };
+  for (const notice of ["signed_up", "supper", "waiting"] as const) {
+    const { subject, html } = send(notice);
+    assertEquals(subject, "Fall 2026 is off");
+    assertStringIncludes(plain(html), bodies[notice]);
+    assertStringIncludes(html, `>${rotationOffPush("Fall 2026", notice).title}</`);
+    assertStringIncludes(html, 'href="https://two42.example/g/g1/supper-club"');
+    assertStringIncludes(html, ">View Supper club</a>");
+  }
+  assertStringIncludes(plain(send("supper", null).html), "Hi, Fall 2026 won't go ahead");
+  const { html } = rotationOffEmail({ ...BASE, rotationTitle: "Fall <u>2026</u>", notice: "waiting", pageUrl: "https://x" });
+  assert(!/<(b|i|u)>/.test(html), html);
+  assertStringIncludes(html, "Fall &lt;u&gt;2026&lt;/u&gt;");
 });
 
 Deno.test("supper emails never call a table a group", () => {

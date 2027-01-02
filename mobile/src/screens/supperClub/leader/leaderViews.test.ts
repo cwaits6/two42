@@ -42,7 +42,7 @@ describe("the rotation page", () => {
   it("offers a published rotation's tools in the web's words", async () => {
     const page = await published();
     expect(page.subtitle).toBe("Tables published · Same table, hosts take turns");
-    expect(page.actions).toEqual({ openSignUps: false, tables: "View tables", edit: true, end: true, startNext: false, delete: false });
+    expect(page.actions).toEqual({ openSignUps: false, tables: "View tables", edit: true, end: true, startNext: false });
     expect(page.moveDescription).toBe(
       "Each table's supper on this date moves too, unless its host already moved it. The people at those tables are told.",
     );

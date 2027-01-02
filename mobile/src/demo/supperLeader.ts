@@ -3,7 +3,7 @@
 import type { SupperLeaderBackend } from "@/data/supperLeaderBackend";
 import type { LeaderRotation, LeaderRotationData, SupperRotationRead } from "@/data/supperLeaderTypes";
 import type { Person } from "@/data/supperTypes";
-import { deletedNotice, movedNotice, publishedNotice } from "@/shared/emailOutcome";
+import { deletedNotice, movedNotice, publishedNotice, rotationDeletedNotice } from "@/shared/emailOutcome";
 import { failureMessage } from "@/shared/errorCopy";
 import { addressRow } from "@/shared/hostingFields";
 import { parseDraft, type Draft } from "@/shared/supperShuffle";
@@ -15,6 +15,7 @@ const ZONE = "America/New_York";
 const SENT = { sent: 0, unsent: false };
 const DATE_HAPPENED = "A date whose suppers have happened stays.";
 const TABLES_CHANGED = "The tables changed since you confirmed them. Check them and publish again.";
+const ROTATION_CHANGED = "The rotation has changed. Refresh and try again.";
 const ANOTHER_ROTATION = "Another rotation in this group is taking sign-ups or running.";
 
 type Extra = Omit<LeaderRotation, "id" | "title" | "status" | "format" | "signup_closes_on" | "previous_rotation_id" | "bring_list_enabled">;
@@ -165,11 +166,29 @@ export function createDemoSupperLeader(store: DemoSupperStore): SupperLeaderBack
       return { ok: true };
     },
 
-    async supperRotationDelete(_viewer, rotationId) {
-      if (!store.rotations.some((r) => r.id === rotationId)) return refused("delete the rotation");
-      store.rotations = store.rotations.filter((r) => r.id !== rotationId);
+    async supperRotationDelete(rotationId, status) {
+      const rotation = store.rotations.find((r) => r.id === rotationId);
+      if (!rotation) return refused("delete the rotation");
+      if (rotation.status !== status) return { ok: false, message: ROTATION_CHANGED };
+      const parties = new Set(store.parties.filter((p) => p.rotation_id === rotationId).map((p) => p.id));
+      const suppers = new Set(store.suppers.filter((d) => d.rotation_id === rotationId).map((d) => d.id));
+      store.rotations = store.rotations
+        .filter((r) => r.id !== rotationId)
+        .map((r) => (r.previous_rotation_id === rotationId ? { ...r, previous_rotation_id: null } : r));
       store.dates = store.dates.filter((d) => d.rotation_id !== rotationId);
-      return { ok: true };
+      store.parties = store.parties.filter((p) => !parties.has(p.id));
+      store.members = store.members.filter((m) => !parties.has(m.party_id));
+      store.addresses = store.addresses.filter((a) => !parties.has(a.party_id));
+      store.notes = store.notes.filter((n) => !parties.has(n.party_id));
+      store.unavailable = store.unavailable.filter((u) => !parties.has(u.party_id));
+      store.seats = store.seats.filter((s) => !parties.has(s.party_id));
+      store.suppers = store.suppers.filter((d) => !suppers.has(d.id));
+      store.replies = store.replies.filter((r) => !suppers.has(r.supper_id));
+      store.contributions = store.contributions.filter((c) => !suppers.has(c.supper_id));
+      tables.delete(rotationId);
+      drafts.delete(rotationId);
+      extras.delete(rotationId);
+      return { ok: true, notice: rotationDeletedNotice(SENT) };
     },
 
     async supperDateAdd(_viewer, rotationId, _groupId, startsAt) {

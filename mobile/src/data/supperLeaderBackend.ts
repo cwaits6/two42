@@ -1,3 +1,4 @@
+import type { RotationStatus } from "@/shared/supperLabels";
 import type { Draft } from "@/shared/supperShuffle";
 
 import type { WriteResult } from "./backend";
@@ -37,7 +38,8 @@ export type SupperLeaderBackend = {
   supperRotationSave(viewer: Viewer, rotationId: string, row: Partial<RotationColumns>): Promise<WriteResult>;
   supperRotationOpen(viewer: Viewer, rotationId: string): Promise<WriteResult>;
   supperRotationEnd(viewer: Viewer, rotationId: string): Promise<WriteResult>;
-  supperRotationDelete(viewer: Viewer, rotationId: string): Promise<WriteResult>;
+  /** Deletes the rotation through the web app, which tells the people; refused once it is past `status`, the stage the leader confirmed. */
+  supperRotationDelete(rotationId: string, status: RotationStatus): Promise<SupperEmailed>;
   supperDateAdd(viewer: Viewer, rotationId: string, groupId: string, startsAt: string): Promise<WriteResult>;
   /** Replaces the rotation's dates with the ones its schedule proposes. */
   supperDatesPropose(rotationId: string, starts: string[]): Promise<WriteResult>;

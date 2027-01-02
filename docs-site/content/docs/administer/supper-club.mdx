@@ -1,6 +1,6 @@
 ---
 title: Supper club
-description: "Run a rotation of suppers in members' homes: sign-ups, the shuffle into tables, changes mid-rotation, what guests bring, the next rotation, and who sees an address."
+description: "Run a rotation of suppers in members' homes: sign-ups, the shuffle into tables, changes mid-rotation, what guests bring, the next rotation, deleting one, and who sees an address."
 sources:
   - "app/g/[groupId]/supper-club/**"
   - "components/supperClub/**"
@@ -45,7 +45,7 @@ On the Supper club page, choose **Add rotation** and fill in:
 
 Fields marked \* are required: **Start date**, **Number of months** or **End date** (whichever **Length** uses), **Every how many weeks** when it repeats every few weeks, **Start time**, **Fewest** and **Most**, and **Sign-ups close**.
 
-The supper dates are proposed from these. On the rotation's page you can **Add date**, **Move date** and **Delete date**, before and after publishing, and **Propose dates again** before publishing. A date whose suppers have happened can't be deleted. A rotation starts as a draft that members don't see; **Delete rotation** removes a draft.
+The supper dates are proposed from these. On the rotation's page you can **Add date**, **Move date** and **Delete date**, before and after publishing, and **Propose dates again** before publishing. A date whose suppers have happened can't be deleted. A rotation starts as a draft that members don't see. **Delete rotation** works at every stage; see [Delete a rotation](#delete-a-rotation).
 
 Only one rotation per group takes sign-ups or runs at a time.
 
@@ -103,6 +103,29 @@ When the last supper is done, choose **End rotation**. "Members keep seeing thei
 
 On an ended rotation, **Start next rotation** opens **Add rotation** with the same format, how often, start time, table size and settings, starting the day after its end date and running as long. The title is filled in from the new dates; add when sign-ups close. When you open sign-ups, the last rotation's parties see **Sign up again** with their own answers filled in, to change before they sign up. Their address, food needs and home notes carry over only when the same people sign up together.
 
+## Delete a rotation
+
+Choose **Delete rotation** on the rotation's page: for a draft, a rotation taking sign-ups, one with tables published, or one that has ended. A supper that has already happened doesn't stop you. A church admin who isn't a leader of the group and doesn't have **Manage Supper club** can't delete its rotations.
+
+**Delete this rotation?** says how many people signed up, what goes, and whether anyone is told. The number is the **People** count on the rotation's page, so it includes you if you signed up, and anyone waiting for a table.
+
+| When you delete it | Who is told |
+|---|---|
+| Draft | Nobody |
+| Taking sign-ups, also after sign-ups close | Everyone signed up |
+| Tables published | Everyone with a supper still to come, and everyone waiting for a table |
+| Ended | Nobody |
+
+Each person is told once, on their phone or by email. You aren't told, but the other person in your party is. The notice names the rotation and says it won't go ahead; it doesn't say who deleted it. See [Supper club notices](/docs/use/supper-club#supper-club-notices).
+
+Everything the rotation holds goes with it: its dates, sign-ups, addresses, food needs, tables, suppers, replies and what people said they'd bring. Members no longer see its suppers, past ones included, and you can't get it back. The group's other rotations stay. One started from it no longer fills in **Sign up again** from it, and its shuffle no longer keeps those tablemates apart. Once it's gone, you can open sign-ups for another rotation.
+
+The suppers leave each person's **Calendar link** the next time their calendar app refreshes it. A reminder already on its way can still arrive.
+
+If someone who should have been told wasn't, the page says so after the delete: "Rotation deleted. Some people weren't told. Let them know it's off." If the rotation moved to another stage while you were deciding, for example because another leader published its tables, nothing is deleted and nobody is told: "The rotation has changed. Refresh and try again."
+
+To keep a finished rotation where members can look back at their tables, choose **End rotation** instead.
+
 ## Who sees what
 
 - **A host's address**: the host, the group's leaders and members with **Manage Supper club**, and the people seated at that host's table, only after tables are published. A party seated partway through a rotation sees a host's address only if that host has a supper they're at, not one held before they joined.
@@ -118,4 +141,4 @@ Suppers never appear on the group calendar, in Home's **This week**, or in the g
 
 ## In the iPhone app
 
-The two42 iPhone app is in testing with a closed group through TestFlight. Members sign up, reply and host there, as in [Supper club](/docs/use/supper-club#in-the-iphone-app). A leader runs the rotation there too: **Manage rotation** opens the rotation's page, with each step on this page, from **Add rotation** to **End rotation** and **Start next rotation**. **Move date**, **Delete date** and **Publish tables** tell the same people as on the web, on their phone or by email. See [iPhone app](/docs/run/iphone-app#supper-club). A leader turns Supper club on or off in the app too, with the **Supper club** switch in **Group settings** › **Details** and **Save**, which saves the page's other settings with it, **Group chat** included, as **Save** does on the web. **About hosting** is under the switch while it's on. See [Group settings](/docs/administer/group-settings#in-the-iphone-app).
+The two42 iPhone app is in testing with a closed group through TestFlight. Members sign up, reply and host there, as in [Supper club](/docs/use/supper-club#in-the-iphone-app). A leader runs the rotation there too: **Manage rotation** opens the rotation's page, with each step on this page, from **Add rotation** to **End rotation**, **Start next rotation** and **Delete rotation**. **Move date**, **Delete date**, **Publish tables** and **Delete rotation** tell the same people as on the web, on their phone or by email. See [iPhone app](/docs/run/iphone-app#supper-club). A leader turns Supper club on or off in the app too, with the **Supper club** switch in **Group settings** › **Details** and **Save**, which saves the page's other settings with it, **Group chat** included, as **Save** does on the web. **About hosting** is under the switch while it's on. See [Group settings](/docs/administer/group-settings#in-the-iphone-app).

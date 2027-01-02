@@ -126,6 +126,49 @@ describe("the writes that tell the tables go through the web app", () => {
     expect(fetchMock.mock.calls[0][1]?.method).toBe("DELETE");
   });
 
+  it("deletes a rotation through its route at the stage confirmed, never directly", async () => {
+    const fetchMock = respond(200, { sent: 0, unsent: true });
+    const { client, calls } = fake();
+    await expect(supperRotationDelete(client, "r1", "open")).resolves.toEqual({
+      ok: true,
+      notice: { kind: "warning", text: "Rotation deleted. Nobody was told. Let the people signed up know it's off." },
+    });
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/supper-club\/rotations\/r1\?status=open$/);
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("DELETE");
+    expect(calls).toEqual([]);
+  });
+
+  it("says a rotation moved on in the route's words, and any other refusal in one sentence", async () => {
+    respond(409, { error: "The rotation has changed. Refresh and try again." });
+    await expect(supperRotationDelete(fake().client, "r1", "open")).resolves.toEqual({
+      ok: false,
+      message: "The rotation has changed. Refresh and try again.",
+    });
+    respond(404, { error: "Not found" });
+    await expect(supperRotationDelete(fake().client, "r1", "open")).resolves.toEqual({
+      ok: false,
+      message: "Couldn't delete the rotation. Try again.",
+    });
+  });
+
+  it("waits for a rotation's delete as long as its route may send", async () => {
+    jest.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      global.fetch = jest.fn((_url: string, init?: RequestInit) => {
+        signal = init?.signal;
+        return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+      }) as unknown as typeof fetch;
+      const answer = supperRotationDelete(fake().client, "r1", "open");
+      await jest.advanceTimersByTimeAsync(59_000);
+      expect(signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(2_000);
+      await expect(answer).resolves.toMatchObject({ ok: false });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("publishes through its route, with the count of changed tables", async () => {
     const fetchMock = respond(200, { changed: 4, ...sent });
     await expect(supperPublish(fake().client, "r1", DRAFT)).resolves.toEqual({
@@ -204,10 +247,9 @@ describe("the rotation's own writes, as the signed-in member", () => {
     const { client, calls } = fake();
     await supperRotationSave(client, viewer, "r1", { title: "New" });
     await supperRotationEnd(client, viewer, "r1");
-    await supperRotationDelete(client, viewer, "r1");
     await supperPartyRemove(client, viewer, "p1", false);
     for (const call of calls) expect(call.filters).toContainEqual(["eq", "org_id", "o1"]);
-    expect(calls.map((c) => c.op)).toEqual(["update", "update", "delete", "delete"]);
+    expect(calls.map((c) => c.op)).toEqual(["update", "update", "delete"]);
   });
 
   it("refuses to open sign-ups beside another running rotation in the web's words", async () => {

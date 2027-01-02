@@ -1,9 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logError } from "@/log";
-import { deletedNotice, movedNotice, publishedNotice, type EmailOutcome } from "@/shared/emailOutcome";
+import { deletedNotice, movedNotice, publishedNotice, rotationDeletedNotice, type EmailOutcome } from "@/shared/emailOutcome";
 import { failureMessage } from "@/shared/errorCopy";
 import { addressRow } from "@/shared/hostingFields";
+import type { RotationStatus } from "@/shared/supperLabels";
 import type { Draft } from "@/shared/supperShuffle";
 
 import type { WriteResult } from "./backend";
@@ -53,10 +54,11 @@ async function emailingRoute(
   notice: (body: unknown, outcome: EmailOutcome) => SupperEmailed,
   /** Publish names the network or the status in its refusal, as the web's does; the date routes don't. */
   detailed = false,
+  timeoutMs?: number,
 ): Promise<SupperEmailed> {
   let answer: WebAnswer;
   try {
-    answer = await callWeb(client, path, init);
+    answer = await callWeb(client, path, init, timeoutMs);
   } catch (error) {
     logError("Supper club route failed", error, { route: ROUTE, step });
     return { ok: false, message: detailed ? failureMessage(action, "network") : failureMessage(action) };
@@ -97,6 +99,23 @@ export function supperDateDelete(client: SupabaseClient, dateId: string): Promis
     "delete the date",
     [400],
     (_body, outcome) => ({ ok: true, notice: deletedNotice(outcome) }),
+  );
+}
+
+// The route answers within 50 seconds, however slow its sends are; giving up sooner would say a delete that landed failed.
+const ROTATION_DELETE_TIMEOUT_MS = 60_000;
+
+export function supperRotationDelete(client: SupabaseClient, rotationId: string, status: RotationStatus): Promise<SupperEmailed> {
+  return emailingRoute(
+    client,
+    `/api/supper-club/rotations/${rotationId}?status=${status}`,
+    { method: "DELETE" },
+    "rotation_delete",
+    "delete the rotation",
+    [409],
+    (_body, outcome) => ({ ok: true, notice: rotationDeletedNotice(outcome) }),
+    false,
+    ROTATION_DELETE_TIMEOUT_MS,
   );
 }
 
@@ -170,14 +189,6 @@ export async function supperRotationOpen(client: SupabaseClient, viewer: Viewer,
 
 export async function supperRotationEnd(client: SupabaseClient, viewer: Viewer, rotationId: string): Promise<WriteResult> {
   return settle(await setStatus(client, viewer, rotationId, "ended"), "supper_rotations_end", "end the rotation");
-}
-
-export async function supperRotationDelete(client: SupabaseClient, viewer: Viewer, rotationId: string): Promise<WriteResult> {
-  return settle(
-    await client.from("supper_rotations").delete().eq("org_id", viewer.orgId).eq("id", rotationId).select("id"),
-    "supper_rotations_delete",
-    "delete the rotation",
-  );
 }
 
 export async function supperDateAdd(
@@ -279,7 +290,7 @@ export function createSupabaseSupperLeader(client: SupabaseClient): SupperLeader
     supperRotationSave: (viewer, rotationId, row) => supperRotationSave(client, viewer, rotationId, row),
     supperRotationOpen: (viewer, rotationId) => supperRotationOpen(client, viewer, rotationId),
     supperRotationEnd: (viewer, rotationId) => supperRotationEnd(client, viewer, rotationId),
-    supperRotationDelete: (viewer, rotationId) => supperRotationDelete(client, viewer, rotationId),
+    supperRotationDelete: (rotationId, status) => supperRotationDelete(client, rotationId, status),
     supperDateAdd: (_viewer, rotationId, groupId, startsAt) => supperDateAdd(client, rotationId, groupId, startsAt),
     supperDatesPropose: (rotationId, starts) => supperDatesPropose(client, rotationId, starts),
     supperDateMove: (dateId, startsAt) => supperDateMove(client, dateId, startsAt),

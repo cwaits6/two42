@@ -77,3 +77,11 @@ export function deletedNotice(outcome: EmailOutcome | null): Notice {
   if (!outcome || !outcome.unsent) return { kind: "success", text: `${saved}${queuedText(outcome)}` };
   return { kind: "warning", text: `${saved} ${unsentCount(outcome)} Let the tables know their supper is off.${queuedText(outcome)}` };
 }
+
+/** After a rotation was deleted. */
+export function rotationDeletedNotice(outcome: EmailOutcome): Notice {
+  const saved = "Rotation deleted.";
+  if (!outcome.unsent) return { kind: "success", text: `${saved}${queuedText(outcome)}` };
+  const next = outcome.sent === 0 ? "Let the people signed up know it's off." : "Let them know it's off.";
+  return { kind: "warning", text: `${saved} ${unsentCount(outcome)} ${next}${queuedText(outcome)}` };
+}

@@ -3,6 +3,7 @@
 
 import { assertEquals } from "jsr:@std/assert@1";
 import {
+  rotationOffPush,
   supperMovedPush,
   supperOffPush,
   supperPushNotice,
@@ -44,6 +45,21 @@ Deno.test("a supper that is off names the rotation and the date", () => {
   assertEquals(supperOffPush("Spring Supper Club", "Saturday, January 9"), {
     title: "Your supper is off",
     body: "Spring Supper Club: your supper on Saturday, January 9 is off.",
+  });
+});
+
+Deno.test("a deleted rotation says what is off for the person, naming only the rotation", () => {
+  assertEquals(rotationOffPush("Spring Supper Club", "signed_up"), {
+    title: "Supper club is off",
+    body: "Spring Supper Club won't go ahead, so your sign-up is gone.",
+  });
+  assertEquals(rotationOffPush("Spring Supper Club", "supper"), {
+    title: "Your suppers are off",
+    body: "Spring Supper Club won't go ahead, so your suppers still to come are off.",
+  });
+  assertEquals(rotationOffPush("Spring Supper Club", "waiting"), {
+    title: "Supper club is off",
+    body: "Spring Supper Club won't go ahead, so you're no longer waiting for a table.",
   });
 });
 

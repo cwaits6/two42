@@ -376,6 +376,11 @@ select is(pg_temp.holding(pg_temp.fx('henry'), 'calendar', format(
 select is(pg_temp.holding(pg_temp.fx('henry'), 'supper_club', format(
   $q$select * from public.supper_tables_publish(%L)$q$, pg_temp.fx('rotation'))),
   'SC002', 'supper_tables_publish() lets the supper_club permission publish');
+insert into public.group_settings (org_id, group_id, supper_club_enabled) values (pg_temp.fx('org'), pg_temp.fx('b'), true)
+  on conflict (group_id) do update set supper_club_enabled = true;
+select is(pg_temp.with_and_without(pg_temp.fx('henry'), 'supper_club', format(
+  $q$select public.supper_rotation_delete(%L, 'open')$q$, pg_temp.fx('rotation'))),
+  array['rows:1', 'SC001'], 'supper_rotation_delete() deletes a rotation for the supper_club permission only');
 
 delete from public.group_member_permissions where profile_id in (pg_temp.fx('ruth'), pg_temp.fx('henry'));
 select pg_temp.hold_only(pg_temp.fx('leo'), 'giving');

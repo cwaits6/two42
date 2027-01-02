@@ -45,7 +45,11 @@ export default async function RotationPage({ params }: { params: Promise<{ group
   const { rotation } = read;
   if (!rotation) notFound();
   const zone = await getOrgTimeZone();
-  const [data, people] = await Promise.all([loadRotationData(supabase, rotation.id), loadGroupPeople(supabase, group.id)]);
+  const [data, people, { data: auth }] = await Promise.all([
+    loadRotationData(supabase, rotation.id),
+    loadGroupPeople(supabase, group.id),
+    supabase.auth.getUser(),
+  ]);
   const { status, format } = rotation;
   // A party can hold a member without an account, whom loadGroupPeople leaves
   // out, so the stored members are named on their own.
@@ -121,7 +125,26 @@ export default async function RotationPage({ params }: { params: Promise<{ group
         {...back}
       />
       <div className="space-y-8">
-        <RotationActions groupId={group.id} rotationId={rotation.id} status={status} />
+        <RotationActions
+          groupId={group.id}
+          rotationId={rotation.id}
+          viewerId={auth.user?.id ?? ""}
+          // Only what the delete confirmation is worked out from; never an address or a food note.
+          rows={{
+            status,
+            format,
+            parties: data.parties.map((p) => ({ id: p.id, status: p.status })),
+            members: data.members.map((m) => ({ party_id: m.party_id, profile_id: m.profile_id })),
+            dates: data.dates.map((d) => ({ id: d.id, starts_at: d.starts_at })),
+            tables: data.tables.map((t) => ({ id: t.id, rotation_date_id: t.rotation_date_id })),
+            seats: data.seats.map((s) => ({ table_id: s.table_id, party_id: s.party_id, left_at: s.left_at })),
+            suppers: data.suppers.map((d) => ({
+              table_id: d.table_id,
+              rotation_date_id: d.rotation_date_id,
+              starts_at: d.starts_at,
+            })),
+          }}
+        />
 
         {needsAttention && (
           <Card className="border-brand-primary/40">
