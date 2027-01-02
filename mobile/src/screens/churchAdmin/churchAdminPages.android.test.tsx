@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { createElement, type FunctionComponent } from "react";
 import * as ReactNative from "react-native";
 import { Alert, BackHandler, StyleSheet, type AlertButton } from "react-native";
 
@@ -18,7 +19,7 @@ let mockParams: Record<string, string> = {};
 let mockWindow = { width: 360, height: 640, scale: 2, fontScale: 1 };
 let mockOptions: {
   title?: string;
-  headerTitle?: (props: { children: string }) => React.ReactElement;
+  headerTitle?: FunctionComponent<{ children: string }>;
   headerSearchBarOptions?: object;
 } = {};
 const mockBack = jest.fn();
@@ -135,9 +136,12 @@ describe.each(ADMIN_PAGES.map(([name]) => name))("the Android %s page", (name) =
 });
 
 it("names no color but the mode's in any church admin page, so a new page is readable in dark", () => {
-  const named = readdirSync(__dirname)
+  // Invite to two42 and Link to account live with the group's own pages that share them.
+  const named = [__dirname, join(__dirname, "../memberAccount")]
+    .flatMap((folder) => readdirSync(folder).map((file) => join(folder, file)))
     .filter((file) => /\.tsx?$/.test(file) && !/\.(test|testkit)\.tsx?$/.test(file))
-    .filter((file) => /import \{[^}]*\bcolors\b[^}]*\} from "@\/theme\/tokens"/.test(readFileSync(join(__dirname, file), "utf8")));
+    .filter((file) => /import \{[^}]*\bcolors\b[^}]*\} from "@\/theme\/tokens"/.test(readFileSync(file, "utf8")))
+    .map((file) => basename(file));
   // Drawn on Home, which is still light in both modes.
   expect(named).toEqual(["ChurchToDoRow.tsx"]);
 });
@@ -225,16 +229,37 @@ it("draws Android's check boxes on Import members", async () => {
 });
 
 describe("the largest text on a small Android phone", () => {
-  it.each(["edit member", "edit household", "add someone to a household", "invite member", "import members", "add group", "add leader"])(
+  it.each(["edit member", "edit household", "add someone to a household", "invite member", "import members", "add group", "add leader", "invite to two42", "link to account"])(
     "keeps the %s title whole in the top bar",
     async (name) => {
       mockWindow = { ...mockWindow, fontScale: 2 };
       await open(name);
       const { title, headerTitle: Title } = mockOptions;
-      await drawn(Title!({ children: title! }));
-      expect(screen.getByRole("header", { name: title }).props).toMatchObject({ maxFontSizeMultiplier: 1, numberOfLines: 2 });
+      await drawn(createElement(Title!, null, title!));
+      expect(screen.getByRole("header", { name: title }).props).toMatchObject({ allowFontScaling: false, numberOfLines: 2 });
     },
   );
+
+  it.each([
+    [360, 2, 16],
+    [360, 1, 20],
+    [412, 2, 20],
+  ])("draws a title on a %s dp wide phone at %s times the text in %s points", async (width, fontScale, size) => {
+    mockWindow = { ...mockWindow, width, fontScale };
+    await open("invite member");
+    await drawn(createElement(mockOptions.headerTitle!, null, mockOptions.title!));
+    expect(styleOf(screen.getByRole("header", { name: "Invite member" })).fontSize).toBe(size);
+  });
+
+  it("keeps the waiting requests inside their row", async () => {
+    await open("church admin");
+    expect(screen.getByTestId("admin-requests-count")).toBeTruthy();
+    mockWindow = { ...mockWindow, fontScale: 2 };
+    await open("church admin");
+    expect(screen.queryByTestId("admin-requests-count")).toBeNull();
+    expect(screen.getByText("3 waiting")).toBeTruthy();
+    expect(screen.getByLabelText("Requests, 3 waiting")).toBeTruthy();
+  });
 
   it.each(["edit member", "edit household", "edit someone in a household"])("gives a whole year its room on %s", async (name) => {
     mockWindow = { ...mockWindow, fontScale: 2 };
@@ -419,6 +444,8 @@ describe("the phone's Back during a save", () => {
       await pressButton("Delete account")();
     }],
     ["add leader", "addGroupLeader", async () => void fireEvent.press(screen.getByTestId("candidate-add-p2"))],
+    ["invite to two42", "inviteMember", async () => void fireEvent.press(screen.getByTestId("member-invite-send"))],
+    ["link to account with an account chosen", "requestLink", async () => void fireEvent.press(screen.getByTestId("link-account-send"))],
     ["time zone", "saveTimeZone", async () => void fireEvent.press(screen.getByTestId("time-zone-America/New_York"))],
   ])("is held on %s, and works again once the save has failed", async (name, write, save) => {
     let answer!: (result: object) => void;
@@ -428,7 +455,7 @@ describe("the phone's Back during a save", () => {
     await save();
     await waitFor(() => expect(held.size).toBe(1));
     expect([...held].map((back) => back({} as never))).toEqual([true]);
-    await act(async () => answer(name === "delete account" ? { kind: "failed", message: failed.message } : failed));
+    await act(async () => answer(name === "delete account" ? { kind: "failed", message: failed.message } : { ...failed, sent: false, error: failed.message }));
     await waitFor(() => expect(held.size).toBe(0));
     expect(mockBack).not.toHaveBeenCalled();
   });

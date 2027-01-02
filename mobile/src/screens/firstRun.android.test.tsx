@@ -354,7 +354,7 @@ describe("the largest text on a small Android phone", () => {
     expect(mockOptions.title).toBe("Add someone else");
     const Title = mockOptions.headerTitle!;
     await drawn(<Title>{mockOptions.title!}</Title>);
-    expect(screen.getByRole("header", { name: "Add someone else" }).props).toMatchObject({ maxFontSizeMultiplier: 1, numberOfLines: 2 });
+    expect(screen.getByRole("header", { name: "Add someone else" }).props).toMatchObject({ allowFontScaling: false, numberOfLines: 2 });
   });
 });
 
