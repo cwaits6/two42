@@ -464,6 +464,17 @@ describe("a member's page", () => {
       expect(await screen.findByLabelText("Invite to two42")).toBeTruthy();
     });
 
+    it("shows both forms at once when the page is opened again", async () => {
+      const first = await render(<MemberDetail memberId="p1" />);
+      await screen.findByLabelText("Invite to two42");
+      await first.unmount();
+      b.churchMember.mockReturnValue(new Promise(() => {}));
+      b.memberGroups.mockReturnValue(new Promise(() => {}));
+      await render(<MemberDetail memberId="p1" />);
+      expect(screen.getByLabelText("Invite to two42")).toBeTruthy();
+      expect(screen.getByLabelText("Link to account")).toBeTruthy();
+    });
+
     it("reads their groups again when a page above it closes", async () => {
       await render(<MemberDetail memberId="p1" />);
       await screen.findByLabelText("Invite to two42");

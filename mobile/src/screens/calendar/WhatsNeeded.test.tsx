@@ -15,7 +15,7 @@ const mockWidth = { value: 390 };
 jest.mock("@/services", () => ({
   backend: { eventItems: jest.fn(), itemSignUpCount: jest.fn(), deleteEventItem: jest.fn(), removeItemSignUp: jest.fn(), setMembersAddItems: jest.fn() },
 }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("expo-router", () => ({ useFocusEffect: () => {}, useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/ui/actionSheet", () => ({ showActionSheet: jest.fn() }));
 jest.mock("@/ui/ListDetail", () => ({ useWide: () => mockWidth.value >= 600 }));
 jest.mock("@/log", () => ({ logError: jest.fn(() => "REF12345") }));

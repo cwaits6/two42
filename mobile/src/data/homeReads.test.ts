@@ -250,12 +250,12 @@ describe("readGroupHome", () => {
     }
   });
 
-  it("reads a failed lesson count as no lessons, and a failed lessons read as its own failure", async () => {
+  it("reads a failed lesson count as not known, and a failed lessons read as its own failure", async () => {
     const { client } = stubClient((table, select) =>
       table === "lectures" ? (select === "id" ? { count: null, error: { code: "500" } } : { data: null, error: { code: "500" } }) : {},
     );
     const home = await read(client);
-    expect(home.lessonCount).toBe(0);
+    expect(home.lessonCount).toBeNull();
     expect(home.lessons).toBeNull();
     expect(Object.keys(home.failed)).toEqual(["lessons"]);
   });
@@ -405,12 +405,12 @@ describe("readNewPrayerCount", () => {
 });
 
 describe("readDiscoveryOn", () => {
-  it("reads the church's own setting, and is off when it can't", async () => {
+  it("reads the church's own setting, and gives no answer when it can't", async () => {
     const on = stubClient(() => ({ data: { group_discovery: true } }));
     expect(await readDiscoveryOn(on.client, viewer)).toBe(true);
     expect(on.chains[0]).toEqual({ table: "organizations", calls: [["select", "group_discovery"], ["eq", "id", "o1"], ["maybeSingle"]] });
     expect(await readDiscoveryOn(stubClient(() => ({ data: { group_discovery: false } })).client, viewer)).toBe(false);
-    expect(await readDiscoveryOn(stubClient(() => ({ data: null, error: { code: "500" } })).client, viewer)).toBe(false);
-    expect(await readDiscoveryOn(stubClient(() => ({ data: null })).client, viewer)).toBe(false);
+    await expect(readDiscoveryOn(stubClient(() => ({ data: null, error: { code: "500" } })).client, viewer)).rejects.toMatchObject({ refused: false });
+    await expect(readDiscoveryOn(stubClient(() => ({ data: null })).client, viewer)).rejects.toMatchObject({ refused: true });
   });
 });

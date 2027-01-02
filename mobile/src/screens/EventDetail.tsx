@@ -1,9 +1,9 @@
-import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useRouter, type Href } from "expo-router";
+import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
 
+import type { EventDetail as EventRead } from "@/data/backend";
 import type { AnswerForm } from "@/data/eventDetails";
-import type { EventGettingThere } from "@/data/gettingThere";
 import type { Event, RsvpStatus } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
@@ -17,7 +17,7 @@ import { refusedDateLine, type EveryDateStatus } from "@/shared/everyDate";
 import { repeatsLine } from "@/shared/repeatEvery";
 import { replyKey, replyOpen } from "@/shared/replies";
 import { dateSpots, NO_SPOTS_READ } from "@/shared/spots";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -31,6 +31,7 @@ import { addToCalendar } from "./addToCalendar";
 import { takeCopyNotice } from "./calendar/copyNotice";
 import { curly } from "./calendar/curly";
 import { AnswerNotices } from "./calendar/AnswerNotices";
+import { AnswerUnread } from "./calendar/AnswerUnread";
 import { CancelledCard } from "./calendar/CancelledCard";
 import { cancelOptions, cancelSubject } from "./calendar/cancelOptions";
 import { canManageCalendar } from "./calendar/canManageCalendar";
@@ -52,6 +53,7 @@ import { sentDate } from "./calendar/messageSent";
 import { SendMessageButton } from "./calendar/SendMessageButton";
 import { useCancelAction } from "./calendar/useCancelAction";
 import { NO_EVENT_LINK, type EventLink } from "./calendar/useEventLink";
+import { useFreshOpening } from "./calendar/useFreshOpening";
 import { useMessageLink } from "./calendar/useMessageLink";
 import { WhatsNeeded } from "./calendar/WhatsNeeded";
 import { WhosComing } from "./calendar/WhosComing";
@@ -90,6 +92,24 @@ type DateProps = {
   onReplied?: (event: Event, status: RsvpStatus | null) => void;
 };
 
+/** `repliesKept`: the replies are from an earlier read, since the latest couldn't bring them. */
+type KeptEvent = EventRead & { repliesKept?: true };
+
+/** Replies and hosts that couldn't be read again stay as they were, for the same date. */
+function keepUnreadParts(shown: KeptEvent | null, next: KeptEvent | null, answer: KeptEvent | null, zone: string): KeptEvent | null {
+  if (!shown || !next) return next;
+  const [was, is] = [replyKey(shown.event, zone), replyKey(next.event, zone)];
+  if (was.eventId !== is.eventId || was.date !== is.date) return next;
+  // Without the host's check the new replies leave out what only a host is shown.
+  const unread = next.replies === "unavailable" || (!!next.replies && !!answer?.unreadParts?.includes("access"));
+  const keepReplies = unread && !!shown.replies && shown.replies !== "unavailable";
+  return {
+    ...next,
+    hosts: next.hosts === "unavailable" ? shown.hosts : next.hosts,
+    ...(keepReplies ? { replies: shown.replies, repliesKept: true as const } : {}),
+  };
+}
+
 function EventDate({
   eventId,
   occurrence,
@@ -100,23 +120,16 @@ function EventDate({
   manage,
 }: DateProps) {
   const { viewer, group } = useGroup();
-  const { state, reload, refresh, updateData } = useLoad(
-    () => backend.event(viewer, group.groupId, eventId, occurrence),
-    // A link opened over an event already on screen is compared with the answer as it is now, not as it was read.
-    [group.groupId, eventId, occurrence, link.opened],
+  const { state, reload, updateData, reread, readNow, confirmed, stale } = useKeptLoad(
+    "event",
+    (): Promise<KeptEvent | null> => backend.event(viewer, group.groupId, eventId, occurrence),
+    [group.groupId, eventId, occurrence],
     "/g/[groupId]/calendar/[id]",
+    { merge: (shown, next, answer) => keepUnreadParts(shown, next, answer, viewer.timeZone) },
   );
-  // The id of the event's chat; a failed read shows no row, as an answer of none does.
-  const chat = useLoad(() => backend.eventChat(viewer, eventId).catch(() => null), [eventId], "/g/[groupId]/calendar/[id]");
-  const refreshChat = chat.refresh;
-  // Coming back reads it again, since a host may have turned the chat on meanwhile.
-  const focused = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (focused.current) refreshChat();
-      focused.current = true;
-    }, [refreshChat]),
-  );
+  // The id of the event's chat; no row until a read answers with one.
+  const chat = useKeptLoad("eventChat", () => backend.eventChat(viewer, eventId), [eventId], "/g/[groupId]/calendar/[id]", { keepNone: true });
+  const refreshChat = chat.reread;
   const [saving, setSaving] = useState<RsvpStatus | null>(null);
   const [savingEvery, setSavingEvery] = useState<EveryDateStatus | null>(null);
   // Who the next reply is for, and whether one was saved. Each is held with the date and quick Going it was
@@ -140,17 +153,17 @@ function EventDate({
     if (change.from === self) return;
     refreshChat();
     // A first read still in flight may have started before the save, and which date it shows isn't known yet.
-    if (state.status === "loading") return refresh();
+    if (state.status === "loading") return reread();
     const shown = state.status === "ready" ? state.data : null;
     // Unavailable replies are read again too: the save shows the connection is back.
     if (!shown) return;
     const key = replyKey(shown.event, viewer.timeZone);
     // Even one that matches what is shown: a read still in flight may hold the answer before it.
-    if (key.eventId === change.eventId && (change.date === null || key.date === change.date)) refresh();
+    if (key.eventId === change.eventId && (change.date === null || key.date === change.date)) reread();
   });
   // An add, edit or delete saved on this phone may have changed or removed this date.
   useEventChanges(() => {
-    refresh();
+    reread();
     refreshChat();
   });
   const router = useRouter();
@@ -159,24 +172,28 @@ function EventDate({
   const read = state.status === "ready" ? state.data : null;
   const thereKey = read ? replyKey(read.event, viewer.timeZone) : null;
   const thereOf = thereKey ? `${thereKey.eventId}|${thereKey.date}` : null;
-  const [there, setThere] = useState<{ of: string; read: EventGettingThere } | null>(null);
+  // A failed read is logged where it is made; the page shows without the section.
+  const { state: there, reread: rereadThere } = useKeptLoad(
+    "eventGettingThere",
+    async () => {
+      if (!thereOf) return null;
+      const [rootEventId, date] = thereOf.split("|");
+      return backend.eventGettingThere(viewer, group.groupId, rootEventId, date);
+    },
+    [group.groupId, thereOf],
+    "/g/[groupId]/calendar/[id]",
+  );
+  const thereFor = useRef({ thereOf, read });
   useEffect(() => {
-    if (!read || !thereOf) return;
-    let stale = false;
-    const [rootEventId, date] = thereOf.split("|");
-    backend.eventGettingThere(viewer, group.groupId, rootEventId, date).then(
-      (next) => {
-        if (!stale) setThere({ of: thereOf, read: next });
-      },
-      // The failed read is logged where it is made; the page shows without the section.
-      () => {
-        if (!stale) setThere(null);
-      },
-    );
-    return () => {
-      stale = true;
-    };
-  }, [viewer, group.groupId, read, thereOf]);
+    const before = thereFor.current;
+    thereFor.current = { thereOf, read };
+    if (before.thereOf === thereOf && before.read !== read) rereadThere();
+  }, [thereOf, read, rereadThere]);
+
+  // An answer started by a quick Going or an emailed link is compared with the one saved now, so it waits for a read.
+  const startsAnswer = goingPicked > 0 || everyDatePicked > 0 || link.opened > 0;
+  const partFailed = !!read?.repliesKept;
+  const answer = useFreshOpening(startsAnswer ? asked : null, { readNow, confirmed, stale, partFailed });
 
   // Said here and not on the form, whose own sheet would take the alert with it as it closes.
   const isOpen = state.status !== "loading";
@@ -240,7 +257,7 @@ function EventDate({
     if (!result.ok) {
       setSaving(null);
       // A refusal may come from a question, a limit or a reply-by date a host changed since this was read.
-      if (form || spots.limited || spots.replyBy || result.message === CANCELLED_ANSWER) refresh();
+      if (form || spots.limited || spots.replyBy || result.message === CANCELLED_ANSWER) reread();
       Alert.alert("Not saved", result.message);
       return false;
     }
@@ -263,7 +280,7 @@ function EventDate({
       since && since !== "unavailable" && ids.some((id) => id !== viewer.userId && !since.household.some((p) => p.id === id));
     // The date's totals, what a host sees of everyone, and the Supper club note a cleared answer goes back to are only ever read.
     const refills = next === null && replies.details?.asks.foodNeeds;
-    if (!reads && (missed || event.ask_head_counts || form || replies.details?.host || refills)) refresh();
+    if (!reads && (missed || event.ask_head_counts || form || replies.details?.host || refills)) reread();
     setAnswered(asked);
     // An answer puts someone in the chat, or takes them out.
     refreshChat();
@@ -292,7 +309,7 @@ function EventDate({
     setSavingEvery(null);
     if (result.ok) return result.refused.map((date) => refusedDateLine(date.spots_left, formatEventDate(date.starts_at, zone)));
     // A refusal may come from a question a host changed since this was read.
-    if (form || result.message === CANCELLED_ANSWER) refresh();
+    if (form || result.message === CANCELLED_ANSWER) reread();
     Alert.alert("Not saved", result.message);
     return null;
   }
@@ -300,10 +317,10 @@ function EventDate({
   // The date as read, which a save on this phone may have moved from the one asked for.
   const shownDate = occurrence ? event.start_time : null;
   const { date, eventId: rootId } = replyKey(event, zone);
-  const gettingThere = <GettingThere there={there?.of === thereOf ? there.read : null} />;
+  const gettingThere = <GettingThere there={there.status === "ready" ? there.data : null} />;
   const sendMessage =
     detail.access.canEdit && event.is_rsvp_enabled && !detail.isDateGone ? (
-      <SendMessageButton key={`${eventRootId(event)}|${sentDate(event, date)}`} event={event} groupId={group.groupId} date={date} onSent={refresh} />
+      <SendMessageButton key={`${eventRootId(event)}|${sentDate(event, date)}`} event={event} groupId={group.groupId} date={date} onSent={reread} />
     ) : null;
   // Only with the replies: a host whose page couldn't read them has no list to copy.
   const hostActions = sendMessage ? (
@@ -419,7 +436,9 @@ function EventDate({
       ) : replies ? (
         <Card>
           <Text variant="heading">Are you going?</Text>
-          {canReply ? (
+          {canReply && answer.status === "reading" ? <Loading rows={1} label="Loading your answer" /> : null}
+          {canReply && answer.status === "failed" ? <AnswerUnread reference={stale} onRetry={answer.retry} /> : null}
+          {canReply && (answer.status === "open" || answer.status === "closed") ? (
             <EventAnswer
               key={asked}
               replies={replies}
@@ -437,8 +456,10 @@ function EventDate({
               spots={spots}
               onSave={saveAnswer}
               onSaveEvery={saveEveryDate}
+              reads={{ readNow, stale, partFailed }}
             />
-          ) : (
+          ) : null}
+          {canReply ? null : (
             <Text variant="callout" color={colors.muted}>
               Replies are closed for this date.
             </Text>

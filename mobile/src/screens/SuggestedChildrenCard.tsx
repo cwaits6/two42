@@ -7,7 +7,7 @@ import { logError } from "@/log";
 import { useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { childDetails } from "@/shared/suggestedChildren";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -23,7 +23,8 @@ import { churchToday } from "./celebrationEntries";
  */
 export function SuggestedChildrenCard({ householdId, onAdded }: { householdId: string; onAdded: () => void }) {
   const viewer = useViewer();
-  const { state, refresh } = useLoad<SuggestedChild[]>(
+  const { state, reread } = useKeptLoad<SuggestedChild[]>(
+    "suggestedChildren",
     () => backend.suggestedChildren(viewer, householdId),
     [viewer.userId, householdId],
     "/household",
@@ -47,7 +48,7 @@ export function SuggestedChildrenCard({ householdId, onAdded }: { householdId: s
       setBusy(null);
     }
     setMessage(result.ok ? { text: done, failed: false } : { text: result.message, failed: true });
-    if (result.ok || result.changed) refresh();
+    if (result.ok || result.changed) reread();
     // An add whose answer was lost may still have landed, so the household is read again either way.
     if (added && (result.ok || result.changed)) onAdded();
   }

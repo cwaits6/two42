@@ -1,5 +1,5 @@
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -14,7 +14,7 @@ import {
   SETTINGS_LINK,
   type AnswerChoice,
 } from "@/shared/answerNotices";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
 import { Segmented } from "@/ui/Segmented";
@@ -28,18 +28,11 @@ import { Text } from "@/ui/Text";
 export function AnswerNotices({ eventId }: { eventId: string }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, refresh, updateData } = useLoad(
+  const { state, updateData } = useKeptLoad(
+    "answerNotices",
     () => backend.answerNotices(viewer, group.groupId, eventId),
     [group.groupId, eventId, viewer.userId],
     "/g/[groupId]/calendar/[id]",
-  );
-  // Coming back from Settings reads it again, since the switches there change the line.
-  const focused = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (focused.current) refresh();
-      focused.current = true;
-    }, [refresh]),
   );
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);

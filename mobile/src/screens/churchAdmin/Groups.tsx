@@ -1,7 +1,7 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { ChurchGroupRow } from "@/data/churchAdminGroups";
@@ -9,7 +9,7 @@ import { useViewer } from "@/member/MemberContext";
 import { groupNotice } from "@/screens/groups/groupNotice";
 import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
@@ -94,24 +94,18 @@ function List() {
   const toolbarIcon = useToolbarIcon();
   const viewer = useViewer();
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.churchGroups(viewer), [viewer.userId], ROUTE);
+  const { state, reload, refresh, refreshing } = useKeptLoad("churchGroups", () => backend.churchGroups(viewer), [viewer.userId], ROUTE);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const [pulls, setPulls] = useState(0);
   const selection = useSelection<string>((id) => groupHref(id));
 
   // Leaders named on a pushed page, and a group added in the modal, show once the list is back in front.
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
   const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
       if (shown.current) {
         const left = groupNotice.take();
         if (left) setNotice({ ok: !left.failed, message: left.text });
-        again.current();
-        setPulls((n) => n + 1);
       }
       shown.current = true;
     }, []),
@@ -174,7 +168,7 @@ function List() {
             detail={
               selection.selected ? (
                 <DetailPane>
-                  <GroupDetail key={selection.selected} groupId={selection.selected} reread={pulls} />
+                  <GroupDetail key={selection.selected} groupId={selection.selected} pulls={pulls} />
                 </DetailPane>
               ) : null
             }

@@ -69,8 +69,8 @@ export type GroupHomeReads = {
   formEventIds: string[] | null;
   /** The spots and the household's waiting places of the week's events. */
   spots: SpotsRead;
-  /** Zero when the count failed, which drops the recording link and the ended panel. */
-  lessonCount: number;
+  /** Null when the count failed, which drops the recording link and the ended panel. */
+  lessonCount: number | null;
   people: DirectoryPerson[] | null;
   households: DirectoryHouseholdFull[] | null;
   roster: RosterRow[] | null;
@@ -184,18 +184,19 @@ export async function readGroupHome(
     return anchors ? withCovers([...loaded, ...anchors]) : null;
   }
 
-  async function countLessons(): Promise<number> {
+  async function countLessons(): Promise<number | null> {
     try {
       const { count, error } = await client
         .from("lectures")
         .select("id", { count: "exact", head: true })
         .eq("org_id", viewer.orgId)
         .eq("group_id", groupId);
-      if (error) logError("Lesson count failed", error, { route: ROUTE, step: "lectures" });
-      return count ?? 0;
+      if (!error) return count ?? 0;
+      logError("Lesson count failed", error, { route: ROUTE, step: "lectures" });
+      return null;
     } catch (error) {
       logError("Lesson count failed", error, { route: ROUTE, step: "lectures" });
-      return 0;
+      return null;
     }
   }
 
@@ -347,7 +348,7 @@ export async function readAnnouncementCounts(
   );
   const counts: Record<string, number> = {};
   results.forEach(({ count, error }, index) => {
-    if (error) throw new ReadError(logError("Announcement counts read failed", error, { route: ROUTE, step: "announcements" }));
+    if (error) throw new ReadError(logError("Announcement counts read failed", error, { route: ROUTE, step: "announcements" }), error);
     if (count) counts[groupIds[index]] = count;
   });
   return counts;
@@ -375,7 +376,7 @@ export async function readOpenPrayerCounts(
   );
   const counts: Record<string, number> = {};
   results.forEach(({ count, error }, index) => {
-    if (error) throw new ReadError(logError("Prayer counts read failed", error, { route: ROUTE, step: "prayer_wall" }));
+    if (error) throw new ReadError(logError("Prayer counts read failed", error, { route: ROUTE, step: "prayer_wall" }), error);
     if (count) counts[groupIds[index]] = count;
   });
   return counts;
@@ -405,12 +406,12 @@ export async function readNewPrayerCount(
   return count ?? 0;
 }
 
-/** Whether the church lists groups a member may ask to join; false when it couldn't be read, which hides Find a group. */
+/** Whether the church lists groups a member may ask to join, which shows Find a group. */
 export async function readDiscoveryOn(client: SupabaseClient, viewer: Viewer): Promise<boolean> {
   const { data, error } = await client.from("organizations").select("group_discovery").eq("id", viewer.orgId).maybeSingle();
   if (error || !data) {
-    logError("Group discovery setting read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "organizations" });
-    return false;
+    const cause = error ?? { code: "no_rows" };
+    throw new ReadError(logError("Group discovery setting read failed", cause, { route: ROUTE, step: "organizations" }), cause);
   }
   return (data as { group_discovery?: unknown }).group_discovery === true;
 }

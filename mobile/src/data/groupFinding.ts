@@ -10,8 +10,9 @@ import {
 } from "@/shared/groupCreation";
 import { joinErrorMessage, toDiscoverableGroup, type DiscoverableGroup } from "@/shared/joining";
 import { displayName } from "@/shared/names";
+import type { PartRead } from "@/shared/unreadParts";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import type { Viewer } from "./types";
 
 const ROUTE = "/find-a-group";
@@ -27,7 +28,7 @@ export type GroupFinding = {
   creation: CreationAction | null;
   groups: DiscoverableGroup[];
   pendingRequests: PendingGroupRequest[];
-};
+} & PartRead;
 
 /** `joined` puts the member in the group at once; `requested` waits on its leader. */
 export type JoinResult = { ok: true; outcome: "joined" | "requested" } | { ok: false; message: string };
@@ -46,7 +47,7 @@ export type NewGroup = { name: string; description: string | null };
 export type LeaderChoice = { id: string; name: string };
 
 function fail(what: string, error: unknown, step: string): never {
-  throw new ReadError(logError(what, error, { route: ROUTE, step }));
+  throw new ReadError(logError(what, error, { route: ROUTE, step }), error);
 }
 
 /**
@@ -70,6 +71,7 @@ export async function findAGroup(client: SupabaseClient, viewer: Viewer): Promis
     groups = ((data ?? []) as Parameters<typeof toDiscoverableGroup>[0][]).map(toDiscoverableGroup);
   }
 
+  let unread: PartRead = {};
   let pendingRequests: PendingGroupRequest[] = [];
   // Read whatever the church's setting is now, so a request sent before it changed stays in view.
   // A church admin reviews requests on Requests and files none.
@@ -82,11 +84,13 @@ export async function findAGroup(client: SupabaseClient, viewer: Viewer): Promis
       .eq("status", "pending")
       .order("created_at", { ascending: true });
     // The list is a reminder; the page still works without it.
-    if (error) logWarn("Group requests read failed", error, { route: ROUTE, step: "group_requests" });
-    else pendingRequests = (data ?? []) as PendingGroupRequest[];
+    if (error) {
+      logWarn("Group requests read failed", error, { route: ROUTE, step: "group_requests" });
+      unread = unreadParts([error, "pendingRequests"]);
+    } else pendingRequests = (data ?? []) as PendingGroupRequest[];
   }
 
-  return { discoveryOn, creation, groups, pendingRequests };
+  return { discoveryOn, creation, groups, pendingRequests, ...unread };
 }
 
 /** join_group() decides whether the member joins or files a request to join. */

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as MediaLibrary from "expo-media-library";
-import { Alert, AppState, Share, type AlertButton, type AppStateStatus } from "react-native";
+import { Alert, AppState, FlatList, Share, type AlertButton, type AppStateStatus } from "react-native";
 
 import type { ChatMessage, ChatPerson, ConversationRow, ConversationView, OpenConversation } from "@/data/messages/types";
 import type { GroupMembership, Viewer } from "@/data/types";
@@ -15,7 +15,7 @@ import { Conversation, JOINED_LATE_LINE, typingLine } from "./Conversation";
 import { MessageActions } from "./MessageActions";
 import { MessagesList } from "./MessagesList";
 import { messagesAnswer } from "./messagesAnswer";
-import { resetMessagesState } from "./messagesState";
+import { markMessagesChanged, resetMessagesState } from "./messagesState";
 import { NewMessage } from "./NewMessage";
 import { choosePhotos, discardPicked } from "./pickPhotos";
 
@@ -187,6 +187,7 @@ function open(initial: ConversationView) {
     typing: jest.fn(),
     photo: jest.fn(async (id: string) => `file:///photos/${id}.jpg`),
     close: jest.fn(),
+    resume: jest.fn(async () => {}),
   } satisfies OpenConversation;
   return { conversation, set: store.set };
 }
@@ -218,6 +219,17 @@ describe("the Messages list", () => {
     expect(screen.getByText("Meal train")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("messages-row-c2"));
     expect(mockPush).toHaveBeenCalledWith("/g/g1/messages/c2");
+  });
+
+  it("shows a chat just started, and a count that went down, while another conversation has unread messages", async () => {
+    conversations.mockResolvedValue([row({ unread: 2 }), row({ id: "c2", title: "Bo Reed", unread: 5 })]);
+    await render(inGroup(<MessagesList />));
+    expect(await screen.findByText("5")).toBeTruthy();
+    conversations.mockResolvedValue([row({ id: "c3", kind: "chat", title: "Sunday setup" }), row({ unread: 2 }), row({ id: "c2", title: "Bo Reed", unread: 0 })]);
+    await act(async () => markMessagesChanged());
+    expect(screen.getByText("Sunday setup")).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.queryByText("5")).toBeNull();
   });
 
   it("offers the backup before the list the first time, and Not now shows the list with no warning", async () => {
@@ -457,6 +469,31 @@ describe("a conversation", () => {
     conversation.markRead.mockClear();
     await act(async () => set(view({ messages: [message("m1"), message("m2")] })));
     expect(conversation.markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks nothing read in one opened again until it has caught up, then puts the line above what is new", async () => {
+    const scroll = jest.spyOn(FlatList.prototype, "scrollToIndex").mockImplementation(() => {});
+    const { conversation, set } = open(view({ messages: [message("m1")], catchingUp: true }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    await fireEvent(screen.getByTestId("conversation-list"), "layout", { nativeEvent: { layout: { height: 600 } } });
+    const all = [message("m1"), ...Array.from({ length: 20 }, (_, i) => message(`n${i}`))];
+    await act(async () => set(view({ messages: all, firstUnreadId: "n0", catchingUp: true })));
+    expect(conversation.markRead).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("conversation-new")).toBeNull();
+    await act(async () => set(view({ messages: all, firstUnreadId: "n0", catchingUp: false })));
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ index: 20 }));
+    expect(conversation.markRead).not.toHaveBeenCalled();
+    await fireEvent.scroll(screen.getByTestId("conversation-list"), { nativeEvent: { contentOffset: { y: 0 } } });
+    expect(conversation.markRead).toHaveBeenCalledTimes(1);
+    scroll.mockRestore();
+  });
+
+  it("marks one opened again read once it has caught up with nothing new", async () => {
+    const { conversation, set } = open(view({ messages: [message("m1")], catchingUp: true }));
+    await render(<Conversation viewer={viewer} conversation={conversation} />);
+    expect(conversation.markRead).not.toHaveBeenCalled();
+    await act(async () => set(view({ messages: [message("m1")], catchingUp: false })));
+    expect(conversation.markRead).toHaveBeenCalled();
   });
 
   it("opens the reactions on press and hold, and edits the viewer's own message through the text box", async () => {

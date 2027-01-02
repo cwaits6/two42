@@ -1,12 +1,11 @@
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef } from "react";
+import { Stack, useRouter, type Href } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import type { AboutLeader } from "@/data/about";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { initials, titledName } from "@/shared/names";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
@@ -42,21 +41,13 @@ function LeaderCard({ leader }: { leader: AboutLeader }) {
 export function AboutPage() {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing } = useKeptLoad(
+    "groupAbout",
     () => backend.groupAbout(viewer, group.groupId),
     [group.groupId],
     ROUTE,
   );
   const edit = () => router.push(`/g/${group.groupId}/group/about-edit` as Href);
-
-  // Edit About closes back to this page, which then shows what was saved.
-  const seen = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (seen.current) refresh();
-      seen.current = true;
-    }, [refresh]),
-  );
 
   const about = state.status === "ready" ? state.data : null;
   const summary = about ? summaryParagraphs(about.summary) : [];

@@ -7,7 +7,7 @@ import type { ManagedSeries } from "@/data/lessonWrites";
 import { useGroup } from "@/member/GroupContext";
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET } from "@/theme/tokens";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -32,12 +32,13 @@ export function ManageSeries() {
   const router = useRouter();
   const manages = managesLessons(group);
   const base = useLessonsBase();
-  const { state, refresh, refreshing, reload } = useLoad(
+  const { state, refresh, refreshing, reload, reread } = useKeptLoad(
+    "manageSeries",
     () => (manages ? backend.manageSeries(viewer, group.groupId) : Promise.resolve([])),
     [group.groupId, manages],
     "/g/[groupId]/lessons/series",
   );
-  const session = useRefreshOnLessonWrite(refresh);
+  const session = useRefreshOnLessonWrite(reread);
   const addSeries = () => router.push(`${base}/series-form` as Href);
   const addLesson = (series: ManagedSeries) =>
     router.push({ pathname: `${base}/lesson-form`, params: { series: series.id } } as Href);

@@ -11,7 +11,7 @@ import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { displayName } from "@/shared/names";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Text } from "@/ui/Text";
@@ -35,7 +35,8 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
   const router = useRouter();
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const [busy, setBusy] = useState(false);
-  const { state, refresh } = useLoad(
+  const { state, reread } = useKeptLoad(
+    "memberAdmin",
     () => (managed ? backend.memberAdmin(viewer, managed.groupId) : Promise.resolve(null)),
     [managed?.groupId],
     "/g/[groupId]/directory",
@@ -45,9 +46,9 @@ export function useMemberMenu(person: DirectoryPerson, managed: GroupMembership 
       rosterChanges.subscribe(() => {
         const message = memberChangedMessage(person.id);
         if (message) setNotice({ ok: true, message });
-        refresh();
+        reread();
       }),
-    [refresh, person.id],
+    [reread, person.id],
   );
   const admin = state.status === "ready" ? state.data : null;
   const membership = admin?.memberships.find((m) => m.profileId === person.id);

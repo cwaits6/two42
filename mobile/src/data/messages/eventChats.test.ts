@@ -1,3 +1,5 @@
+import { ReadError } from "@/data/backend";
+
 import { encodeBody, type Body } from "./content";
 import { fromBytea } from "./identity";
 import { fakeChurch, phone, settled } from "./testWorld";
@@ -84,6 +86,17 @@ describe("an event's chat", () => {
     await expect(d.eventChat(dan.viewer, SUPPER)).resolves.toBeNull();
     await expect(d.conversations(dan.viewer)).resolves.toEqual([]);
     await expect(b.leaveChat(ben.viewer, chat)).resolves.toEqual({ ok: false, message: "Only a chat can be left." });
+  });
+
+  it("isn't answered as none when the list, or the event of a chat in it, couldn't be read", async () => {
+    const { b, d, ben, dan } = await gathered();
+    ben.online.value = false;
+    await expect(b.eventChat(ben.viewer, SUPPER)).rejects.toThrow(ReadError);
+    ben.online.value = true;
+    const list = ben.server.list;
+    ben.server.list = async (orgId) => (await list(orgId))!.map((row) => ({ ...row, event: null }));
+    await expect(b.eventChat(ben.viewer, SUPPER)).rejects.toThrow(ReadError);
+    await expect(d.eventChat(dan.viewer, SUPPER)).resolves.toBeNull();
   });
 
   it("mutes for someone who never muted it before, and for them alone", async () => {

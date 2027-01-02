@@ -86,7 +86,7 @@ export async function readEventsBetween(
         .order("start_time")
         .order("id")
         .range(offset, offset + READ_PAGE - 1);
-      if (error) throw new ReadError(logError("Events read failed", error, { route: ROUTE, step: "events" }));
+      if (error) throw new ReadError(logError("Events read failed", error, { route: ROUTE, step: "events" }), error);
       rows.push(...((data ?? []) as unknown as Event[]));
       if (!data || data.length < READ_PAGE) return rows;
     }

@@ -6,6 +6,7 @@ import { churchToday } from "@/screens/celebrationEntries";
 import { rosterChanges } from "@/screens/groupSettings/peopleChanges";
 import { HouseholdDetail } from "@/screens/PersonDetail";
 import { useDirectory } from "@/screens/useDirectory";
+import { untilRead } from "@/shared/untilRead";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
@@ -20,13 +21,14 @@ export default function HouseholdScreen() {
   const scope = from ? `?from=${from}${scopeGroupId ? `&scope=${scopeGroupId}` : ""}` : churchWide ? "?churchWide=1" : "";
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/household/[id]");
+  const { controls, reload, refresh, reread, refreshing, ...read } = useDirectory("/g/[groupId]/directory/household/[id]");
+  const state = untilRead(read, ({ households }) => !households.some((h) => h.id === householdId));
   // This page stays under the profile menu, where a church admin can change the household's photo.
-  const latestRefresh = useRef(refresh);
+  const latestReread = useRef(reread);
   useEffect(() => {
-    latestRefresh.current = refresh;
+    latestReread.current = reread;
   });
-  useEffect(() => rosterChanges.subscribe(() => latestRefresh.current()), []);
+  useEffect(() => rosterChanges.subscribe(() => latestReread.current()), []);
   const directory = state.status === "ready" ? state.data : null;
   const household = directory?.households.find((h) => h.id === householdId);
   return (

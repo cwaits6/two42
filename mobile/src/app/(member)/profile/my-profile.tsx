@@ -1,9 +1,9 @@
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { Stack, useRouter, type Href } from "expo-router";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { RecordsNoticeCard } from "@/screens/RecordsNoticeCard";
-import { useOwnProfile } from "@/screens/useOwnProfile";
+import { useOwnProfilePage } from "@/screens/useOwnProfile";
 import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
@@ -18,23 +18,12 @@ import {  } from "@/ui/Icon";
 
 export default function Profile() {
   const router = useRouter();
-  const { state, reload, refresh: refreshProfile, refreshing } = useOwnProfile("/profile");
+  const { state, reload, refresh: refreshProfile, refreshing } = useOwnProfilePage("/profile");
   const [refreshes, setRefreshes] = useState(0);
   const refresh = () => {
     refreshProfile();
     setRefreshes((n) => n + 1);
   };
-
-  const seen = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (seen.current) {
-        refreshProfile();
-        setRefreshes((n) => n + 1);
-      }
-      seen.current = true;
-    }, [refreshProfile]),
-  );
 
   const data = state.status === "ready" ? state.data : null;
   const profile = data?.profile;

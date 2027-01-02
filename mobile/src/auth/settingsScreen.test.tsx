@@ -50,6 +50,29 @@ it("shows the confirmation after an email change is sent", async () => {
   expect(screen.queryByLabelText("New email address")).toBeNull();
 });
 
+it.each([
+  ["Change password", "Current password"],
+  ["Change email", "New email address"],
+])("opens %s only over the sign-in address as it is now", async (button, field) => {
+  await (await render(<Settings />)).unmount();
+  let answer: { land: (email: string) => void; fail: (error: Error) => void } = { land: () => {}, fail: () => {} };
+  mocked.signInEmail.mockImplementation(() => new Promise((land, fail) => (answer = { land, fail })));
+  await render(<Settings />);
+  expect(screen.getByText("maya@example.com")).toBeTruthy();
+  await act(async () => answer.fail(new Error("offline")));
+
+  await fireEvent.press(screen.getByText(button));
+  expect(screen.getByLabelText("Loading your sign-in details")).toBeTruthy();
+  expect(screen.queryByLabelText(field)).toBeNull();
+  await act(async () => answer.fail(new Error("offline")));
+  expect(screen.getByText("Couldn’t load your sign-in details.")).toBeTruthy();
+  expect(screen.queryByLabelText(field)).toBeNull();
+  await fireEvent.press(screen.getByText("Try again"));
+  await act(async () => answer.land("new@example.com"));
+  expect(screen.getByText("new@example.com")).toBeTruthy();
+  expect(screen.getByLabelText(field)).toBeTruthy();
+});
+
 it("keeps a reopened form open when the cancelled form's save lands", async () => {
   let land: (result: { ok: true }) => void = () => {};
   mocked.changeEmail.mockReturnValue(new Promise((resolve) => (land = resolve)));

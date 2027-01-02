@@ -1,7 +1,7 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon, useToolbarIcon } from "@/ui/Icon";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { managesTeams, type ServingTeamRow, type ServingTeamsAdminRead, type ServingWriteResult } from "@/data/servingBackend";
@@ -12,7 +12,7 @@ import { failureMessage } from "@/shared/errorCopy";
 import { PERMISSION_COPY } from "@/shared/permissions";
 import { teamGivenPermissions } from "@/shared/permissionSources";
 import { memberCountText } from "@/shared/teamsCopy";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card, PressableCard } from "@/ui/Card";
@@ -54,7 +54,15 @@ export function TeamsAdmin() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesTeams(group);
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.servingTeamsAdmin(viewer, group), [group.groupId], ROUTE);
+  const { state, reload, refresh, refreshing, reread, updateData, confirmed, stale, readNow } = useKeptLoad("servingTeamsAdmin", () => backend.servingTeamsAdmin(viewer, group), [group.groupId], ROUTE, {
+    // The email setting is left out: it is changed from what is saved now, so one not read shows as that.
+    merge: (shown, next) => ({
+      ...next,
+      prayerTeamId: next.prayerTeamId === undefined ? shown.prayerTeamId : next.prayerTeamId,
+      permissionTeamIds: next.permissionTeamIds ?? shown.permissionTeamIds,
+      teamPermissions: next.teamPermissions ?? shown.teamPermissions,
+    }),
+  });
   const [notice, setNotice] = useState<ServingWriteResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [pulls, setPulls] = useState(0);
@@ -65,18 +73,11 @@ export function TeamsAdmin() {
     const left = teamsPageNotice.take();
     if (left) setNotice(left);
   }, [setNotice]);
-  const seen = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      takeNotice();
-      if (seen.current) refresh();
-      seen.current = true;
-    }, [takeNotice, refresh]),
-  );
+  useFocusEffect(takeNotice);
   // A form closed during its save leaves its result after this page has the focus again.
   useServingChanges(() => {
     takeNotice();
-    refresh();
+    reread();
   });
 
   const add = () => router.push(`${base}/team-edit` as Href);
@@ -99,7 +100,7 @@ export function TeamsAdmin() {
     setBusy(false);
     if (result.message) setNotice(result);
     if (result.ok) publishServingChange();
-    refresh();
+    reread();
   }
 
   function openMenu(read: ServingTeamsAdminRead, index: number) {
@@ -232,21 +233,33 @@ export function TeamsAdmin() {
                     leadToggles
                     isPrayerTeam={read.prayerTeamId === undefined ? undefined : read.prayerTeamId === selected.id}
                     carriesPermissions={read.permissionTeamIds?.includes(selected.id)}
-                    reread={pulls}
-                    onCountChange={refresh}
+                    pulls={pulls}
+                    onCountChange={reread}
                   />
                 </DetailPane>
               ) : null
             }
           />
         ) : null}
-        {read && group.isLeader ? (
+        {read && group.isLeader && !confirmed ? (
+          // The setting is changed from what it is now, so an earlier opening's copy never shows in it.
+          <View style={styles.section}>
+            <Text variant="heading">Serving emails</Text>
+            {stale === null ? (
+              <Loading rows={1} label="Loading the serving email setting" />
+            ) : (
+              <Failed what="the serving email setting" reference={stale} onRetry={() => void readNow()} />
+            )}
+          </View>
+        ) : null}
+        {read && group.isLeader && confirmed ? (
           <ServingEmails
             read={read}
-            onSaved={(result) => {
+            onSaved={(result, linkMode) => {
               setNotice(result);
-              // Replaces a read that started before the save and would put the old setting back.
-              if (result.ok) refresh();
+              if (!result.ok) return;
+              updateData((data) => ({ ...data, linkMode }));
+              reread();
             }}
           />
         ) : null}
@@ -267,7 +280,7 @@ export function TeamsAdmin() {
 }
 
 /** The group's serving email setting, which only leaders change. */
-function ServingEmails({ read, onSaved }: { read: ServingTeamsAdminRead; onSaved: (result: ServingWriteResult) => void }) {
+function ServingEmails({ read, onSaved }: { read: ServingTeamsAdminRead; onSaved: (result: ServingWriteResult, linkMode: NonNullable<ServingTeamsAdminRead["linkMode"]>) => void }) {
   const { viewer, group } = useGroup();
   const [saved, setSaved] = useState(read.linkMode);
   const [chosen, setChosen] = useState(read.linkMode);
@@ -289,8 +302,8 @@ function ServingEmails({ read, onSaved }: { read: ServingTeamsAdminRead; onSaved
       .servingSaveLinkMode(viewer, group.groupId, chosen)
       .catch(() => ({ ok: false, message: "Couldn't save the email setting. Try again." }));
     setBusy(false);
-    onSaved(result);
     if (result.ok) setSaved(chosen);
+    onSaved(result, chosen);
   }
 
   return (

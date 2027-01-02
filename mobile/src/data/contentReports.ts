@@ -76,9 +76,9 @@ export function createSupabaseContentReports(client: SupabaseClient): ContentRep
           .in("id", [...ids]),
         fetchHiddenPeople(client),
       ]);
-      if (error) throw new ReadError(logError("Blocked people names read failed", error, { route: ROUTE, step: "blocked_names" }));
+      if (error) throw new ReadError(logError("Blocked people names read failed", error, { route: ROUTE, step: "blocked_names" }), error);
       if (hidden.error) {
-        throw new ReadError(logError("Blocked people names read failed", hidden.error, { route: ROUTE, step: "hidden_group_people" }));
+        throw new ReadError(logError("Blocked people names read failed", hidden.error, { route: ROUTE, step: "hidden_group_people" }), hidden.error);
       }
       const people = fillPeople((data ?? []) as (NameParts & { id: string })[], ids, hiddenById(hidden.data));
       const names = new Map(people.map((row) => [row.id, row]));

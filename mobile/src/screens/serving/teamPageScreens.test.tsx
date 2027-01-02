@@ -7,6 +7,7 @@ import type { GroupMembership, Viewer } from "@/data/types";
 import { GroupContext } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { openAddress } from "@/shared/openWeb";
+import { pageMemory } from "@/shared/pageMemory";
 import type { TeamPageItem } from "@/shared/teamPage";
 
 import { pickPdf } from "./pickPdf";
@@ -31,6 +32,7 @@ jest.mock("expo-router", () => {
     },
   });
   return {
+    useFocusEffect: () => {},
     Stack: { Screen: ({ options }: { options: unknown }) => (mockScreen(options), null), Toolbar },
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useLocalSearchParams: () => mockParams,
@@ -138,11 +140,13 @@ describe("a team's About, links and PDFs", () => {
     expect(dimmed("team-about-edit")).toBe(true);
     expect(dimmed("team-add-link")).toBe(false);
     await screen.unmount();
+    pageMemory.clear();
     await section(true, { about: { text: "Hello" }, items: null });
     expect(screen.getByText("Couldn’t load the files and links. Try again.")).toBeTruthy();
     expect(dimmed("team-about-edit")).toBe(false);
     expect([dimmed("team-add-link"), dimmed("team-add-pdf")]).toEqual([true, true]);
     await screen.unmount();
+    pageMemory.clear();
     await section(false, { about: null, items: null });
     expect(screen.getByTestId("team-about-failed")).toBeTruthy();
     expect(screen.getByTestId("team-files-failed")).toBeTruthy();
@@ -202,7 +206,7 @@ describe("a team's About, links and PDFs", () => {
     await choose(1, FIRST, "Edit title");
     expect(mockPush).toHaveBeenCalledWith({
       pathname: "/g/g1/group/serving/team-item",
-      params: { teamId: "t1", kind: "title", itemId: "i1", title: "Slides" },
+      params: { teamId: "t1", kind: "title", itemId: "i1" },
     });
   });
 });
@@ -248,7 +252,7 @@ describe("Edit About", () => {
 describe("leaving a form", () => {
   it.each([
     ["About", { teamId: "t1" }, <TeamAboutForm key="about" />, "team-about-text"],
-    ["a title", { teamId: "t1", kind: "title", itemId: "i1", title: "Slides" }, <TeamItemForm key="item" />, "team-item-title"],
+    ["a title", { teamId: "t1", kind: "title", itemId: "i1" }, <TeamItemForm key="item" />, "team-item-title"],
   ])("closes at once with nothing typed, and asks before it drops %s", async (_what, params, form, field) => {
     mockParams = params;
     await within(form);
@@ -296,8 +300,23 @@ describe("the link, PDF and title forms", () => {
     expect(mockBack).not.toHaveBeenCalled();
   });
 
+  it("starts a title from what is stored now, and says so when it can't be read or is gone", async () => {
+    mockParams = { teamId: "t1", kind: "title", itemId: "i1" };
+    b.teamReading.mockResolvedValueOnce({ ...filled, items: null });
+    await within(<TeamItemForm />);
+    expect(await screen.findByText("Couldn’t load the files and links. Try again.")).toBeTruthy();
+    expect(screen.queryByTestId("team-item-title")).toBeNull();
+    b.teamReading.mockResolvedValue({ ...filled, items: [{ ...LINK, title: "New slides" }] });
+    await fireEvent.press(screen.getByText("Try again"));
+    expect((await screen.findByTestId("team-item-title")).props.value).toBe("New slides");
+    await screen.unmount();
+    b.teamReading.mockResolvedValue({ ...filled, items: [PDF] });
+    await within(<TeamItemForm />);
+    expect(await screen.findByText("This item has been deleted.")).toBeTruthy();
+  });
+
   it("changes only the title, up to 80 characters", async () => {
-    mockParams = { teamId: "t1", kind: "title", itemId: "i1", title: "Slides" };
+    mockParams = { teamId: "t1", kind: "title", itemId: "i1" };
     await within(<TeamItemForm />);
     expect(screen.queryByTestId("team-item-link")).toBeNull();
     expect(screen.queryByTestId("team-item-choose-pdf")).toBeNull();

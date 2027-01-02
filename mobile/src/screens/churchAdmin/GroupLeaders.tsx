@@ -1,7 +1,7 @@
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { Stack, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
@@ -11,6 +11,7 @@ import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { leaderCandidates, leadersOf, type Candidate, type LeaderPerson } from "@/shared/groupLeaders";
 import { displayName } from "@/shared/names";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
@@ -73,24 +74,14 @@ function Leaders({ groupId }: { groupId: string }) {
   const viewer = useViewer();
   const { reload: reloadMember } = useMember();
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad(
+    "groupLeaderRoster",
     () => backend.groupLeaderRoster(viewer, groupId),
     [groupId],
     ROUTE,
   );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
-  const shown = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current) again.current();
-      shown.current = true;
-    }, []),
-  );
 
   function remove(person: LeaderPerson) {
     const name = displayName(person);
@@ -106,7 +97,7 @@ function Leaders({ groupId }: { groupId: string }) {
             setBusy(false);
             setNotice(result.ok ? { ok: true, message: `${name} is no longer a leader.` } : { ok: false, message: result.message });
             if (result.ok && person.id === viewer.userId) reloadMember();
-            refresh();
+            reread();
           });
         },
       },

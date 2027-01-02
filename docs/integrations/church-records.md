@@ -734,8 +734,10 @@ T42-274. A church admin chooses **Live from your church's records** under
   showing none. The log line carries the error's kind only.
 - **Never cached.** The route answers `Cache-Control: private, no-store` and
   is dynamic, the browser fetches it with `cache: "no-store"`, and the
-  provider's requests are `no-store`. Nothing is kept server-side. Caching on
-  the person's device is T42-275, not built.
+  provider's requests are `no-store`. Nothing is kept server-side. The phone
+  app holds the details in memory with the page they are on, only while it is
+  open, and drops them at sign-out. Nothing is written to the phone's storage;
+  a copy kept there is T42-275, not built.
 - **Providers.** Live is the optional `live` capability of `RecordsProvider`
   (`RecordsLiveSource.details()`); shared code asks `liveSourceOf()` in
   `lib/integrations/records/providers.ts`, which also needs `copy`, since

@@ -60,7 +60,9 @@ function read({ on = study, date = {}, from = [], every = {}, asks = { questions
   return { event: on, groupName: "Group A", replies, hosts: { maker: null, makerShown: true, coHosts: [] }, access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false };
 }
 
-async function open(first: EventDetailRead, { then = first, everyDatePicked = 0 } = {}) {
+/** `then` is what is stored after a save; `opens` when fields open before it, which reads the event once more. */
+async function open(first: EventDetailRead, { then = first, everyDatePicked = 0, opens = false } = {}) {
+  if (opens) readEvent.mockResolvedValueOnce(first);
   readEvent.mockResolvedValueOnce(first).mockResolvedValue(then);
   await render(
     <GroupContext.Provider value={{ viewer, group }}>
@@ -227,7 +229,7 @@ describe("one date answered for every date", () => {
   });
 
   it("goes back to it when its own answer is cleared, as the event read again says", async () => {
-    await open(read({ date: { me: "no" }, every: { me: "yes" } }), { then: read({ date: { me: "yes" }, from: ["me"], every: { me: "yes" } }) });
+    await open(read({ date: { me: "no" }, every: { me: "yes" } }), { then: read({ date: { me: "yes" }, from: ["me"], every: { me: "yes" } }), opens: true });
     await press("Change answer");
     await press("Can’t go");
     expect(setHouseholdReply).toHaveBeenCalledWith(viewer, study, ["me"], null);

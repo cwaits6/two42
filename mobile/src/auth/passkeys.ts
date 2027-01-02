@@ -79,7 +79,9 @@ export function createPasskeyBackend(
 
     async state() {
       const { data, error } = await db.rpc("own_passkey_state");
-      if (error || !data) throw new ReadError(logError("Passkeys could not be read", error ?? { code: "no_rows" }, { route: LIST_ROUTE }));
+      if (error || !data) {
+        throw new ReadError(logError("Passkeys could not be read", error ?? { code: "no_rows" }, { route: LIST_ROUTE }), error);
+      }
       const state = data as {
         passkeys: { id: string; name: string | null; created_at: string; last_used_at: string | null; opens_backup: boolean }[];
         deleted_opens_backup: boolean;

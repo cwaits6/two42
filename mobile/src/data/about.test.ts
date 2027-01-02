@@ -77,7 +77,7 @@ describe("groupAbout", () => {
   it("fails without the summary or the list, and shows the page without the meeting line", async () => {
     await expect(groupAbout(read({ about_page: failed() }).client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
     await expect(groupAbout(read({ class_teachers: failed() }).client, viewer, "g1")).rejects.toBeInstanceOf(ReadError);
-    await expect(groupAbout(read({ groups: failed() }).client, viewer, "g1")).resolves.toMatchObject({ meeting: null });
+    await expect(groupAbout(read({ groups: failed() }).client, viewer, "g1")).resolves.toMatchObject({ meeting: null, unreadParts: ["meeting"] });
   });
 });
 

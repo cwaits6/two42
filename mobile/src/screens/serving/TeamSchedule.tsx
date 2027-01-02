@@ -11,7 +11,8 @@ import { ASK_TEAM } from "@/shared/emailTeam";
 import { formatServingDate, openDatesAfter } from "@/shared/servingDates";
 import { TEAM_NOTE_FAILED } from "@/shared/teamNote";
 import { TEAM_REQUEST_COPY } from "@/shared/teamRequests";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { curly } from "@/screens/calendar/curly";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
@@ -99,7 +100,7 @@ function OnDate({ label }: { label: string }) {
 export function TeamSchedule({
   teamId,
   onChanged,
-  reread = 0,
+  pulls = 0,
   onRefreshing,
   closes = false,
   onClosed,
@@ -107,7 +108,7 @@ export function TeamSchedule({
   teamId: string;
   onChanged?: () => void;
   /** The page's pull to refresh: the schedule reads again each time this changes. */
-  reread?: number;
+  pulls?: number;
   /** Told while that read is under way, for the page's own indicator. */
   onRefreshing?: (refreshing: boolean) => void;
   /** Opened by something that may be out of date, such as a notification: a page that is not open leaves at once. */
@@ -117,17 +118,13 @@ export function TeamSchedule({
 }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad(
+    "servingTeam",
     () => backend.servingTeam(viewer, group, teamId),
     [group.groupId, teamId],
     ROUTE,
   );
-  const pulled = useRef(reread);
-  useEffect(() => {
-    if (pulled.current === reread) return;
-    pulled.current = reread;
-    refresh();
-  });
+  useWhenChanged(pulls, refresh);
   const tell = useRef(onRefreshing);
   useEffect(() => {
     tell.current = onRefreshing;
@@ -153,39 +150,31 @@ export function TeamSchedule({
   // team's id decides who changes its roster, and a failed read leaves that to a leader.
   const manages = managesTeams(group);
   const manage = state.status === "ready" && !!state.data && (manages || state.data.membership?.is_leader === true);
-  const prayer = useLoad(
-    () => (manage ? backend.servingPrayerTeam(viewer, group).catch(() => undefined) : Promise.resolve(undefined)),
+  const prayer = useKeptLoad(
+    "servingPrayerTeam",
+    // Held in an object, so a group with no prayer team is remembered as an answer too.
+    async () => (manage ? { teamId: await backend.servingPrayerTeam(viewer, group) } : null),
     [group.groupId, teamId, manage],
     ROUTE,
   );
   // A failed read treats the team as one that gives permissions, which leaves its roster to a leader.
-  const permissionTeams = useLoad(
-    () => (manage ? backend.servingPermissionTeams(viewer, group).catch(() => undefined) : Promise.resolve(undefined)),
+  const permissionTeams = useKeptLoad(
+    "servingPermissionTeams",
+    async () => (manage ? backend.servingPermissionTeams(viewer, group) : null),
     [group.groupId, teamId, manage],
     ROUTE,
   );
-  // The id of the team's chat; a failed read shows no row, as an answer of none does.
-  const chat = useLoad(() => backend.teamChat(viewer, teamId).catch(() => null), [teamId], ROUTE);
-  const refreshChat = chat.refresh;
+  // The id of the team's chat; no row until a read answers with one.
+  const chat = useKeptLoad("teamChat", () => backend.teamChat(viewer, teamId), [teamId], ROUTE, { keepNone: true });
+  const refreshChat = chat.reread;
   // Read for everyone who can open the team: the server answers no note to those who may not see it.
-  const note = useLoad(
-    () =>
-      backend.servingTeamNote(viewer, group, teamId).then(
-        (sent) => ({ failed: false as const, sent }),
-        () => ({ failed: true as const, sent: null }),
-      ),
-    [group.groupId, teamId],
-    ROUTE,
-  );
-  const refreshNote = note.refresh;
-  const prayerPulled = useRef(reread);
-  const refreshPrayer = prayer.refresh;
-  const refreshPermissionTeams = permissionTeams.refresh;
-  useEffect(() => {
-    if (prayerPulled.current === reread) return;
-    prayerPulled.current = reread;
-    refreshPrayer();
-    refreshPermissionTeams();
+  const note = useKeptLoad("servingTeamNote", () => backend.servingTeamNote(viewer, group, teamId), [group.groupId, teamId], ROUTE, {
+    keepNone: true,
+  });
+  const refreshNote = note.reread;
+  useWhenChanged(pulls, () => {
+    prayer.reread();
+    permissionTeams.reread();
     refreshChat();
     refreshNote();
   });
@@ -198,15 +187,15 @@ export function TeamSchedule({
       // An answer with no words is confirmed by what the page shows next.
       setNotice(left.message ? left : null);
       if (!left.ok) return;
-      refresh();
+      reread();
       refreshChat();
       refreshNote();
-    }, [refresh, refreshChat, refreshNote]),
+    }, [reread, refreshChat, refreshNote]),
   );
 
   function landed(result: ServingWriteResult) {
     setNotice(result.message ? result : null);
-    refresh();
+    reread();
     publishServingChange();
     onChanged?.();
   }
@@ -247,9 +236,9 @@ export function TeamSchedule({
   // The dates, the note sent with them and the past dates, for the people who see them while sign-ups are on.
   const showDates = page.signUpsOn && page.showDates;
   const sheet = `/g/${group.groupId}/group/serving/sign-up` as Href;
-  const prayerTeamId = prayer.state.status === "ready" ? prayer.state.data : undefined;
-  const permissionTeamIds = permissionTeams.state.status === "ready" ? permissionTeams.state.data : undefined;
-  const rosterRead = prayer.state.status === "ready" && permissionTeams.state.status === "ready";
+  const prayerTeamId = prayer.state.status === "ready" ? prayer.state.data?.teamId : undefined;
+  const permissionTeamIds = permissionTeams.state.status === "ready" ? (permissionTeams.state.data ?? undefined) : undefined;
+  const rosterRead = prayer.state.status !== "loading" && permissionTeams.state.status !== "loading";
   const tools = teamPageTools({
     isLeader: group.isLeader,
     managesTeams: manages,
@@ -266,7 +255,6 @@ export function TeamSchedule({
   const emailTeam = () => router.push({ pathname: `/g/${group.groupId}/group/serving/email`, params: { teamId } } as Href);
   const chatId = chat.state.status === "ready" ? chat.state.data : null;
   const teamNote = note.state.status === "ready" ? note.state.data : null;
-  const common = { teamId, today: read.today, userId: viewer.userId };
 
   async function ask() {
     cancelled.current = null;
@@ -292,20 +280,13 @@ export function TeamSchedule({
       );
       return;
     }
-    sheetRequest.set({ kind: "signUp", date: row.date, spouse: read.spouse, extraDates, ...common });
+    sheetRequest.set({ kind: "signUp", teamId, date: row.date });
     router.push(sheet);
   }
 
   function change(row: ScheduleRow) {
     if (!row.entry || !read.spouse) return;
-    sheetRequest.set({
-      kind: "change",
-      signupId: row.entry.id,
-      date: row.date,
-      spouse: read.spouse,
-      attendeeIds: row.entry.attendeeIds,
-      ...common,
-    });
+    sheetRequest.set({ kind: "change", teamId, date: row.date });
     router.push(sheet);
   }
 
@@ -473,14 +454,14 @@ export function TeamSchedule({
         </View>
       ) : null}
       <Notice result={notice} />
-      {page.canAnswer ? <TeamRequests teamId={teamId} today={read.today} reread={reread} onAnswered={landed} /> : null}
+      {page.canAnswer ? <TeamRequests teamId={teamId} today={read.today} pulls={pulls} onAnswered={landed} /> : null}
       {page.request ? (
         <AskToJoin waiting={page.request === "sent"} busy={busy} onAsk={() => void ask()} onCancel={() => void cancelRequest()} />
       ) : null}
       {!page.signUpsOn && page.canManage ? (
         <Empty message={SIGN_UPS_OFF} action={{ label: "Team settings", onPress: teamSettings }} />
       ) : null}
-      {showDates && teamNote?.failed ? (
+      {showDates && note.state.status === "failed" ? (
         <Card accessibilityRole="alert" testID="team-note-failed">
           <Text variant="callout" color={colors.muted}>
             {curly(TEAM_NOTE_FAILED)}
@@ -488,11 +469,11 @@ export function TeamSchedule({
           <Button kind="secondary" label="Try again" onPress={note.reload} />
         </Card>
       ) : null}
-      {showDates && teamNote?.sent ? (
+      {showDates && teamNote ? (
         <Card testID="team-note">
-          <Text variant="heading">{teamNote.sent.heading}</Text>
-          <Text variant="callout" color={colors.muted}>{`Sent ${formatServingDate(teamNote.sent.sentOn, read.today)}`}</Text>
-          <Text variant="body">{teamNote.sent.note}</Text>
+          <Text variant="heading">{teamNote.heading}</Text>
+          <Text variant="callout" color={colors.muted}>{`Sent ${formatServingDate(teamNote.sentOn, read.today)}`}</Text>
+          <Text variant="body">{teamNote.note}</Text>
         </Card>
       ) : null}
       {showDates && page.months.length === 0 ? <Empty message="No dates to sign up for." /> : null}
@@ -512,7 +493,7 @@ export function TeamSchedule({
             </View>
           ))
         : null}
-      <TeamReading teamId={teamId} canEdit={page.canManage} reread={reread} onChanged={refresh} />
+      <TeamReading teamId={teamId} canEdit={page.canManage} pulls={pulls} onChanged={reread} />
       {page.canManage && rosterRead && tools.noRosterLine ? (
         <Text variant="callout" color={colors.muted}>
           {tools.noRosterLine}
@@ -526,11 +507,11 @@ export function TeamSchedule({
           isPrayerTeam={prayerTeamId === undefined ? undefined : prayerTeamId === teamId}
           carriesPermissions={permissionTeamIds?.includes(teamId)}
           askSpouse
-          reread={reread}
+          pulls={pulls}
         />
       ) : null}
       {!page.canManage || (rosterRead && !tools.canManageRoster) ? (
-        <TeamPeopleSection teamId={teamId} reread={reread} />
+        <TeamPeopleSection teamId={teamId} pulls={pulls} />
       ) : null}
       {showDates ? <History history={page.history} /> : null}
     </>

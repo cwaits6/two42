@@ -1,5 +1,5 @@
 import { Redirect, Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, Platform, Share, StyleSheet, View } from "react-native";
 
 import type { InviteLink } from "@/data/peopleBackend";
@@ -9,7 +9,7 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { ASK_FIRST_HELP, ASK_FIRST_LABEL, ASK_FIRST_TAG, INVITE_STATUS_LABELS } from "@/shared/invites";
 import { EMPTY_TEXT } from "@/shared/inviteLinksCopy";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -34,7 +34,8 @@ export function InviteLinks() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const allowed = managesMembers(group);
-  const { state, reload, refresh, refreshing, updateData } = useLoad(
+  const { state, reload, refresh, refreshing, updateData, reread } = useKeptLoad(
+    "inviteLinks",
     () => backend.inviteLinks(viewer, group.groupId),
     [group.groupId],
     ROUTE,
@@ -43,15 +44,12 @@ export function InviteLinks() {
   const [revoking, setRevoking] = useState<string | null>(null);
   const [changing, setChanging] = useState<string | null>(null);
 
-  // A link added in the form shows its notice here once the form closes, and the list reads again.
-  const seen = useRef(false);
+  // A link added in the form shows its notice here once the form closes.
   useFocusEffect(
     useCallback(() => {
       const added = inviteAdded.take();
       if (added) setNotice({ ok: true, message: added });
-      if (seen.current) refresh();
-      seen.current = true;
-    }, [refresh]),
+    }, []),
   );
 
   async function share(invite: InviteLink) {
@@ -77,7 +75,7 @@ export function InviteLinks() {
       setNotice({ ok: true, message: "Link updated." });
     } else {
       setNotice({ ok: false, message: result.message });
-      refresh();
+      reread();
     }
   }
 
@@ -104,7 +102,7 @@ export function InviteLinks() {
               // A failure can come after the revoke itself was saved, so the list reads again.
               setNotice({ ok: false, message: result.message });
             }
-            refresh();
+            reread();
           },
         },
       ],

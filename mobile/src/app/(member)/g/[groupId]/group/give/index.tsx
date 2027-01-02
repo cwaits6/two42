@@ -9,7 +9,7 @@ import { HiddenFunds } from "@/screens/give/HiddenFunds";
 import { GiveFundCard } from "@/screens/GiveFundCard";
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { useToolbarIcon } from "@/ui/Icon";
@@ -33,12 +33,13 @@ export default function Give() {
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, refresh, refreshing, reload } = useLoad(
+  const { state, refresh, refreshing, reload, reread } = useKeptLoad(
+    "give",
     () => backend.give(viewer, group),
     [group.groupId],
     "/g/[groupId]/group/give",
   );
-  const notice = useFundWrites(group.groupId, refresh);
+  const notice = useFundWrites(group.groupId, reread);
   const form = `/g/${group.groupId}/group/give/fund`;
   const addFund = () => router.push(form as Href);
   const editFund = (id: string) => router.push({ pathname: form, params: { id } } as Href);

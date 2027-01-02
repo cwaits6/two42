@@ -64,6 +64,17 @@ describe("an event whose access check fails", () => {
     const detail = await backend.event(viewer, "g1", "e1", null);
     expect(detail?.event.id).toBe("e1");
     expect(detail?.access).toEqual({ canEdit: false, canDelete: false });
+    expect(detail?.unreadParts).toEqual(["access"]);
+  });
+
+  it("names nothing to keep when the server refuses the check", async () => {
+    const refused: Result = { data: null, error: { code: "42501" } };
+    const backend = createSupabaseBackend(
+      stubClient({ events: ok(event), groups: ok({ name: "Tuesday group" }), rsvps: ok([]), can_manage_event: refused, can_delete_event: ok(true) }),
+    );
+    const detail = await backend.event(viewer, "g1", "e1", null);
+    expect(detail?.access).toEqual({ canEdit: false, canDelete: false });
+    expect(detail).not.toHaveProperty("unreadParts");
   });
 });
 
@@ -163,6 +174,7 @@ describe("labels that can't be read", () => {
     expect(await backend.event(viewer, "g1", "e1", null)).toEqual({
       event: { ...event, is_rsvp_enabled: false },
       groupName: "",
+      unreadParts: ["groupName"],
       replies: null,
       hasDateToCome: true,
       removed: false,

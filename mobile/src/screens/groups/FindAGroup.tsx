@@ -7,7 +7,7 @@ import { backend } from "@/services";
 import type { CreationAction } from "@/shared/groupCreation";
 import { colorOrDefault, groupInitials } from "@/shared/groups";
 import { discoveryRowSubtitle, joinRowState, type DiscoverableGroup } from "@/shared/joining";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -83,7 +83,7 @@ export function FindAGroup({
   const viewer = useViewer();
   const { reload: reloadMemberships } = useMember();
   const router = useRouter();
-  const { state, reload, refresh, refreshing, updateData } = useLoad(() => backend.findAGroup(viewer), [viewer.userId], ROUTE);
+  const { state, reload, refresh, refreshing, updateData, reread } = useKeptLoad("findAGroup", () => backend.findAGroup(viewer), [viewer.userId], ROUTE);
   const [joining, setJoining] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -94,10 +94,9 @@ export function FindAGroup({
       if (seen.current) {
         const left = groupNotice.take();
         if (left) setNotice(left);
-        refresh();
       }
       seen.current = true;
-    }, [refresh]),
+    }, []),
   );
 
   async function join(row: DiscoverableGroup) {
@@ -113,7 +112,7 @@ export function FindAGroup({
     updateData((found) => ({ ...found, groups: found.groups.map((g) => (g.id === row.id ? joinedRow(g, result.outcome) : g)) }));
     setJoining(null);
     setNotice({ text: joinedMessage(result.outcome, row.name), failed: false });
-    refresh();
+    reread();
     // Switch group and the tabs read the member's groups, so a group joined here is in them at once.
     if (result.outcome === "joined") reloadMemberships();
   }

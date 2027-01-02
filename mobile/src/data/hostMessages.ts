@@ -41,7 +41,7 @@ const isCount = (value: unknown): value is number => typeof value === "number";
 export function createSupabaseHostMessages(client: SupabaseClient): HostMessagesBackend {
   async function read<T>(step: string, args?: Record<string, unknown>): Promise<T> {
     const { data, error } = await client.rpc(step, args);
-    if (error) throw new ReadError(logError("Messages from hosts read failed", error, { route: ROUTE, step }));
+    if (error) throw new ReadError(logError("Messages from hosts read failed", error, { route: ROUTE, step }), error);
     return data as T;
   }
 
@@ -49,7 +49,7 @@ export function createSupabaseHostMessages(client: SupabaseClient): HostMessages
     async hostMessageCount(eventId, date, choice) {
       const step = "event_message_count";
       const rows = await read<MessageCount[] | null>(step, { _event_id: eventId, _date: date, _choice: choice });
-      if (!rows?.[0]) throw new ReadError(logError("Message count was empty", { code: "no_rows" }, { route: ROUTE, step }));
+      if (!rows?.[0]) throw new ReadError(logError("Message count was empty", { code: "no_rows" }, { route: ROUTE, step }), { code: "no_rows" });
       return rows[0];
     },
 

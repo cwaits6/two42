@@ -166,8 +166,11 @@ export function useAnswerDraft({
     /** Whose food needs and choices the fields ask for. */
     describing,
     folded,
-    /** Whether the fields show: once an answer is picked, and for someone back for words they wrote without one. */
-    fieldsOpen: on && !folded && chosenIds.length > 0 && (!!status || (open === true && hasOwnWords(own))),
+    /**
+     * Whether the fields show: once an answer is picked, and for someone back for words they wrote without
+     * one. A pick keeps them when a new read asks for nothing any more, since only their Save stores it.
+     */
+    fieldsOpen: (on || picked !== null) && !folded && chosenIds.length > 0 && (!!status || (open === true && hasOwnWords(own))),
     asks,
     /** What this form asks with Going. */
     settings: asked,

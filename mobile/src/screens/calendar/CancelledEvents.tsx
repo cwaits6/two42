@@ -11,7 +11,7 @@ import {
   NO_CANCELLED_EVENTS,
   type CancelledEventRow,
 } from "@/shared/cancelled";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { dayKey, localToUTCISO } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -35,12 +35,13 @@ export function cancelledEventHref(routeGroupId: string, row: CancelledEventRow,
 export function CancelledEvents({ all }: { all: boolean }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh } = useLoad(
+  const { state, reload, reread } = useKeptLoad(
+    "cancelledEvents",
     () => backend.cancelledEvents(viewer, all ? null : group.groupId),
-    [group.groupId, all],
+    [viewer.userId, all ? "all" : group.groupId],
     "/g/[groupId]/calendar",
   );
-  useEventChanges(() => refresh());
+  useEventChanges(reread);
   const zone = viewer.timeZone;
 
   return (

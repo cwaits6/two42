@@ -5,7 +5,7 @@ import { backend } from "@/services";
 import { monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
@@ -18,7 +18,8 @@ import { Text } from "@/ui/Text";
 export default function PendingProfile() {
   const colors = useColors();
   const { viewer } = useMember();
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing } = useKeptLoad(
+    "pendingProfile",
     async () => (viewer ? backend.ownProfile(viewer) : null),
     [viewer?.userId],
     "/pending-profile",

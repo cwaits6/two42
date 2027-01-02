@@ -8,7 +8,7 @@ import type { Viewer } from "@/data/types";
 import { logError } from "@/log";
 import { Failure } from "@/screens/messages/backup/Page";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { formatInZone } from "@/shared/zone";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -30,7 +30,8 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
     const [found, backupHere] = await Promise.all([backend.passkeys.state(), backend.backupOnHere(viewer)]);
     return { ...found, backupHere: backupHere === true };
   };
-  const { state, reload, refresh, refreshing, updateData } = useLoad(
+  const { state, reload, refresh, refreshing, updateData } = useKeptLoad(
+    "passkeys",
     async () => {
       const ready = await backend.passkeys.ready();
       // No answer isn't "off": a dropped connection must not send the person away from what is on screen.

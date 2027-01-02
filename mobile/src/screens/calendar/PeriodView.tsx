@@ -7,7 +7,7 @@ import { GroupContext, useGroup } from "@/member/GroupContext";
 import { EventDetail } from "@/screens/EventDetail";
 import { EventRow } from "@/screens/EventRow";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { DetailPane, ListDetail } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
@@ -53,13 +53,14 @@ export function PeriodView({
   const period = unit === "month" ? monthPeriod(anchor, today, firstDay) : weekPeriod(anchor, today, firstDay);
   const from = period.from.toISOString();
 
-  const { state, refresh, refreshing, reload } = useLoad(
+  const { state, refresh, refreshing, reload, reread } = useKeptLoad(
+    "calendarPeriod",
     () => readBetweenAcross(backend, viewer, groups, period.from, period.to),
     [groups.map((g) => g.groupId).join(","), unit, from],
     "/g/[groupId]/calendar",
   );
   // An event added, saved or deleted on this phone changes the dates shown.
-  useEventChanges(() => refresh());
+  useEventChanges(reread);
   const byDay = useMemo(
     () =>
       state.status === "ready"

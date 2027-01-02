@@ -1,7 +1,7 @@
 import type { MemberDates } from "@/shared/memberSince";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 
 const NONE: Record<string, MemberDates> = {};
 
@@ -11,7 +11,8 @@ const NONE: Record<string, MemberDates> = {};
  */
 export function useGroupDates(groupId: string | null) {
   const { viewer } = useGroup();
-  const { state, refresh } = useLoad<Record<string, MemberDates>>(
+  const { state, refresh } = useKeptLoad<Record<string, MemberDates>>(
+    "groupDates",
     () => (groupId ? backend.groupDates(viewer, groupId) : Promise.resolve(NONE)),
     [viewer.orgId, groupId],
     "/g/[groupId]/directory",

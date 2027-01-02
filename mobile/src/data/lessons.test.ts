@@ -115,7 +115,7 @@ describe("readLesson", () => {
 
   it("still shows the lesson when its series can't be read", async () => {
     const { client } = stubClient({ lectures: [ok(lesson), failed], lecture_series: [failed] });
-    expect(await readLesson(client, viewer, "g1", "l1")).toEqual({ lesson, series: null, inSeries: [] });
+    expect(await readLesson(client, viewer, "g1", "l1")).toEqual({ lesson, series: null, inSeries: [], unreadParts: ["series", "inSeries"] });
     expect(logWarn).toHaveBeenCalledTimes(2);
   });
 });
@@ -156,6 +156,6 @@ describe("readSeries", () => {
 
   it("keeps the series, with the reference to show, when only its lessons can't be read", async () => {
     const { client } = stubClient({ lecture_series: [ok(series)], lectures: [failed] });
-    expect(await readSeries(client, viewer, "g1", "s1")).toEqual({ series, lessons: null, lessonsReference: "TESTREF1" });
+    expect(await readSeries(client, viewer, "g1", "s1")).toEqual({ series, lessons: null, lessonsReference: "TESTREF1", unreadParts: ["lessons", "lessonsReference"] });
   });
 });

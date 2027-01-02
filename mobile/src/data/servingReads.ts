@@ -6,8 +6,9 @@ import { servingCards, teamCoverage, type ServingCard, type ServingSignupRow, ty
 import { DEFAULT_TEAM_DATES, SIGNUP_SETTINGS_SELECT, teamServiceDates, todayIn } from "@/shared/servingDates";
 import { spouseFirstName } from "@/shared/servingDisplay";
 import type { TeamAccess } from "@/shared/teamRequests";
+import type { PartRead } from "@/shared/unreadParts";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import { fetchHiddenPeople, fillPerson, hiddenById, type HiddenById } from "./hiddenPeople";
 import {
   type ServingIndexRead,
@@ -41,7 +42,7 @@ export function isCoupleMember(p: { family_id: string | null; relationship: stri
 }
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 type RosterRow = {
@@ -79,15 +80,12 @@ function signup(row: SignupRow, hidden: HiddenById): ServingSignup {
 }
 
 /**
- * Whether the group's menu shows Serving, which the server decides. A failed
- * read answers no: the row is an entry point, never a reason to fail the Group tab.
+ * Whether the group's menu shows Serving, which the server decides. The Group tab
+ * reads this on its own, so a failed read costs at most this row.
  */
 export async function servingOffered(client: SupabaseClient, _viewer: Viewer, group: GroupMembership): Promise<boolean> {
   const { data, error } = await client.rpc("serving_menu_groups");
-  if (error) {
-    logWarn("Serving row read failed", error, { route: "/g/[groupId]/group", step: "serving_menu_groups" });
-    return false;
-  }
+  if (error) throw new ReadError(logWarn("Serving row read failed", error, { route: "/g/[groupId]/group", step: "serving_menu_groups" }), error);
   return ((data ?? []) as string[]).includes(group.groupId);
 }
 
@@ -180,8 +178,8 @@ export async function findSpouse(
   viewer: Viewer,
   self: { family_id: string | null; relationship: string | null },
   teamId: string,
-): Promise<{ id: string; name: string } | null> {
-  if (!isCoupleMember(self)) return null;
+): Promise<{ spouse: { id: string; name: string } | null } & PartRead> {
+  if (!isCoupleMember(self)) return { spouse: null };
   const { data, error } = await client
     .from("team_members")
     .select(`profiles!inner(${PERSON_COLUMNS})`)
@@ -194,10 +192,10 @@ export async function findSpouse(
     .maybeSingle();
   if (error) {
     logWarn("Serving spouse read failed", error, { route: TEAM_ROUTE, step: "spouse" });
-    return null;
+    return { spouse: null, ...unreadParts([error, "spouse"]) };
   }
   const spouse = (data as { profiles: ServingPerson | null } | null)?.profiles;
-  return spouse ? { id: spouse.id, name: spouseFirstName(spouse) } : null;
+  return { spouse: spouse ? { id: spouse.id, name: spouseFirstName(spouse) } : null };
 }
 
 export async function readServingTeam(
@@ -251,7 +249,7 @@ export async function readServingTeam(
   // The server gives a team's dates only to the people who see them, so nobody else asks.
   const seesDates = access.sees_dates;
   const noRows = Promise.resolve({ data: [], error: null });
-  const [signups, past, spouse, hiddenPeople] = await Promise.all([
+  const [signups, past, foundSpouse, hiddenPeople] = await Promise.all([
     seesDates && dates.length > 0
       ? fetchAll((from, to) =>
           client
@@ -278,7 +276,7 @@ export async function readServingTeam(
             .range(from, to),
         )
       : noRows,
-    seesDates ? findSpouse(client, viewer, ownHousehold, teamId) : Promise.resolve(null),
+    seesDates ? findSpouse(client, viewer, ownHousehold, teamId) : Promise.resolve({ spouse: null }),
     fetchHiddenPeople(client),
   ]);
   if (signups.error) fail("Serving schedule read failed", signups.error, TEAM_ROUTE, "serving_signups");
@@ -296,7 +294,7 @@ export async function readServingTeam(
     signups: ((signups.data ?? []) as unknown as SignupRow[]).map((row) => signup(row, hidden)),
     past: ((past.data ?? []) as unknown as SignupRow[]).map((row) => signup(row, hidden)),
     self: ownHousehold,
-    spouse,
+    ...foundSpouse,
   };
 }
 

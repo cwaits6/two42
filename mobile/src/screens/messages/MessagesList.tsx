@@ -1,12 +1,12 @@
-import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useRouter, type Href } from "expo-router";
+import { useEffect } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 
 import type { ConversationRow } from "@/data/messages/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { useStore } from "@/shared/store";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, MIN_TARGET, radius, READABLE_WIDTH, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -39,25 +39,14 @@ export function MessagesList() {
   const backup = useBackupPrompt(viewer, setup.state.status === "ready");
   // The list waits for a restore, so conversations aren't read before their history is back.
   const ready = setup.state.status === "ready" && backup.prompt === "none";
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad(
+    "conversations",
     () => (ready ? backend.conversations(viewer) : Promise.resolve(null)),
     [viewer.userId, ready],
     ROUTE,
   );
 
-  const latestRefresh = useRef(refresh);
-  useEffect(() => {
-    latestRefresh.current = refresh;
-  });
-  useEffect(() => messagesChanged.subscribe(() => latestRefresh.current()), []);
-  // A conversation read or started on another screen changes its row here.
-  const seen = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (seen.current) latestRefresh.current();
-      seen.current = true;
-    }, []),
-  );
+  useEffect(() => messagesChanged.subscribe(reread), [reread]);
 
   const base = `/g/${group.groupId}/messages`;
   const startNew = () => router.push(`${base}/new` as Href);

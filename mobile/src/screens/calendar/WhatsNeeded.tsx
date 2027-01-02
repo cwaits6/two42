@@ -22,7 +22,7 @@ import {
   takeOffLabel,
   type EventItem,
 } from "@/shared/eventItems";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, radius, space } from "@/theme/tokens";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Button } from "@/ui/Button";
@@ -45,15 +45,15 @@ const about = (label: string, ...what: string[]) => [label, ...what].join(", ");
 export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; date: string; /** The date as the page names it. */ dateLabel: string }) {
   const router = useRouter();
   const wide = useWide();
-  const { state, reload, refresh, updateData } = useLoad(() => backend.eventItems(eventId, date), [eventId, date], "/g/[groupId]/calendar/[id]");
+  const { state, reload, updateData, reread } = useKeptLoad("eventItems", () => backend.eventItems(eventId, date), [eventId, date], "/g/[groupId]/calendar/[id]");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   // The switch as tapped, while its save is on the way.
   const [tapped, setTapped] = useState<boolean | null>(null);
-  useItemChanges(eventId, date, refresh);
+  useItemChanges(eventId, date, reread);
   // A Can't go takes the person's sign-ups off the date.
   useReplyChanges((change) => {
-    if (change.eventId === eventId && (change.date === null || change.date === date)) refresh();
+    if (change.eventId === eventId && (change.date === null || change.date === date)) reread();
   });
 
   if (state.status === "failed") return <Failed what="the list" reference={state.reference} onRetry={reload} />;
@@ -71,7 +71,7 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
     const result = await save().catch((): WriteResult => ({ ok: false, message: ITEMS_COPY.saveFailed }));
     setBusy(false);
     if (!result.ok) setFailure(result.message);
-    refresh();
+    reread();
   }
 
   function open(params: Record<string, string>, pathname = "/event-item") {
@@ -86,7 +86,7 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
     const count = await backend.itemSignUpCount(item.id, date, everyDate).catch(() => null);
     if (count === null) {
       setFailure(ITEMS_COPY.saveFailed);
-      refresh();
+      reread();
       return;
     }
     const text = count > seen ? deleteConfirmText(count, everyDate) : null;
@@ -119,7 +119,7 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
     if (result.ok) updateData((data) => data && { ...data, members_add_items: on });
     else setFailure(result.message);
     setTapped(null);
-    refresh();
+    reread();
   }
 
   return (

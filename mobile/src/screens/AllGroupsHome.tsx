@@ -5,12 +5,12 @@ import { StyleSheet, View } from "react-native";
 import type { Event, GroupMembership } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
-import { countsLine, nextLine, readAllGroupsHome, type GroupCounts } from "@/member/allGroupsHome";
+import { countsLine, keepCounts, nextLine, readAllGroupsHome, type GroupCounts } from "@/member/allGroupsHome";
 import { activeGroup, backend } from "@/services";
 import { greeting } from "@/shared/format";
 import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -81,13 +81,15 @@ export function AllGroupsHome() {
   const { groups } = useMember();
   const router = useRouter();
   const base = `/g/${routeGroup.groupId}`;
-  const { state, refresh, refreshing, reload } = useLoad(
+  const { state, refresh, refreshing, reload, reread } = useKeptLoad(
+    "allGroupsHome",
     () => readAllGroupsHome(backend, viewer, groups),
     [viewer.userId, groups.map((g) => [g.groupId, g.name, g.color, g.isLeader].join(":")).join(",")],
     "/g/[groupId]",
+    { merge: keepCounts },
   );
   // An event cancelled, restored or changed on this phone changes the cards and the week.
-  useEventChanges(() => refresh());
+  useEventChanges(reread);
   const data = state.status === "ready" ? state.data : null;
   const zone = viewer.timeZone;
   const name = viewer.preferredName || viewer.firstName;

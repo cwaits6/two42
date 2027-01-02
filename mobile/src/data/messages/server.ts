@@ -86,8 +86,8 @@ export type MessagesServer = {
   startDirect(otherId: string): Promise<string | null>;
   startChat(memberIds: string[]): Promise<string | null>;
   leave(conversationId: string): Promise<boolean>;
-  /** The person's own mute of the conversation; null when it couldn't be read. */
-  muted(conversationId: string, profileId: string): Promise<boolean | null>;
+  /** The person's own mute of the conversation. Throws ReadError when it couldn't be read. */
+  muted(conversationId: string, profileId: string): Promise<boolean>;
   /** `own`: a shared chat, where the person's row may not exist yet and is theirs to make. */
   setMuted(conversationId: string, profileId: string, muted: boolean, own?: boolean): Promise<boolean>;
   registerDevice(deviceId: string, credentialKey: Uint8Array): Promise<boolean>;
@@ -549,8 +549,7 @@ export function createMessagesServer(client: SupabaseClient): MessagesServer {
         .eq("profile_id", profileId)
         .maybeSingle();
       if (error) {
-        warn("Mute read failed", error, "conversation_members");
-        return null;
+        throw new ReadError(warn("Mute read failed", error, "conversation_members"), error);
       }
       return (data as { muted?: boolean } | null)?.muted === true;
     },

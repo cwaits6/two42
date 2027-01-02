@@ -33,7 +33,7 @@ type Result<T> = { data: T[] | null; error: unknown };
 
 /** The rows of a read, or a ReadError logged under the table it failed on. */
 function rows<T>(result: Result<unknown>, step: string, route = ROUTE): T[] {
-  if (result.error) throw new ReadError(logError("Supper club read failed", result.error, { route, step }));
+  if (result.error) throw new ReadError(logError("Supper club read failed", result.error, { route, step }), result.error);
   return (result.data ?? []) as T[];
 }
 
@@ -80,10 +80,7 @@ export async function supperClubEnabled(client: SupabaseClient, viewer: Viewer, 
     .eq("org_id", viewer.orgId)
     .eq("group_id", groupId)
     .maybeSingle();
-  if (error) {
-    logError("Supper club setting read failed", error, { route: "/g/[groupId]/group", step: "group_settings" });
-    return false;
-  }
+  if (error) throw new ReadError(logError("Supper club setting read failed", error, { route: "/g/[groupId]/group", step: "group_settings" }), error);
   return data?.supper_club_enabled === true;
 }
 

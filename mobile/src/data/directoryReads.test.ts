@@ -125,14 +125,14 @@ describe("the directory read", () => {
     const { client } = stubClient(tables({ organizations: failed }));
     const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
     expect(read.people).toHaveLength(2);
-    expect(read).toMatchObject({ orgVisible: false, discoveryOn: false, orgName: "two42" });
+    expect(read).toMatchObject({ orgVisible: false, discoveryOn: false, orgName: "two42", unreadParts: ["orgVisible", "discoveryOn", "orgName"] });
   });
 
   it("still shows the directory, with no household of the member's own, when their profile can't be read", async () => {
     const { client } = stubClient(tables({ profiles: failed }));
     const read = await createSupabaseBackend(client).directory(viewer, ["g1"]);
     expect(read.people).toHaveLength(2);
-    expect(read.viewerFamilyId).toBeNull();
+    expect(read).toMatchObject({ viewerFamilyId: null, unreadParts: ["viewerFamilyId"] });
   });
 
   it("fails when the people, households or rosters can't be read", async () => {

@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { ChatPerson, ConversationView, OpenConversation } from "@/data/messages/types";
@@ -7,6 +7,7 @@ import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
 import { displayName, initials } from "@/shared/names";
 import { useStore } from "@/shared/store";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
 import { Icon } from "@/ui/Icon";
@@ -14,8 +15,11 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 import { showActionSheet } from "@/ui/actionSheet";
 
+import { conversationKey, keptConversations } from "./keptConversations";
 import { markMessagesChanged } from "./messagesState";
 import { nameInitials } from "./people";
+
+const ROUTE = "/g/[groupId]/messages/[id]/details";
 
 const LEAVE_FAILED = "Couldn’t leave the chat. Check your connection and try again.";
 const MUTE_FAILED = "Couldn’t save. Check your connection and try again.";
@@ -67,21 +71,10 @@ export function ChatDetails({
       };
     }, []),
   );
-  // Null until read, and when the read failed: the row waits rather than guess.
-  const [muted, setMuted] = useState<boolean | null>(null);
+  // Null until a read has answered: the row waits rather than guess.
+  const mutedRead = useKeptLoad("conversationMuted", () => backend.conversationMuted(viewer, view.id), [viewer.userId, view.id], ROUTE);
+  const muted = mutedRead.state.status === "ready" ? mutedRead.state.data : null;
   const [muting, setMuting] = useState(false);
-  useEffect(() => {
-    let live = true;
-    backend
-      .conversationMuted(viewer, view.id)
-      .then((read) => {
-        if (live) setMuted(read);
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [viewer, view.id]);
 
   // State updates only after a render, so a second press in the same frame still sees muting false.
   const muteSending = useRef(false);
@@ -92,7 +85,7 @@ export function ChatDetails({
     const result = await backend.muteConversation(viewer, view.id, next).catch(() => ({ ok: false as const, message: MUTE_FAILED }));
     muteSending.current = false;
     setMuting(false);
-    if (result.ok) setMuted(next);
+    if (result.ok) mutedRead.updateData(() => next);
     else if (focused.current) Alert.alert("Not saved", result.message);
   }
 
@@ -106,6 +99,7 @@ export function ChatDetails({
       if (focused.current) Alert.alert("Still in the chat", result.message);
       return;
     }
+    keptConversations.drop(conversationKey(viewer.userId, view.id));
     markMessagesChanged();
     if (focused.current) onLeft();
   }

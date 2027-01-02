@@ -138,9 +138,9 @@ describe("suggested children", () => {
     ]);
   });
 
-  it("offers none when they can't be read", async () => {
+  it("gives no answer when they can't be read", async () => {
     const { client } = recordingClient({ records_child_suggestions: refused });
-    await expect(readSuggestedChildren(client, viewer, HOUSEHOLD)).resolves.toEqual([]);
+    await expect(readSuggestedChildren(client, viewer, HOUSEHOLD)).rejects.toMatchObject({ refused: true });
   });
 
   it.each(["records_add_suggested_child", "records_dismiss_suggested_child"] as const)("%s names the suggestion", async (rpc) => {

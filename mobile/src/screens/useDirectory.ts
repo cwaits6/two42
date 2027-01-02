@@ -7,7 +7,7 @@ import { useMember } from "@/member/MemberContext";
 import { backend } from "@/services";
 import type { HideableField, LiveDirectoryOn } from "@/shared/livePlan";
 import { createStore, useStore } from "@/shared/store";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 
 import { withHidden } from "./liveHidden";
 import { mergeDirectory, type Directory } from "./mergeDirectory";
@@ -34,11 +34,14 @@ const liveChanges = createStore<{ field: HideableField; hidden: boolean } | null
  * never hold the list back.
  */
 export function useDirectory(route: string) {
-  const { viewer, group } = useGroup();
+  const { viewer } = useGroup();
   const { groups } = useMember();
   const groupIds = groups.map((g) => g.groupId);
-  const base = useLoad<DirectoryRead>(() => backend.directory(viewer, groupIds), [group.groupId, groupIds.join(",")], route);
-  const liveLoad = useLoad(() => backend.liveDirectory(viewer), [viewer.orgId], route);
+  const base = useKeptLoad<DirectoryRead>("directory", () => backend.directory(viewer, groupIds), [groupIds.join(",")], route);
+  const liveLoad = useKeptLoad("liveDirectory", () => backend.liveDirectory(viewer), [viewer.orgId], route, {
+    // Details read earlier stay while the church's records can't be reached; turned off, they go.
+    merge: (shown, next) => (next.mode === "live" && next.unavailable && shown.mode === "live" && !shown.unavailable ? shown : next),
+  });
   const [busy, setBusy] = useState(false);
 
   const answered = liveLoad.state.status === "ready" ? liveLoad.state.data : null;
@@ -53,7 +56,7 @@ export function useDirectory(route: string) {
     seenChange.current = change;
     // A refresh that fails keeps what is on screen, which would go on showing the detail just hidden.
     if (change.hidden) liveLoad.updateData((shown) => (shown.mode === "live" ? withHidden(shown, change.field) : shown));
-    liveLoad.refresh();
+    liveLoad.reread();
     // Only a new change reads the live details again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [change]);
@@ -76,12 +79,19 @@ export function useDirectory(route: string) {
     : null;
 
   return {
+    /** As useKeptLoad's, for a page about one entry: only a read of this opening can say it is missing. */
+    confirmed: base.confirmed,
+    stale: base.stale,
     state: data ? ({ status: "ready", data } as const) : (base.state as Exclude<typeof base.state, { status: "ready" }>),
     controls,
     refreshing: base.refreshing,
     refresh: () => {
       base.refresh();
-      liveLoad.refresh();
+      liveLoad.reread();
+    },
+    reread: () => {
+      base.reread();
+      liveLoad.reread();
     },
     reload: () => {
       base.reload();

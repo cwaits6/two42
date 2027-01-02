@@ -51,7 +51,7 @@ export interface TablesSetup {
   pastPairs: [string, string][];
   publishedSuppers: PublishedSupper[];
   /**
-   * Changes with the table ids, dates, parties and the draft as read, so the editor reads its draft again: publishing
+   * Changes with the table ids, dates, parties and the draft as read, so the editor takes the draft up again: publishing
    * a held copy would undo a host or draft someone else changed.
    */
   key: string;

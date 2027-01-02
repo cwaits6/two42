@@ -32,7 +32,7 @@ const HOUSEHOLD_COLUMNS =
 const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, relationship, birth_month, birth_day, birth_year, claimed_profile_id, listed_as_adult";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 type HouseholdRow = Omit<ChurchHousehold, "members">;

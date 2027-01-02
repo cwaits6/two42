@@ -10,6 +10,8 @@ import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Text } from "@/ui/Text";
 
+import { keptConversations } from "../keptConversations";
+
 import { BACKUP_COPY as COPY, waitMessage } from "./copy";
 import { KeyPage } from "./KeyPage";
 import { Failure, Page } from "./Page";
@@ -179,9 +181,16 @@ export function BackupFlow({
 
   const restore = (how: "passkey" | "key", run: () => Promise<Restored>) =>
     once(how, async () => {
-      const result = await run();
-      if (result.ok) onDone();
-      else notRestored(result);
+      // A restore closes the conversations it writes over, and one that fails can have closed them already.
+      let closed = true;
+      try {
+        const result = await run();
+        closed = result.ok || result.why === "failed";
+        if (result.ok) onDone();
+        else notRestored(result);
+      } finally {
+        if (closed) keptConversations.endAll();
+      }
     });
 
   const latestRestore = useRef(() => {});

@@ -1,18 +1,13 @@
 import type { ServingWriteResult } from "@/data/servingBackend";
 import { createStore } from "@/shared/store";
 
-type Common = {
+/** What the team page hands the sheet it opens, which reads the rest itself: who is on a date may have changed since. */
+export type SheetRequest = {
+  kind: "signUp" | "change";
   teamId: string;
   /** "YYYY-MM-DD" */
   date: string;
-  today: string;
-  userId: string;
 };
-
-/** What the team page hands the sheet it opens: names never go in a route's parameters. */
-export type SheetRequest =
-  | (Common & { kind: "signUp"; spouse: { id: string; name: string } | null; extraDates: string[] })
-  | (Common & { kind: "change"; signupId: string; spouse: { id: string; name: string }; attendeeIds: string[] });
 
 export const sheetRequest = createStore<SheetRequest | null>(null);
 

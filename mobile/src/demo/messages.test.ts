@@ -150,7 +150,23 @@ describe("the demo Messages backend", () => {
     open.close();
   });
 
-  it("pages thirty older messages in at a time", async () => {
+  it("shows a conversation opened again as it is now, and refuses one the viewer left", async () => {
+  const { backend, advance } = setup();
+  const chats = await backend.conversations(viewer);
+  const chat = chats.find((row) => row.kind === "chat")!;
+  const open = await backend.openConversation(viewer, chat.id);
+  open.close();
+  const other = await backend.openConversation(viewer, chat.id);
+  other.send("From the other screen", []);
+  advance(1_000);
+  await open.resume();
+  expect(open.get().messages.at(-1)!.text).toBe(other.get().messages.at(-1)!.text);
+  open.close();
+  await expect(backend.leaveChat(viewer, chat.id)).resolves.toEqual({ ok: true });
+  await expect(open.resume()).rejects.toMatchObject({ refused: true });
+});
+
+it("pages thirty older messages in at a time", async () => {
     const open = await setup().backend.openConversation(viewer, DEMO_CONVERSATIONS.direct);
     const newest = open.get().messages.map((m) => m.id);
     await open.loadOlder();

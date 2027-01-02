@@ -4,7 +4,7 @@ import { useGroup } from "@/member/GroupContext";
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
 import { announcementStatus } from "@/shared/announcements";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { Card } from "@/ui/Card";
 import { Row } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
@@ -20,12 +20,13 @@ export function DraftsScreen() {
   const router = useRouter();
   const manages = managesAnnouncements(group);
   // Group members can read scheduled rows, so the route itself stays shut to everyone else.
-  const { state, refresh, refreshing, reload } = useLoad(
+  const { state, refresh, refreshing, reload, reread } = useKeptLoad(
+    "unpublishedAnnouncements",
     () => (manages ? backend.unpublishedAnnouncements(viewer, group.groupId) : Promise.resolve([])),
     [group.groupId, manages],
     "/g/[groupId]/announcements/drafts",
   );
-  const session = useRefreshOnAnnouncementWrite(refresh);
+  const session = useRefreshOnAnnouncementWrite(reread);
 
   if (!manages) {
     return (

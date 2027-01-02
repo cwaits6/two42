@@ -23,7 +23,7 @@ export async function readUnpublishedAnnouncements(
     .eq("group_id", groupId)
     .or(`is_published.eq.false,published_at.gt.${now.toISOString()}`)
     .order("created_at", { ascending: false });
-  if (error) throw new ReadError(logError("Unpublished announcements read failed", error, { route: ROUTE, step: "announcements" }));
+  if (error) throw new ReadError(logError("Unpublished announcements read failed", error, { route: ROUTE, step: "announcements" }), error);
   return (data ?? []) as ManagedAnnouncement[];
 }
 
@@ -43,6 +43,7 @@ export async function readManagedAnnouncement(
   if (error) {
     throw new ReadError(
       logError("Announcement read failed", error, { route: `${ROUTE}/[id]/edit`, step: "announcements" }),
+      error,
     );
   }
   return (data as ManagedAnnouncement | null) ?? null;

@@ -1,6 +1,6 @@
 import { getRandomValues } from "expo-crypto";
-import { Stack, useRouter, type Href } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import { managesSupperClub } from "@/data/supperReads";
@@ -28,7 +28,9 @@ import {
   type DraftTable,
 } from "@/shared/supperShuffle";
 import { hostPicks } from "@/shared/tablesEditor";
-import { useLoad } from "@/shared/useLoad";
+import { untilRead } from "@/shared/untilRead";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, radius, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -64,18 +66,29 @@ export function TablesScreen({ rotationId }: { rotationId: string }) {
   const manages = managesSupperClub(group);
   // The whole roster is the screen's content, so a wide window gives the tables its full width.
   const wide = useWide();
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { reload, refresh, refreshing, reread, readNow, updateData, ...load } = useKeptLoad(
+    "supperTables",
     () => backend.supperTables(viewer, group, rotationId),
     [group.groupId, rotationId],
     ROUTE,
   );
+  const { confirmed, stale } = load;
+  const state = untilRead(load, (found) => !found.rotation || !found.data || found.rotation.status === "draft");
   const session = useStore(supperSession);
-  const seen = useRef(session.writes);
-  useEffect(() => {
-    if (seen.current === session.writes) return;
-    seen.current = session.writes;
-    refresh();
-  }, [session.writes, refresh]);
+  useWhenChanged(session.writes, reread);
+  // Another leader may have changed the tables while this page was behind another one.
+  const [returning, setReturning] = useState(false);
+  const recheck = useCallback(() => {
+    setReturning(true);
+    void readNow().then(() => setReturning(false));
+  }, [readNow]);
+  const opened = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (opened.current) recheck();
+      opened.current = true;
+    }, [recheck]),
+  );
 
   const read = state.status === "ready" ? state.data : null;
   const setup =
@@ -111,7 +124,16 @@ export function TablesScreen({ rotationId }: { rotationId: string }) {
               {`${setup.rotation.title} · ${FORMAT_LABELS[setup.format]}`}
             </Text>
             <Notice notice={session.notice} />
-            {setup.rotation.status !== "ended" ? <TablesEditor key={setup.key} setup={setup} onConflict={reload} /> : null}
+            {stale !== null ? <Failed what="the tables" reference={stale} onRetry={recheck} /> : null}
+            {setup.rotation.status !== "ended" ? (
+              <TablesEditor
+                setup={setup}
+                ready={confirmed && stale === null && !returning}
+                // Replaces a read under way too, which may have started before the save.
+                onSaved={(draft) => updateData((held) => ({ ...held, draft }))}
+                onConflict={reload}
+              />
+            ) : null}
             {setup.published ? (
               <View style={styles.section}>
                 <Text variant="heading">Published suppers</Text>
@@ -146,7 +168,18 @@ function confirm(title: string, description: string, action: string, run: () => 
   ]);
 }
 
-function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: () => void }) {
+function TablesEditor({
+  setup,
+  ready,
+  onSaved,
+  onConflict,
+}: {
+  setup: TablesSetup;
+  /** Every change stores all the tables, so none is made until the read of this opening or return has landed. */
+  ready: boolean;
+  onSaved: (draft: Draft) => void;
+  onConflict: () => void;
+}) {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const wide = useWide();
@@ -154,6 +187,13 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
   const [draft, setDraft] = useState<Draft | null>(setup.initialDraft);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  // Tables read again are taken up in place, and never while a save is on its way.
+  const [taken, setTaken] = useState(setup.key);
+  if (taken !== setup.key && !saving && !publishing) {
+    setTaken(setup.key);
+    // The same tables keep their identity, so a menu opened over them still works.
+    if (JSON.stringify(draft) !== JSON.stringify(setup.initialDraft)) setDraft(setup.initialDraft);
+  }
   const dateIds = dates.map((d) => d.value);
   const dateLabel = new Map(dates.map((d) => [d.value, d.label]));
   const byId = useMemo(() => new Map(parties.map((p) => [p.id, p])), [parties]);
@@ -165,22 +205,32 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
   const blocked = warnings ? blocksPublish(warnings) : false;
   const notSeated = unseated(draft, parties);
   const waiting = waitingList(draft, published, format, dateIds, future, parties);
-  const busy = saving || publishing;
+  const busy = !ready || saving || publishing;
   const copy = publishCopy(published);
   const say = (kind: "success" | "error", text: string) => supperSession.say({ kind, text });
 
   // One save at a time: publish reads the stored draft, so an earlier save
   // landing after a later one would publish tables the leader no longer sees.
   const inFlight = useRef(false);
+  // A menu or an alert can be answered after the tables under it changed.
+  const shown = useRef(draft);
+  useEffect(() => {
+    shown.current = draft;
+  }, [draft]);
   async function save(next: Draft): Promise<boolean> {
     if (inFlight.current) return false;
+    if (shown.current !== draft) {
+      say("error", "The tables changed. Check them and try again.");
+      return false;
+    }
     inFlight.current = true;
     setDraft(next);
     setSaving(true);
     const result = await backend.supperDraftSave(viewer, rotation.id, group.groupId, next);
     inFlight.current = false;
     setSaving(false);
-    if (!result.ok) say("error", result.message);
+    if (result.ok) onSaved(next);
+    else say("error", result.message);
     return result.ok;
   }
 
@@ -201,7 +251,7 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
     setPublishing(false);
     if (!result.ok && result.reload) {
       supperSession.wrote({ kind: "error", text: result.message });
-      // A full reload, not a refresh: the draft read may match the one this editor opened with, which would keep it.
+      // A full reload, not a refresh: the draft read may match the one this editor took up last, which would keep its own.
       return onConflict();
     }
     if (!result.ok) return say("error", result.message);
@@ -237,7 +287,7 @@ function TablesEditor({ setup, onConflict }: { setup: TablesSetup; onConflict: (
             kind={published ? "secondary" : "primary"}
             label={copy.label}
             busy={publishing}
-            disabled={saving || blocked}
+            disabled={!ready || saving || blocked}
             onPress={() => confirm(copy.title, copy.description, copy.label, () => void publish())}
             testID="tables-publish"
           />

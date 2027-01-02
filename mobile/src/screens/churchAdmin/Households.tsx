@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 import { Platform } from "react-native";
 
@@ -8,7 +8,7 @@ import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
 import { backend } from "@/services";
 import { displayName } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors } from "@/theme/tokens";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Row, RowGroup } from "@/ui/Row";
@@ -37,7 +37,7 @@ function List() {
   const toolbarIcon = useToolbarIcon();
   const viewer = useViewer();
   const router = useRouter();
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.adminHouseholds(viewer), [viewer.userId], ROUTE);
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad("adminHouseholds", () => backend.adminHouseholds(viewer), [viewer.userId], ROUTE);
   const [query, setQuery] = useState("");
   // The native field keeps its text unless told; "Clear search" clears both.
   const searchBar = useRef<SearchBarCommands>(null);
@@ -50,20 +50,10 @@ function List() {
   const [pulls, setPulls] = useState(0);
   const selection = useSelection<string>(householdHref);
 
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
-  const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
       const left = householdNotice.take();
       if (left) setNotice(left);
-      if (shown.current) {
-        again.current();
-        setPulls((n) => n + 1);
-      }
-      shown.current = true;
     }, []),
   );
 
@@ -154,8 +144,8 @@ function List() {
                   <HouseholdDetail
                     key={selection.selected}
                     householdId={selection.selected}
-                    reread={pulls}
-                    onChanged={refresh}
+                    pulls={pulls}
+                    onChanged={reread}
                     onNotice={setNotice}
                   />
                 </DetailPane>

@@ -17,6 +17,7 @@ import { forgetLockAnswer } from "@/screens/messages/lock/lockState";
 import { forgetMessagesAnswer } from "@/screens/messages/messagesAnswer";
 import { forgetReportTarget } from "@/screens/reportTarget";
 import { setWebSignIn } from "@/shared/openWeb";
+import { startPageMemoryRules } from "@/shared/pageMemoryRules";
 import { createStore } from "@/shared/store";
 import { forgetSharedFiles } from "@/ui/sharedFiles";
 
@@ -73,6 +74,7 @@ forgetOnSignOut(session, { clear: async () => forgetSharedFiles() });
 forgetOnSignOut(session, { clear: forgetMessagesAnswer });
 forgetOnSignOut(session, { clear: async () => backend.passkeys.forgetSignIn() });
 forgetOnSignOut(session, { clear: async () => forgetLockAnswer() });
+startPageMemoryRules(session);
 
 sweepMessages(
   session,

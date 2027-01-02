@@ -19,7 +19,7 @@ import {
 } from "@/shared/servingCards";
 import { todayIn } from "@/shared/servingDates";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import { fetchHiddenPeople, fillPeople, hiddenById } from "./hiddenPeople";
 import type {
   GroupLabel,
@@ -37,7 +37,7 @@ import type { GroupMembership, Viewer } from "./types";
 type Page = { data: unknown[] | null; error: unknown };
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 /**
@@ -149,6 +149,7 @@ export async function readJoinRequests(client: SupabaseClient, viewer: Viewer, g
     requests: (requests.data ?? []) as JoinRequest[],
     newPeople: (newPeople.data ?? []) as NewPersonRequest[],
     emptyText: policy ? pendingRequestsEmptyText(parseJoinPolicy(policy.join_policy)) : NO_PENDING_TEXT,
+    ...unreadParts([flags.error, "emptyText"]),
   };
 }
 
@@ -183,6 +184,7 @@ export async function readInviteLinks(client: SupabaseClient, viewer: Viewer, gr
   for (const row of (uses.data ?? []) as { invite_id: string }[]) counts[row.invite_id] = (counts[row.invite_id] ?? 0) + 1;
   const creatorIds = [...new Set(rows.map((r) => r.created_by).filter((id): id is string => id !== null))];
   const creators = new Map<string, NameRow>();
+  let namesError: unknown = null;
   if (creatorIds.length > 0) {
     // A creator the viewer can't read falls back to "a leader"; the name is a courtesy, not a gate.
     const [{ data, error }, hidden] = await Promise.all([
@@ -195,6 +197,7 @@ export async function readInviteLinks(client: SupabaseClient, viewer: Viewer, gr
     ]);
     if (error) logWarn("Invite link creators read failed", error, { route, step: "profiles_directory" });
     if (hidden.error) logWarn("Invite link creators read failed", hidden.error, { route, step: "hidden_group_people" });
+    namesError = error ?? hidden.error;
     for (const row of fillPeople((data ?? []) as NameRow[], creatorIds, hiddenById(hidden.data))) creators.set(row.id, row);
   }
   return rows.map(({ created_by, ...row }) => {
@@ -205,6 +208,7 @@ export async function readInviteLinks(client: SupabaseClient, viewer: Viewer, gr
       creator: found
         ? { first_name: found.first_name, last_name: found.last_name, preferred_name: found.preferred_name, suffix: found.suffix }
         : null,
+      ...(created_by && !found ? unreadParts([namesError, "creator"]) : {}),
     };
   });
 }

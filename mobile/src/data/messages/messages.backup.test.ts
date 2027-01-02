@@ -462,6 +462,25 @@ describe("restoring on a new phone", () => {
     await expect(n.backupPrompt(next.viewer)).resolves.toBe("none");
   });
 
+  it("refuses to go on with a chat opened before the restore, which opens anew with its history and listens", async () => {
+    const { next, n, key, id, benSide } = await newPhone();
+    // The next message anyone sends brings the new phone in; it reads the ones after.
+    benSide.send("Before it joined", []);
+    await settled();
+    const before = await n.openConversation(next.viewer, id);
+    await settled();
+    before.close();
+    await expect(n.restoreBackup(next.viewer, key)).resolves.toEqual({ ok: true });
+    await expect(before.resume()).rejects.toMatchObject({ refused: true });
+    const after = await n.openConversation(next.viewer, id);
+    benSide.send("After the restore", []);
+    await settled();
+    await n.conversations(next.viewer);
+    await settled();
+    expect(after.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "Hi Ann", "Dinner", "After the restore"]);
+    expect(before.get().messages.map((m) => m.text)).not.toContain("After the restore");
+  });
+
   it("forgives spaces, lower case and the letters people mix up with digits", async () => {
     const { next, n, key } = await newPhone();
     const typed = key.toLowerCase().replace(/0/g, "o").replace(/1/g, "l").match(/.{1,4}/g)!.join(" ");

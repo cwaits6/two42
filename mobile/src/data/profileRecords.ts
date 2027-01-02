@@ -39,7 +39,7 @@ export async function ownProfileRecords(
   ]);
   const error = settings.error ?? values.error ?? notice.error;
   if (error) {
-    throw new ReadError(logError("Church records labels read failed", error, { route: "/profile/edit", step: "records_labels" }));
+    throw new ReadError(logError("Church records labels read failed", error, { route: "/profile/edit", step: "records_labels" }), error);
   }
   const state = notice.data as { notice_filled_at?: string | null; notice_seen_at?: string | null } | null;
   return {
@@ -79,6 +79,7 @@ export async function ownHouseholdRecords(
   if (error) {
     throw new ReadError(
       logError("Church records household labels read failed", error, { route: "/household", step: "records_household_labels" }),
+      error,
     );
   }
   const rows = [
@@ -119,7 +120,7 @@ export interface SuggestedChild {
 /**
  * The children the church's records suggest for this household. RLS shows
  * them only to its primary and spouse, and only while the church suggests
- * children. A failed read shows no card: nothing is offered wrongly.
+ * children.
  */
 export async function readSuggestedChildren(
   client: SupabaseClient,
@@ -133,10 +134,7 @@ export async function readSuggestedChildren(
     .eq("family_id", householdId)
     .eq("state", "open")
     .order("first_name");
-  if (error) {
-    logError("Suggested children read failed", error, { route: "/household", step: "records_child_suggestions" });
-    return [];
-  }
+  if (error) throw new ReadError(logError("Suggested children read failed", error, { route: "/household", step: "records_child_suggestions" }), error);
   return ((data ?? []) as (Omit<SuggestedChild, "first_name" | "last_name"> & { first_name: string | null; last_name: string | null })[]).flatMap(
     (row) => (row.first_name && row.last_name ? [{ ...row, first_name: row.first_name, last_name: row.last_name }] : []),
   );

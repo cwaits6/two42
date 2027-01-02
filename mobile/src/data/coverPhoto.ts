@@ -8,7 +8,7 @@ import { COVER_REMOVE_FAILED, COVER_UPLOAD_FAILED, type CoverColumns, type Cover
 import { failureMessage } from "@/shared/errorCopy";
 import { orgObjectPath, relObjectPath } from "@/shared/storagePaths";
 
-import { ReadError, type WriteResult } from "./backend";
+import { ReadError, unreadParts, type WriteResult } from "./backend";
 import { cancelledSaveLine } from "./cancelledEvents";
 import { callWeb, field } from "./householdWrites";
 import { signStoredPhotos } from "./photos";
@@ -115,12 +115,12 @@ export async function saveCoverPhoto(
 export async function coverFile(client: SupabaseClient, storedUrl: string): Promise<{ uri: string; jpeg: ArrayBuffer }> {
   const step = "download_cover";
   const link = (await signStoredPhotos(client, [storedUrl])).get(storedUrl);
-  if (!link) throw new ReadError(logError("Cover photo download failed", { code: "no_link" }, { route: "/g/[groupId]/calendar/new", step }));
+  if (!link) throw new ReadError(logError("Cover photo download failed", { code: "no_link" }, { route: "/g/[groupId]/calendar/new", step }), { code: "no_link" });
   try {
     const file = await File.downloadFileAsync(link, new File(Paths.cache, `cover-${randomUUID()}.jpg`));
     return { uri: file.uri, jpeg: await file.arrayBuffer() };
   } catch (error) {
-    throw new ReadError(logError("Cover photo download failed", error, { route: "/g/[groupId]/calendar/new", step }));
+    throw new ReadError(logError("Cover photo download failed", error, { route: "/g/[groupId]/calendar/new", step }), error);
   }
 }
 
@@ -164,12 +164,13 @@ export function withCovers(rows: readonly Event[], roots: readonly (CoverColumns
 
 /**
  * withCovers(), reading the events that are not among the rows. They are never added to the rows, where they
- * would show as dates. One that couldn't be read shows its dates with no photo.
+ * would show as dates. One that couldn't be read shows its dates with the photo they had, if any.
  */
 export async function attachCovers(client: SupabaseClient, viewer: Viewer, groupId: string, rows: readonly Event[]): Promise<Event[]> {
   const held = new Set(rows.filter((row) => !row.series_id).map((row) => row.id));
   const missing = [...new Set(rows.flatMap((row) => (row.series_id && !held.has(row.series_id) ? [row.series_id] : [])))];
   const parts = Array.from({ length: Math.ceil(missing.length / ROOTS_AT_ONCE) }, (_, i) => missing.slice(i * ROOTS_AT_ONCE, (i + 1) * ROOTS_AT_ONCE));
+  const failed = new Map<string, unknown>();
   const roots = await Promise.all(
     parts.map(async (ids) => {
       const { data, error } = await client
@@ -178,11 +179,17 @@ export async function attachCovers(client: SupabaseClient, viewer: Viewer, group
         .eq("org_id", viewer.orgId)
         .eq("group_id", groupId)
         .in("id", ids);
-      if (error) logWarn("Cover photos of moved dates read failed", error, { route: ROUTE, step: "events" });
+      if (error) {
+        logWarn("Cover photos of moved dates read failed", error, { route: ROUTE, step: "events" });
+        for (const id of ids) failed.set(id, error);
+      }
       return (data ?? []) as (CoverColumns & { id: string })[];
     }),
   );
-  return withCovers(rows, roots.flat());
+  return withCovers(rows, roots.flat()).map((row) => {
+    const error = row.series_id ? failed.get(row.series_id) : null;
+    return error ? { ...row, ...unreadParts([error, "cover_photo_url", "cover_photo_shape", "cover_photo_description"]) } : row;
+  });
 }
 
 export function createSupabaseCoverPhoto(client: SupabaseClient): CoverPhotoBackend {

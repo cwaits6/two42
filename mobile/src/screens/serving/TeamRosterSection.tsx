@@ -1,7 +1,7 @@
 import { useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Icon } from "@/ui/Icon";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
 import type { ServingWriteResult, TeamRosterMember } from "@/data/servingBackend";
@@ -9,7 +9,8 @@ import { useGroup } from "@/member/GroupContext";
 import { publishServingChange, useServingChanges } from "@/member/servingChanges";
 import { backend } from "@/services";
 import { personInitials, personName } from "@/shared/servingDisplay";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -35,7 +36,7 @@ export function TeamRosterSection({
   isPrayerTeam,
   carriesPermissions,
   askSpouse = false,
-  reread = 0,
+  pulls = 0,
   onCountChange,
 }: {
   teamId: string;
@@ -49,12 +50,13 @@ export function TeamRosterSection({
   carriesPermissions: boolean | undefined;
   /** Whether Add person asks about a spouse, as the team page does. */
   askSpouse?: boolean;
-  reread?: number;
+  pulls?: number;
   onCountChange?: () => void;
 }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh } = useLoad(
+  const { state, reload, reread } = useKeptLoad(
+    "servingTeamRoster",
     () => backend.servingTeamRoster(viewer, group, teamId),
     [group.groupId, teamId],
     ROUTE,
@@ -62,13 +64,8 @@ export function TeamRosterSection({
   const [notice, setNotice] = useState<ServingWriteResult | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const pulled = useRef(reread);
-  useEffect(() => {
-    if (pulled.current === reread) return;
-    pulled.current = reread;
-    refresh();
-  });
-  useServingChanges(refresh);
+  useWhenChanged(pulls, reread);
+  useServingChanges(reread);
 
   async function run(profileId: string, write: Promise<ServingWriteResult>) {
     setBusy(profileId);

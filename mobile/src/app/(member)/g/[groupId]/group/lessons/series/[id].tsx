@@ -10,7 +10,7 @@ import { useRefreshOnLessonWrite } from "@/screens/lessons/lessonSession";
 import { useLessonsBase } from "@/screens/lessons/lessonsPlace";
 import { LessonRows } from "@/screens/LessonRow";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Card } from "@/ui/Card";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
@@ -23,7 +23,8 @@ export default function SeriesScreen() {
   const toolbarIcon = useToolbarIcon();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { viewer, group } = useGroup();
-  const { state, refresh, refreshing, reload } = useLoad(
+  const { state, refresh, refreshing, reload } = useKeptLoad(
+    "lessonSeries",
     () => backend.lessonSeries(viewer, group.groupId, id),
     [group.groupId, id],
     "/g/[groupId]/lessons/series/[id]",

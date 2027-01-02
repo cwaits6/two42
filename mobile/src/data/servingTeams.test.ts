@@ -171,7 +171,7 @@ describe("readTeamRoster", () => {
       team_couple_households: [failed],
     });
     const read = await readTeamRoster(client, viewer, group, "t1");
-    expect(read.coupleHouseholds).toEqual([]);
+    expect(read).toMatchObject({ coupleHouseholds: [], unreadParts: ["coupleHouseholds"] });
     expect(read.members.map((m) => m.id)).toEqual(["p1"]);
   });
 
@@ -238,6 +238,12 @@ describe("readTeamsAdmin", () => {
     expect(read.permissionTeamIds).toBeUndefined();
     expect(read.teamPermissions).toBeUndefined();
     expect(read.linkMode).toBeNull();
+    expect(read).not.toHaveProperty("unreadParts");
+  });
+
+  it("says so when the teams the viewer leads couldn't be read", async () => {
+    const { client } = stubClient({ teams: [ok([])], group_settings: [ok(null), ok(null)], team_members: [failed] });
+    expect(await readTeamsAdmin(client, viewer, group)).toMatchObject({ ledTeamIds: [], unreadParts: ["ledTeamIds"] });
   });
 
   it("takes a group with no stored setting as signed links", async () => {

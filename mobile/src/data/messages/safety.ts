@@ -114,11 +114,11 @@ export function createSupabaseSafety(client: SupabaseClient, readFile: ReadFile)
       try {
         answer = await callWeb(client, "/api/messages/blocks");
       } catch (error) {
-        throw new ReadError(logError("Reading blocked people failed", error, { route: ROUTE, step: "blocked" }));
+        throw new ReadError(logError("Reading blocked people failed", error, { route: ROUTE, step: "blocked" }), error);
       }
       const rows = answer === "signedOut" ? null : field(answer.body, "blocked");
       if (answer === "signedOut" || answer.status !== 200 || !Array.isArray(rows)) {
-        throw new ReadError(logError("Reading blocked people refused", { status: statusOf(answer) }, { route: ROUTE, step: "blocked" }));
+        throw new ReadError(logError("Reading blocked people refused", { status: statusOf(answer) }, { route: ROUTE, step: "blocked" }), { status: statusOf(answer) });
       }
       return rows.map((row) => field(row, "profileId")).filter((id): id is string => typeof id === "string");
     },

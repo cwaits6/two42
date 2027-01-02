@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 
-import type { MessageShare } from "@/push/messageShare";
+import { ReadError } from "@/data/backend";
 import type { Viewer } from "@/data/types";
+import type { MessageShare } from "@/push/messageShare";
 
 import { checkedStateName } from "../../../modules/two42-mls/src/stateName";
 
@@ -529,7 +530,8 @@ export function fakeChurch(people: Record<string, { first: string; last: string 
       },
       async muted(id) {
         const c = conversations.get(id);
-        return online.value && mine(c) ? (mutes.get(`${id}:${profileId}`) ?? false) : null;
+        if (!online.value || !mine(c)) throw new ReadError("muted");
+        return mutes.get(`${id}:${profileId}`) ?? false;
       },
       async setMuted(id, _profileId, muted, own = false) {
         const c = conversations.get(id);

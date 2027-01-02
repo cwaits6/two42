@@ -15,6 +15,9 @@ const DEMO_MODE_VAR = "EXPO_PUBLIC_DEMO_MODE";
 /** The build-time switch that fails every draw of an Android toolbar icon, to show the images that ship in the app. */
 const NO_TOOLBAR_DRAW_VAR = "EXPO_PUBLIC_NO_TOOLBAR_DRAW";
 
+/** The build-time switch of `npm run measure:pages`, which delays every request. */
+const MEASURE_VAR = "EXPO_PUBLIC_MEASURE";
+
 export const EAS_PROJECT_ID = "9d3eae0c-2583-4c14-9d97-a918880bc22b";
 
 /**
@@ -26,6 +29,14 @@ function assertDemoModeAllowed(env: Record<string, string | undefined>): void {
   if (!env[DEMO_MODE_VAR]) return;
   if (env.EAS_BUILD || env.EAS_BUILD_PROFILE) {
     throw new Error(`${DEMO_MODE_VAR} is for CI simulator builds only; unset it for EAS builds.`);
+  }
+}
+
+/** Throws when page measuring is turned on for an EAS build. */
+function assertMeasureAllowed(env: Record<string, string | undefined>): void {
+  if (!env[MEASURE_VAR]) return;
+  if (env.EAS_BUILD || env.EAS_BUILD_PROFILE) {
+    throw new Error(`${MEASURE_VAR} is for local builds only; unset it for EAS builds.`);
   }
 }
 
@@ -147,6 +158,7 @@ export const PRIVACY_MANIFEST = {
 // never ship the fixture backend.
 assertDemoModeAllowed(process.env);
 assertToolbarDrawAllowed(process.env);
+assertMeasureAllowed(process.env);
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,

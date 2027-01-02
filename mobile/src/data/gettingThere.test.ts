@@ -1,7 +1,7 @@
 import { ReadError } from "./backend";
 import { createSupabaseGettingThere } from "./gettingThere";
 import { hiddenPerson } from "./testing/hiddenPeopleRpc";
-import { ok, recordingClient, refused } from "./testing/recordingClient";
+import { dropped, ok, recordingClient, refused } from "./testing/recordingClient";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1" } as Viewer;
@@ -47,11 +47,12 @@ describe("an event's getting there", () => {
   });
 
   it("shows the rest when the number couldn't be read, and throws when the event couldn't", async () => {
-    const failedPhone = recordingClient({ events: ok(row) }, { rpc: { event_contact_phone: refused } });
+    const failedPhone = recordingClient({ events: ok(row) }, { rpc: { event_contact_phone: dropped } });
     expect(await createSupabaseGettingThere(failedPhone.client).eventGettingThere(viewer, "g1", "s1", "2027-01-05")).toMatchObject({
       parking: "Lot B",
       contact: cole,
       phone: null,
+      unreadParts: ["contact", "contactId", "phone"],
     });
     const failed = recordingClient({ events: refused }, { rpc: { event_contact_phone: ok(null) } });
     await expect(createSupabaseGettingThere(failed.client).eventGettingThere(viewer, "g1", "s1", "2027-01-05")).rejects.toBeInstanceOf(ReadError);

@@ -120,7 +120,7 @@ export async function readEventForEdit(
     .eq("group_id", groupId)
     .eq("id", eventId)
     .maybeSingle();
-  if (error) throw new ReadError(logError("Failed to load the event to edit", error, { route: EDIT_ROUTE, step: "events" }));
+  if (error) throw new ReadError(logError("Failed to load the event to edit", error, { route: EDIT_ROUTE, step: "events" }), error);
   return (data as EditableEvent | null) ?? null;
 }
 
@@ -131,7 +131,7 @@ export async function readEventQuestions(client: SupabaseClient, viewer: Viewer,
   ]);
   const error = asked.error ?? answered.error;
   if (error) {
-    throw new ReadError(logError("Event questions read failed", error, { route: EDIT_ROUTE, step: "event_questions", ids: { event: eventId } }));
+    throw new ReadError(logError("Event questions read failed", error, { route: EDIT_ROUTE, step: "event_questions", ids: { event: eventId } }), error);
   }
   return { asked: questionsFrom((asked.data ?? []) as QuestionRow[]), answeredIds: (answered.data ?? []) as string[] };
 }

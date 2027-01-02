@@ -1,7 +1,7 @@
 import { ReadError } from "./backend";
 import { readOwnDirectoryEntry } from "./ownEntry";
 import { PROFILE_COLUMNS } from "./profileColumns";
-import { ok, recordingClient, refused } from "./testing/recordingClient";
+import { dropped, ok, recordingClient, refused } from "./testing/recordingClient";
 import type { Viewer } from "./types";
 
 const viewer = { userId: "u1", orgId: "o1" } as Viewer;
@@ -67,6 +67,8 @@ describe("readOwnDirectoryEntry", () => {
   it("still shows the entry without teams or a household that can't be read", async () => {
     const { client } = recordingClient(answers({ team_members: refused, families_directory_full: refused }), email);
     expect(await readOwnDirectoryEntry(client, viewer, "id")).toMatchObject({ person: { groups: [] }, household: null });
+    const offline = recordingClient(answers({ team_members: dropped, families_directory_full: dropped }), email);
+    expect(await readOwnDirectoryEntry(offline.client, viewer, "id")).toMatchObject({ person: { unreadParts: ["groups"] }, unreadParts: ["household"] });
   });
 
   it("fails when the profile or the email can't be read", async () => {

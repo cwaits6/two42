@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Alert, type AlertButton } from "react-native";
 
+import { ReadError } from "@/data/backend";
 import type { ChurchSettings } from "@/data/churchSettingsBackend";
 import type { Viewer } from "@/data/types";
 import { messagesSettingSaved } from "@/screens/messages/messagesAnswer";
@@ -286,7 +287,7 @@ describe("Church settings", () => {
   });
 
   it("finishes a save quietly when a refresh took its section away", async () => {
-    b.churchSettings.mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings({ directoryOrgWide: null, failed: { directory: "R1" } }));
+    b.churchSettings.mockResolvedValueOnce(settings()).mockRejectedValueOnce(new ReadError("R1", { code: "42501" }));
     let finish: (result: { ok: false; message: string }) => void = () => {};
     b.saveDirectoryVisibility.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     const error = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -404,7 +405,6 @@ describe("Usage", () => {
   });
 
   it("shows a failed read with its reference", async () => {
-    const { ReadError } = jest.requireActual("@/data/backend");
     b.churchUsage.mockRejectedValue(new ReadError("ref-9"));
     await render(<UsageScreen />);
     expect(await screen.findByText(/load usage/)).toBeTruthy();

@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { managesTeams, type ServingWriteResult } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
@@ -9,7 +9,7 @@ import { TeamList } from "@/screens/serving/TeamList";
 import { servingListNotice } from "@/screens/serving/teamNotices";
 import { TeamSchedule } from "@/screens/serving/TeamSchedule";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors } from "@/theme/tokens";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
@@ -20,7 +20,8 @@ export default function Serving() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesTeams(group);
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing, reread } = useKeptLoad(
+    "servingTeams",
     () => backend.servingTeams(viewer, group),
     [group.groupId],
     "/g/[groupId]/group/serving",
@@ -40,15 +41,11 @@ export default function Serving() {
     selection.open(teamId);
   };
 
-  // A date taken or cancelled on a team's own screen changes that team's line here.
-  const shown = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (shown.current) refresh();
-      shown.current = true;
       const left = servingListNotice.take();
       if (left) setNotice(left);
-    }, [refresh, setNotice]),
+    }, [setNotice]),
   );
 
   const list = state.status === "ready" ? servingList(state.data) : null;
@@ -90,8 +87,8 @@ export default function Serving() {
                   <TeamSchedule
                     key={selection.selected}
                     teamId={selection.selected}
-                    onChanged={refresh}
-                    reread={pulls}
+                    onChanged={reread}
+                    pulls={pulls}
                     onClosed={(left) => {
                       setNotice(left);
                       selection.clear();

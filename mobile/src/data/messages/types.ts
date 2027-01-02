@@ -134,6 +134,8 @@ export type ConversationView = {
   closed: boolean;
   /** First names of the people typing now. */
   typing: string[];
+  /** Opened again, and the server hasn't yet said what was written since: `firstUnreadId` may still come. */
+  catchingUp?: boolean;
 };
 
 /** A conversation that is open on screen. Every write shows at once and settles later. */
@@ -157,7 +159,14 @@ export type OpenConversation = Pick<Store<ConversationView>, "get" | "subscribe"
   markRead(): void;
   /** The viewer is typing; tells the others at most once every few seconds. */
   typing(): void;
+  /** Stops listening. What is held stays, so `resume` can open it again. */
   close(): void;
+  /**
+   * Opens a closed conversation again, already showing everything this phone has caught up on when the
+   * call returns. The promise ends once the server has been asked; it rejects, as refused, when the
+   * viewer is no longer in the conversation or its session on this phone has ended.
+   */
+  resume(): Promise<void>;
 };
 
 export type Started = { ok: true; conversationId: string } | { ok: false; message: string };
@@ -179,7 +188,7 @@ export type MessagesBackend = {
   startChat(viewer: Viewer, personIds: string[], name: string): Promise<Started>;
   /**
    * The id of the group's chat when the viewer can read it: Messages is on for the church, the
-   * group's chat is on and they are in the group. Null otherwise, and when it couldn't be read.
+   * group's chat is on and they are in the group. Null otherwise; throws when it couldn't be read.
    */
   groupChat(viewer: Viewer, groupId: string): Promise<string | null>;
   /** As `groupChat`, for a serving team the viewer is on. */
@@ -190,8 +199,8 @@ export type MessagesBackend = {
   openConversation(viewer: Viewer, conversationId: string): Promise<OpenConversation>;
   /** Leaves a chat and deletes its messages from this phone. */
   leaveChat(viewer: Viewer, conversationId: string): Promise<WriteResult>;
-  /** Whether the viewer muted the conversation; null when it couldn't be read. */
-  conversationMuted(viewer: Viewer, conversationId: string): Promise<boolean | null>;
+  /** Whether the viewer muted the conversation. */
+  conversationMuted(viewer: Viewer, conversationId: string): Promise<boolean>;
   /** Mutes or unmutes the conversation for the viewer: a muted one sends them no notifications. */
   muteConversation(viewer: Viewer, conversationId: string, muted: boolean): Promise<WriteResult>;
   /**

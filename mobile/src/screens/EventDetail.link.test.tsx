@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Alert } from "react-native";
 
 import type { EventDetail as EventDetailRead } from "@/data/backend";
@@ -158,6 +158,24 @@ describe("an emailed answer for an event already open", () => {
     readEvent.mockResolvedValue(read({ mine: "no" }));
     await screen.rerender(page(link("yes")));
     await waitFor(() => expect(setHouseholdReply).toHaveBeenCalledWith(viewer, plain, ["me"], "yes"));
+  });
+
+  it.each<[string, RsvpStatus, boolean]>([
+    ["saved when it differs from", "maybe", true],
+    ["left alone when it matches", "yes", false],
+  ])("waits over a page kept from an earlier opening, and is %s the answer as it is now", async (_name, now, saves) => {
+    await open(read({ mine: "no" }), { ...link(null), opened: 0 });
+    await screen.unmount();
+    let land!: (value: EventDetailRead) => void;
+    readEvent.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    const opened = link("yes");
+    await render(page(opened));
+    expect(screen.getByText("Potluck Dinner")).toBeTruthy();
+    expect(screen.getByLabelText("Loading your answer")).toBeTruthy();
+    expect(setHouseholdReply).not.toHaveBeenCalled();
+    await act(async () => land(read({ mine: now })));
+    await waitFor(() => expect(opened.take).toHaveBeenCalled());
+    expect(setHouseholdReply.mock.calls).toEqual(saves ? [[viewer, plain, ["me"], "yes"]] : []);
   });
 });
 

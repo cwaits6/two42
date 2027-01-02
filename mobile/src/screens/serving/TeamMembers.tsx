@@ -4,7 +4,8 @@ import { useState } from "react";
 import { managesTeams } from "@/data/servingBackend";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { untilRead } from "@/shared/untilRead";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 
@@ -17,7 +18,8 @@ const ROUTE = "/g/[groupId]/group/serving/team-members";
 export function TeamMembers() {
   const { teamId } = useLocalSearchParams<{ teamId: string }>();
   const { viewer, group } = useGroup();
-  const { state, reload, refresh, refreshing } = useLoad(() => backend.servingTeamsAdmin(viewer, group), [group.groupId], ROUTE);
+  const { reload, refresh, refreshing, ...load } = useKeptLoad("servingTeamsAdmin", () => backend.servingTeamsAdmin(viewer, group), [group.groupId], ROUTE);
+  const state = untilRead(load, ({ teams }) => !teams.some((t) => t.id === teamId));
   const [pulls, setPulls] = useState(0);
   const read = state.status === "ready" ? state.data : null;
   const team = read?.teams.find((t) => t.id === teamId);
@@ -45,7 +47,7 @@ export function TeamMembers() {
             leadToggles
             isPrayerTeam={read.prayerTeamId === undefined ? undefined : read.prayerTeamId === team.id}
             carriesPermissions={read.permissionTeamIds?.includes(team.id)}
-            reread={pulls}
+            pulls={pulls}
           />
         ) : null}
       </Screen>

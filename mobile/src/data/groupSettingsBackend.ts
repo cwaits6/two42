@@ -1,6 +1,7 @@
 import type { DetailsFields, SettingsChanges } from "@/shared/detailsChanges";
 import type { JoinPolicy } from "@/shared/joining";
 import type { PermissionTeam } from "@/shared/permissionSources";
+import type { PartRead } from "@/shared/unreadParts";
 
 import type { WriteResult } from "./backend";
 import type { GroupPermission } from "./groupPermissions";
@@ -41,7 +42,7 @@ export type PrayerTeamOption = { id: string; name: string; memberNames: string[]
 /** The group's teams to choose from, and its prayer team; `currentId` is null when it is off. */
 export type PrayerTeamSetting = { teams: PrayerTeamOption[]; currentId: string | null };
 
-export type GroupPrivacy = { isPrivate: boolean; policy: JoinPolicy; discoveryOn: boolean };
+export type GroupPrivacy = { isPrivate: boolean; policy: JoinPolicy; discoveryOn: boolean } & PartRead;
 
 /**
  * A member who isn't a leader and can sign in, with the permissions a leader gave them and the

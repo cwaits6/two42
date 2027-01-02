@@ -6,6 +6,7 @@ import { backend } from "@/services";
 import { publishEventChange } from "./eventChanges";
 import { HostNotes } from "./HostNotes";
 
+jest.mock("expo-router", () => ({ useFocusEffect: () => {} }));
 jest.mock("@/services", () => ({ backend: { hostNotes: jest.fn() } }));
 
 const read = jest.mocked(backend.hostNotes);

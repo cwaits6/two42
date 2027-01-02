@@ -5,6 +5,7 @@ import { Alert, AppState, Platform, StyleSheet, type ScrollViewInstance } from "
 
 import type { RsvpStatus } from "@/data/types";
 import { offersAllGroups } from "@/groups/activeGroup";
+import type { GroupHomeReads, HomeReadName } from "@/data/homeReads";
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { publishReply, queueReplySave, useReplyChanges } from "@/member/replyChanges";
@@ -34,7 +35,8 @@ import { greeting } from "@/shared/format";
 import { msUntilNextJoinTransition } from "@/shared/meetings";
 import { opensForm } from "@/shared/questions";
 import { useStore } from "@/shared/store";
-import { useLoad } from "@/shared/useLoad";
+import { keepUnread } from "@/shared/keepUnread";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -79,12 +81,30 @@ function useNow(): { now: Date; tick: () => void } {
   return { now, tick: () => setNow(new Date()) };
 }
 
+/** The parts each failed read leaves out, beyond the one of its own name. */
+const HOME_PARTS: Partial<Record<HomeReadName, (keyof GroupHomeReads)[]>> = {
+  directory: ["people", "households"],
+  prayer: ["openPrayers", "hasOpenPrayer"],
+  answered: ["answeredPrayers"],
+};
+
+/** A section whose read failed keeps what it showed, and says nothing of the failure. */
+function keepHomeParts(shown: GroupHomeReads, next: GroupHomeReads): GroupHomeReads {
+  const merged = keepUnread(shown, next);
+  const failed = Object.entries(next.failed).filter(([name]) =>
+    (HOME_PARTS[name as HomeReadName] ?? [name as keyof GroupHomeReads]).some((part) => merged[part] === null),
+  );
+  // The places left belong to the dates they were read for.
+  return { ...merged, spots: next.events === null ? shown.spots : next.spots, failed: Object.fromEntries(failed) };
+}
+
 function GroupHome() {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const base = `/g/${group.groupId}`;
   const { now, tick } = useNow();
-  const { state, refresh, refreshing, reload, updateData } = useLoad(
+  const { state, refresh, refreshing, reload, updateData, reread } = useKeptLoad(
+    "groupHome",
     async () => {
       const reads = await backend.groupHome(viewer, group.groupId);
       tick();
@@ -92,6 +112,7 @@ function GroupHome() {
     },
     [group.groupId],
     "/g/[groupId]",
+    { merge: keepHomeParts },
   );
   const reads = state.status === "ready" ? state.data : null;
   const self = useId();
@@ -120,19 +141,19 @@ function GroupHome() {
     const { status, date } = change;
     if (date === null || isLimited(reads?.events ?? null, change.eventId)) {
       // The row that saved it here reads Home again itself.
-      if (change.from !== self) refresh();
+      if (change.from !== self) reread();
       return;
     }
     if (status === undefined) return;
     updateData((held) => (held.rsvps ? { ...held, rsvps: withReply(held.rsvps, { eventId: change.eventId, date }, viewer.userId, status) } : held));
   });
   // A date taken or cancelled on a team's page changes this week's serving marks.
-  useServingChanges(refresh);
+  useServingChanges(reread);
   // An event cancelled, restored or changed on this phone changes this week and its notices.
-  useEventChanges(() => refresh());
+  useEventChanges(reread);
   // An announcement or lesson added, changed or deleted on this phone changes what is new in the group.
-  const announced = useRefreshOnAnnouncementWrite(refresh);
-  const lessons = useRefreshOnLessonWrite(refresh);
+  const announced = useRefreshOnAnnouncementWrite(reread);
+  const lessons = useRefreshOnLessonWrite(reread);
   // A line about a write says nothing about the next visit, to Home or to the page that would show it.
   useFocusEffect(
     useCallback(

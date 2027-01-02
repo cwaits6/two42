@@ -99,7 +99,8 @@ describe("the Messages server calls", () => {
     const read = server(() => ok({ muted: true }));
     await expect(read.server.muted(CONVERSATION, ME)).resolves.toBe(true);
     expect(read.statements[0]).toMatchObject({ table: "conversation_members" });
-    await expect(server(() => failed("42501")).server.muted(CONVERSATION, ME)).resolves.toBeNull();
+    await expect(server(() => failed("42501")).server.muted(CONVERSATION, ME)).rejects.toMatchObject({ refused: true });
+    await expect(server(() => failed()).server.muted(CONVERSATION, ME)).rejects.toMatchObject({ refused: false });
     await expect(server(() => ok([{ conversation_id: CONVERSATION }])).server.setMuted(CONVERSATION, ME, true)).resolves.toBe(true);
     await expect(server(() => ok([])).server.setMuted(CONVERSATION, ME, true)).resolves.toBe(false);
   });

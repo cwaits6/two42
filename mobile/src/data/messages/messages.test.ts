@@ -365,6 +365,67 @@ describe("two phones that both make the first commit", () => {
   });
 });
 
+describe("a conversation opened again", () => {
+  it("shows at once what the phone caught up on while it was closed, and listens again", async () => {
+    const { annSide, benSide, b, ben } = await talking();
+    const seen = jest.fn();
+    benSide.subscribe(seen);
+    benSide.close();
+    seen.mockClear();
+    annSide.send("While it was closed", []);
+    await settled();
+    await b.conversations(ben.viewer);
+    await settled();
+    expect(seen).not.toHaveBeenCalled();
+    const resumed = benSide.resume();
+    // Before anything is asked of the server.
+    expect(benSide.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "While it was closed"]);
+    expect(benSide.get().firstUnreadId).toBe(benSide.get().messages.find((m) => !m.mine)!.id);
+    await resumed;
+    annSide.send("Live again", []);
+    await settled();
+    await b.conversations(ben.viewer);
+    expect(benSide.get().messages.map((m) => m.text)).toEqual(["Hello Ben", "While it was closed", "Live again"]);
+  });
+
+  it("says it is catching up until what came while the app was in the background is here, and where it starts", async () => {
+    const { annSide, benSide } = await talking();
+    benSide.markRead();
+    await settled();
+    benSide.close();
+    annSide.send("In the background", []);
+    await settled();
+    const resumed = benSide.resume();
+    expect(benSide.get()).toMatchObject({ catchingUp: true, firstUnreadId: null });
+    await resumed;
+    const view = benSide.get();
+    expect(view.messages.map((m) => m.text)).toEqual(["Hello Ben", "In the background"]);
+    expect(view).toMatchObject({ catchingUp: false, firstUnreadId: view.messages[1].id });
+  });
+
+  it("stops catching up when the server can't be asked", async () => {
+    const { ben, benSide } = await talking();
+    benSide.close();
+    ben.online.value = false;
+    await benSide.resume().catch(() => undefined);
+    expect(benSide.get().catchingUp).toBe(false);
+  });
+
+  it("keeps what is shown with no connection, and is refused once the viewer isn't in it", async () => {
+    const { c, benSide, ben, b, id } = await talking();
+    benSide.close();
+    ben.online.value = false;
+    await expect(benSide.resume()).rejects.toMatchObject({ refused: false });
+    expect(benSide.get().messages.map((m) => m.text)).toEqual(["Hello Ben"]);
+    ben.online.value = true;
+    benSide.close();
+    c.conversations.delete(id);
+    await expect(benSide.resume()).rejects.toMatchObject({ refused: true });
+    await b.forgetMessages(BEN);
+    await expect(benSide.resume()).rejects.toMatchObject({ refused: true });
+  });
+});
+
 describe("a send that doesn't reach the server", () => {
   it("shows Not sent, and a retry stores it once", async () => {
     const { c, ann, id, annSide, benSide, b, ben } = await talking();

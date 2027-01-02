@@ -6,11 +6,6 @@ import type { NoticeMessage } from "@/screens/groupSettings/Notice";
 import { failureMessage } from "@/shared/errorCopy";
 
 /**
- * How every church setting saves, as on the web: the moment its control changes. The control shows
- * the new value while the write runs and goes back to the saved one, with the web's message in an
- * alert, if the write is refused or matches no row.
- */
-/**
  * Where a read of the settings sits among the others: reads are numbered as they start, so a
  * result can be told apart from one that started before a write committed, whenever it lands.
  */
@@ -23,14 +18,29 @@ export type ReadOrder = {
   again: () => void;
 };
 
+let readsStarted = 0;
+
+/** One numbering for the whole app: settings kept from an earlier opening are then older than any read of this one. */
+export const readOrder = {
+  next: () => (readsStarted += 1),
+  started: () => readsStarted,
+};
+
+/**
+ * How a setting saves, as on the web: the moment its control changes. The control shows the new
+ * value while the write runs and goes back to the saved one, with the web's message in an alert or
+ * through `onRefused`, if the write is refused or matches no row.
+ */
+
 export function useSettingSave<T>(
   initial: T,
-  { reads, write, saved, action, onNotice }: {
+  { reads, write, saved, action, onNotice, onRefused = (message) => Alert.alert(message) }: {
     reads: ReadOrder;
     write: (next: T) => Promise<WriteResult>;
     saved: (next: T) => string;
     action: string;
     onNotice: (notice: NoticeMessage | null) => void;
+    onRefused?: (message: string) => void;
   },
 ) {
   const [value, setValue] = useState(initial);
@@ -68,7 +78,7 @@ export function useSettingSave<T>(
     if (!result.ok) {
       // No mark: a read that lands now, or landed during the write, is taken up as it is.
       setValue(previous);
-      Alert.alert(result.message);
+      onRefused(result.message);
       return false;
     }
     setWriteMark(reads.started());

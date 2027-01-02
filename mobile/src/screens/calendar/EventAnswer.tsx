@@ -11,17 +11,22 @@ import { HOST_ONLY_LINE, placeLines, replyRules, type DateSpots } from "@/shared
 import { colors, radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
+import { Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AnswerFields } from "./AnswerFields";
 import { AnswerPlace, SpotFacts } from "./AnswerStatus";
+import { AnswerUnread } from "./AnswerUnread";
 import { curly } from "./curly";
 import { EveryDateChoice } from "./EveryDateChoice";
 import { CHOOSE_WHO, HouseholdChooser } from "./HouseholdChooser";
 import { heldStatuses } from "./householdReplies";
 import { useAnswerDraft, type SaveAnswer } from "./useAnswerDraft";
 import { NO_EVENT_LINK, type EventLink } from "./useEventLink";
+import { useFreshOpening } from "./useFreshOpening";
 import { useEveryDate, type SaveEveryDate } from "./useEveryDate";
+
+const alreadyRead = () => Promise.resolve(true);
 
 const CHOICES: { status: RsvpStatus; label: string }[] = [
   { status: "yes", label: "Going" },
@@ -54,6 +59,7 @@ export function EventAnswer({
   onChooseOnlySelf,
   onSave,
   onSaveEvery,
+  reads,
 }: {
   replies: ReplySummary;
   viewerId: string;
@@ -76,6 +82,8 @@ export function EventAnswer({
   onChooseOnlySelf: () => void;
   onSave: SaveAnswer;
   onSaveEvery: SaveEveryDate;
+  /** The page's own read, which the fields wait for each time they open; without it they open at once. */
+  reads?: { readNow: () => Promise<boolean>; stale: string | null; partFailed: boolean };
 }) {
   const statuses = heldStatuses(replies, viewerId);
   // The two write the same dates.
@@ -104,6 +112,22 @@ export function EventAnswer({
     if (link.opened > 0) followLink();
   }, [link.opened]);
   const every = useEveryDate({ settings, replies, viewerId, chosenIds, saving: busy, startPicked: everyDatePicked, onSave: onSaveEvery });
+  const wanted = every.fieldsOpen ? "every" : draft.fieldsOpen ? "date" : null;
+  // A save shows the block unfolded while it runs, and choosing nobody hides the fields: neither is an opening.
+  const fields = useFreshOpening(wanted, {
+    readNow: reads?.readNow ?? alreadyRead,
+    // What shows from the start was read for it by the page.
+    confirmed: true,
+    stale: null,
+    partFailed: !!reads?.partFailed,
+    hold: busy || chosenIds.length === 0,
+  });
+  const fieldsWait =
+    fields.status === "reading" ? (
+      <Loading rows={1} label="Loading your answer" />
+    ) : fields.status === "failed" ? (
+      <AnswerUnread reference={reads?.stale ?? null} onRetry={fields.retry} />
+    ) : null;
   const { rules } = draft;
   const shown = draft.status;
   const nobody = chosenIds.length === 0;
@@ -199,7 +223,8 @@ export function EventAnswer({
           {nobody ? <Text variant="callout">{CHOOSE_WHO}</Text> : null}
           {rules.hostOnly ? <Text variant="callout">{HOST_ONLY_LINE}</Text> : null}
           <AnswerPlace lines={place} />
-          {draft.fieldsOpen && !every.fieldsOpen ? (
+          {wanted === "date" ? fieldsWait : null}
+          {wanted === "date" && fields.status === "open" ? (
             <AnswerFields
               form={draft}
               people={replies.household}
@@ -233,7 +258,8 @@ export function EventAnswer({
             viewerId={viewerId}
             refusedLines={every.refusedLines}
           >
-            {every.fieldsOpen ? (
+            {wanted === "every" ? fieldsWait : null}
+            {wanted === "every" && fields.status === "open" ? (
               <AnswerFields
                 form={every.form}
                 people={replies.household}

@@ -11,6 +11,7 @@ import { dateSpots, NO_DATE_SPOTS, NO_NAME, placeLines, replyRules, type DateSpo
 export const replyKeyName = (key: ReplyKey) => `${key.eventId}|${key.date}`;
 /** The same for an event's answer for every date. */
 export const everyDateName = (eventId: string) => `${eventId}|every`;
+export const isEveryDateName = (name: string) => name.endsWith("|every");
 
 /** What a List row's reply control shows. */
 export type RowReply = {
@@ -74,6 +75,12 @@ function everyDateOf(read: EveryDateRead, eventId: string, userId: string): RowR
     people: [named(userId, null), ...answers.filter((a) => a.profile_id !== userId).map((a) => named(a.profile_id, a.first_name?.trim() || NO_NAME))],
     asks: read.askingIds.includes(eventId),
   };
+}
+
+/** `read` with no answers at all when it names them as unread, so keepNamedParts can't bring back ones that have changed since. */
+export function withoutUnreadAnswers(read: EveryDateRead): EveryDateRead {
+  if (!read.unreadParts?.includes("answers")) return read;
+  return { ...read, answers: null, unreadParts: read.unreadParts.filter((part) => part !== "answers") };
 }
 
 /** Tapping the current answer again clears it, as on the event's page. */

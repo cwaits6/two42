@@ -1,5 +1,4 @@
-import { useFocusEffect } from "expo-router";
-import { Fragment, useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import { Alert } from "react-native";
 
 import type { Event, GroupMembership, RsvpStatus } from "@/data/types";
@@ -12,7 +11,8 @@ import { dayHeading } from "@/shared/format";
 import type { EveryDateStatus } from "@/shared/everyDate";
 import { opensForm } from "@/shared/questions";
 import { replyKey, type ReplyKey } from "@/shared/replies";
-import { useLoad } from "@/shared/useLoad";
+import { keepNamedParts } from "@/shared/unreadParts";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { dayKey } from "@/shared/zone";
 import { colors } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
@@ -22,7 +22,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { readUpcomingAcross, visibleEvents } from "./allGroups";
-import { everyDateName, listReply, nextStatus, replyKeyName, withReply, type RowReply } from "./listReplies";
+import { everyDateName, isEveryDateName, listReply, nextStatus, replyKeyName, withoutUnreadAnswers, withReply, type RowReply } from "./listReplies";
 import { useEventChanges } from "./eventChanges";
 import { ListRow } from "./ListRow";
 import { occurrenceKey } from "./occurrence";
@@ -46,7 +46,8 @@ type Props = {
 /** Upcoming dates, a page at a time, under a heading for each day; a date that takes replies is answered on its row. */
 export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRefresh }: Props) {
   const { viewer, group: routeGroup } = useGroup();
-  const { state, refresh, refreshing, reload, updateData } = useLoad(
+  const { state, refresh, refreshing, reload, updateData, reread } = useKeptLoad(
+    "calendarList",
     async () => {
       // A failed reply read fails the list: it must not pass for the member having answered nothing.
       const upcoming = readUpcomingAcross(backend, viewer, groups);
@@ -61,13 +62,20 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
     },
     [viewer.userId, groups.map((g) => g.groupId).join(",")],
     "/g/[groupId]/calendar",
+    {
+      merge: (shown, next) => ({
+        ...next,
+        formEventIds: next.formEventIds ?? shown.formEventIds,
+        everyDate: next.everyDate.answers ? next.everyDate : shown.everyDate,
+      }),
+    },
   );
   // An event added, saved or deleted on this phone changes the dates listed.
-  useEventChanges(() => refresh());
+  useEventChanges(reread);
   const [shown, setShown] = useState(PAGE);
   const [saving, setSaving] = useState<ReadonlyMap<string, RsvpStatus | null>>(new Map());
   const data = state.status === "ready" ? state.data : null;
-  // The focus callback keeps the first render's readReplies, so it reads the loaded events from here.
+  // A save that ends later keeps an older render's readReplies, so it reads the loaded events from here.
   const loadedEvents = useRef(data?.events ?? []);
   loadedEvents.current = data?.events ?? [];
   const events = data ? visibleEvents(data.events, visibleGroupIds) : [];
@@ -76,8 +84,6 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
   const now = new Date();
   const groupName = new Map(groups.map((g) => [g.groupId, g.name]));
 
-  // A reply given on an event's own screen shows on its row once the list is back in view.
-  const returned = useRef(false);
   // A read begun before a reply was saved may not hold it, so it is dropped and asked again once no row is saving.
   const writes = useRef(0);
   const rowsSaving = useRef(0);
@@ -107,7 +113,13 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
       ([replies, spots, everyDate]) => {
         if (reads.current !== read) return;
         if (writes.current === began) {
-          updateData((loaded) => ({ ...loaded, replies, spots, everyDate }));
+          // What the household said for every date stays when it couldn't be read, unless it was just changed here.
+          const changed = [...unread.current].some(isEveryDateName);
+          const said = changed ? withoutUnreadAnswers(everyDate) : everyDate;
+          updateData((loaded) => {
+            const next = keepNamedParts(loaded, { ...loaded, replies, spots, everyDate: said });
+            return said.answers || changed ? next : { ...next, everyDate: loaded.everyDate };
+          });
           settleUnread();
         } else if (rowsSaving.current === 0) readReplies();
         else dropped.current = true;
@@ -142,17 +154,6 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
     }));
     wrote();
   });
-  useFocusEffect(
-    useCallback(() => {
-      if (!returned.current) {
-        returned.current = true;
-        return;
-      }
-      readReplies();
-      // Runs on each return to the screen.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [viewer.userId]),
-  );
 
   async function reply(event: Event, key: ReplyKey, current: RsvpStatus | null, picked: RsvpStatus, everyOwn: boolean) {
     if (picked === "yes" && current !== "yes" && data && opensForm(data.formEventIds, key.eventId)) {
@@ -179,7 +180,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
       Alert.alert("Not saved", result.message);
       // The refusal may come from a limit or a reply-by date changed since the list loaded.
       wrote({ again: again || !!event.reply_by });
-      if (result.message === CANCELLED_ANSWER) refresh();
+      if (result.message === CANCELLED_ANSWER) reread();
       return;
     }
     if (again) unread.current.add(name);
@@ -211,7 +212,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
     if (!result.ok) {
       settle([name]);
       Alert.alert("Not saved", result.message);
-      if (result.message === CANCELLED_ANSWER) refresh();
+      if (result.message === CANCELLED_ANSWER) reread();
       return wrote();
     }
     unread.current.add(name);

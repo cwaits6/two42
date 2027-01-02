@@ -72,7 +72,7 @@ export default function Directory() {
   const router = useRouter();
   const messagePerson = useMessagePerson();
   const saveEveryone = useSaveEveryone(group.groupId);
-  const { state, controls, refresh, refreshing, reload } = useDirectory("/g/[groupId]/directory");
+  const { state, controls, refresh, refreshing, reload, reread } = useDirectory("/g/[groupId]/directory");
   // Tab screens stay mounted across the church's midnight and while the app sleeps, so the date is read
   // again each minute, on return, and on a pull to refresh; it changes only when the day does.
   const [dateChecks, setDateChecks] = useState(0);
@@ -115,19 +115,25 @@ export default function Directory() {
   const { roster, filter, awaitingRoster } = useRosterFilter(view === "members" ? scopedGroupId : null);
   const groupDates = useGroupDates(scopedGroupId);
   const [refreshes, setRefreshes] = useState(0);
-  const refreshAll = () => {
+  const alsoRead = () => {
     setDateChecks((n) => n + 1);
-    refresh();
     roster.refresh();
     groupDates.refresh();
     setRefreshes((n) => n + 1);
   };
+  const refreshAll = () => {
+    refresh();
+    alsoRead();
+  };
   // Adding, editing or removing a member changes the rosters and the labels shown here.
-  const latestRefreshAll = useRef(refreshAll);
+  const latestRereadAll = useRef(() => {});
   useEffect(() => {
-    latestRefreshAll.current = refreshAll;
+    latestRereadAll.current = () => {
+      reread();
+      alsoRead();
+    };
   });
-  useEffect(() => rosterChanges.subscribe(() => latestRefreshAll.current()), []);
+  useEffect(() => rosterChanges.subscribe(() => latestRereadAll.current()), []);
   const refusal = useStore(labelRefusal);
   useFocusEffect(useCallback(() => () => labelRefusal.set(null), []));
   const members = membersList({

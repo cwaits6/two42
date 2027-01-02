@@ -18,7 +18,7 @@ import { dayKey, isValidTimeZone } from "@/shared/zone";
 
 import { memberHeaders } from "./memberHeaders";
 import { aboutCandidates, groupAbout, saveAbout } from "./about";
-import { ReadError, type Backend, type EventDetail, type WriteResult } from "./backend";
+import { ReadError, unreadParts, type Backend, type EventDetail, type WriteResult } from "./backend";
 import { readAnswerDetails, readFormEventIds, saveAnswer } from "./eventDetails";
 import { calendarTokenCurrent, requestCalendarToken } from "./calendarLink";
 import { currentAndUpcomingEvents, lookbackStart } from "./currentEvents";
@@ -151,7 +151,7 @@ const OWN_HOUSEHOLD_COLUMNS = `${HOUSEHOLD_COLUMNS}, anniversary_month, annivers
 const MEMBER_ROLES: readonly UserRole[] = ["member", "admin"];
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 const SAVE_FAILED = "Couldn't save. Check your connection and try again.";
@@ -489,11 +489,12 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     }
   }
 
-  async function accessOrNone(event: Event): Promise<EventAccess> {
+  async function accessOrNone(event: Event): Promise<EventAccess & { failed?: true }> {
     try {
       return await readEventAccess(client, event.id);
     } catch (error) {
-      if (error instanceof ReadError) return { canEdit: false, canDelete: false };
+      // A refusal is an answer: they may do nothing here.
+      if (error instanceof ReadError) return { canEdit: false, canDelete: false, ...(error.refused ? {} : { failed: true }) };
       throw error;
     }
   }
@@ -704,10 +705,10 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
       // The group name is only the event's label; the event still shows without it.
       if (groupError) logWarn("Group name read failed", groupError, { route, step: "groups" });
       const accessRead = accessOrNone(event);
-      const [replies, hosts, access, removed] = await Promise.all([
+      const [replies, hosts, { access, failed: accessFailed }, removed] = await Promise.all([
         repliesOrUnavailable(viewer, groupId, event, accessRead, answersEveryDate),
         hostsOrUnavailable(viewer, groupId, event),
-        accessRead,
+        accessRead.then(({ failed, ...access }) => ({ access, failed })),
         removals,
       ]);
       return {
@@ -719,6 +720,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
         hasDateToCome: hasDateToCome(root ?? event, edited, zone, now),
         removed: isRemoved(removed, replyKey(event, zone), state),
         ...(picked === asked && isFirstDateDeleted(asked, edited, zone) ? { isDateGone: true } : {}),
+        ...unreadParts([groupError, "groupName"], [accessFailed, "access"]),
       };
     },
 

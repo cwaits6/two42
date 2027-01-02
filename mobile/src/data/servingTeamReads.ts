@@ -6,7 +6,7 @@ import { todayIn } from "@/shared/servingDates";
 import { personInitials, personName } from "@/shared/servingDisplay";
 import { teamNote, type TeamNote, type TeamNoteRow } from "@/shared/teamNote";
 
-import { ReadError } from "./backend";
+import { ReadError, unreadParts } from "./backend";
 import { isGroupPermission, type GroupPermission } from "./groupPermissions";
 import { fetchHiddenPeople, fillPeople, fillPerson, hiddenById, NO_HIDDEN_PEOPLE, type HiddenById } from "./hiddenPeople";
 import type {
@@ -31,7 +31,7 @@ const SETTINGS_COLUMNS = "enabled, reminder_days, schedule, window_weeks, date_f
 const TEAM_ROW_COLUMNS = "id, name, description, color, icon, is_serving_role, join_requests_open, display_order";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 /** A hidden person has no role or household role to read. */
@@ -170,7 +170,7 @@ export async function readTeamRoster(
   rosterMembers.sort((a, b) => (a.is_leader !== b.is_leader ? (a.is_leader ? -1 : 1) : byName(a, b)));
   candidates.sort(byName);
   const coupleHouseholds = ((couples.data ?? []) as { family_id: string }[]).map((row) => row.family_id);
-  return { members: rosterMembers, candidates, coupleHouseholds, hiddenCount };
+  return { members: rosterMembers, candidates, coupleHouseholds, hiddenCount, ...unreadParts([couples.error, "coupleHouseholds"]) };
 }
 
 export async function readTeamSettings(client: SupabaseClient, viewer: Viewer, teamId: string): Promise<ServingTeamSettings | null> {
@@ -312,6 +312,7 @@ export async function readTeamsAdmin(client: SupabaseClient, viewer: Viewer, gro
     teamPermissions: permissionRows && permissionsByTeam(permissionRows),
     // An unset group takes the default the web app is deployed with, which is signed links.
     linkMode: linkMode.error ? null : stored === "login" ? "login" : "signed",
+    ...unreadParts([led.error, "ledTeamIds"]),
   };
   if (teams.length === 0) return read;
   const teamIds = teams.map((t) => t.id);

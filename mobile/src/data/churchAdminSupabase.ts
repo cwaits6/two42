@@ -13,7 +13,7 @@ import type { NameParts } from "@/shared/names";
 import { toUserRole } from "@/shared/roles";
 import { totalWaiting } from "@/shared/requestsWaiting";
 
-import { ReadError, type WriteResult } from "./backend";
+import { ReadError, unreadParts, type WriteResult } from "./backend";
 import type {
   AccessRequest,
   ChurchAdminBackend,
@@ -58,7 +58,7 @@ const GROUP_REQUEST_SELECT =
   "id, name, description, created_at, requester:profiles!group_requests_requested_by_fkey(first_name, last_name, preferred_name, suffix)";
 
 function fail(what: string, error: unknown, route: string, step: string): never {
-  throw new ReadError(logError(what, error, { route, step }));
+  throw new ReadError(logError(what, error, { route, step }), error);
 }
 
 const refused = (message: string, gone = false): ReviewResult => ({ ok: false, message, gone });
@@ -263,6 +263,7 @@ export async function readChurchMember(client: SupabaseClient, viewer: Viewer, m
     hasLogin: has_login,
     adminCount: typeof admins.count === "number" ? admins.count : 1,
     household,
+    ...unreadParts([admins.error ?? (typeof admins.count === "number" ? null : { code: "no_count" }), "adminCount"]),
   };
 }
 

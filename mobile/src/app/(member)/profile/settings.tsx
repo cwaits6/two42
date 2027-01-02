@@ -22,7 +22,7 @@ import { account, backend, session } from "@/services";
 import { DOWNLOAD_COVERS, DOWNLOAD_LEAVES_OUT } from "@/shared/deletionCopy";
 import { failureMessage } from "@/shared/errorCopy";
 import { useStore } from "@/shared/store";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { APPEARANCES } from "@/theme/appearance";
 import { appearance } from "@/theme/appearanceChoice";
 import { colors, space } from "@/theme/tokens";
@@ -41,9 +41,12 @@ type Panel = "none" | "password" | "email";
 const FIELD_ORDER: PasswordField[] = ["current", "next", "confirm"];
 
 export default function Settings() {
-  const { state, reload, refresh, refreshing } = useLoad(() => account.signInEmail(), [], "/settings");
+  const { state, reload, refresh, refreshing, readNow, stale } = useKeptLoad("signInEmail", () => account.signInEmail(), [], "/settings");
   // `opened` counts openings, so a save from a form that was cancelled and reopened cannot close the new one.
   const [{ panel, opened }, setOpen] = useState<{ panel: Panel; opened: number }>({ panel: "none", opened: 0 });
+  // Whether the read made for an opening landed: a form checks the password against the address as it is now.
+  const [read, setRead] = useState<{ opened: number; landed: boolean } | null>(null);
+  const answered = read?.opened === opened ? read : null;
   const [done, setDone] = useState<string | null>(null);
   const viewer = useViewer();
   const router = useRouter();
@@ -87,7 +90,16 @@ export default function Settings() {
 
   function toggle(target: Exclude<Panel, "none">) {
     setDone(null);
-    setOpen((open) => (open.panel === target ? { ...open, panel: "none" } : { panel: target, opened: open.opened + 1 }));
+    if (panel === target) return close();
+    setOpen({ panel: target, opened: opened + 1 });
+    void readFor(opened + 1);
+  }
+
+  async function readFor(opening: number) {
+    setRead(null);
+    const landed = await readNow();
+    // An earlier opening's answer says nothing about a later one.
+    setRead((held) => (held && held.opened > opening ? held : { opened: opening, landed }));
   }
 
   const close = () => setOpen((open) => ({ ...open, panel: "none" }));
@@ -138,7 +150,11 @@ export default function Settings() {
             </RowGroup>
             {panel !== "none" ? (
               <Card style={styles.card}>
-                {panel === "password" ? (
+                {!answered ? <Loading rows={1} label="Loading your sign-in details" /> : null}
+                {answered?.landed === false ? (
+                  <Failed what="your sign-in details" reference={stale ?? ""} onRetry={() => void readFor(opened)} />
+                ) : null}
+                {panel === "password" && answered?.landed ? (
                   <PasswordForm
                     signInEmail={state.data}
                     onCancel={close}
@@ -148,7 +164,7 @@ export default function Settings() {
                     }}
                   />
                 ) : null}
-                {panel === "email" ? (
+                {panel === "email" && answered?.landed ? (
                   <EmailForm
                     signInEmail={state.data}
                     onCancel={close}

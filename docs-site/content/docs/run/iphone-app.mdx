@@ -3,6 +3,10 @@ title: iPhone app
 description: Where each area of the iPhone app is, how a new build reaches TestFlight, and how testers install it.
 sources:
   - "mobile/eas.json"
+  - "mobile/src/shared/pageMemory.ts"
+  - "mobile/src/shared/pageMemoryRules.ts"
+  - "mobile/src/shared/useKeptLoad.ts"
+  - "mobile/src/shared/useLoad.ts"
   - "mobile/src/app/(member)/g/[groupId]/group/prayer/**"
   - "mobile/src/app/(member)/g/[groupId]/messages/**"
   - "mobile/src/screens/messages/**"
@@ -109,7 +113,15 @@ The top of each tab's first screen is the same:
 
 Some tabs also have a button just before your photo: **+** on a tab where you can add something, and **…** (More) on **Directory**.
 
-Each time you come back, **Prayer**, **Serving**, **Group settings**, **My profile**, **Household** and Home's **To do**, serving and Supper club cards show what changed while you were away, such as a date taken or a request approved on another screen. Pull a screen down to read it again.
+### Pages you opened before
+
+A page you already opened shows at once when you open it again, with what it held last time. The app then reads it again in the background, and does the same each time you come back to the page, so what changed on another screen or another phone takes its place, such as a date taken or a request approved. Pull a screen down to read it again yourself.
+
+- **If the read fails**, for example with no signal, the page keeps what it shows. **Tables**, **Delete my account** and a church admin's **Delete account** page say so, and hold their buttons until a read works.
+- **If you can no longer see something**, such as an event that was deleted or a group you left, it goes when the read answers.
+- **A page where you edit, add or send something** never starts from what it held last time. It reads first, so you start from the newest details, and nothing replaces what you typed while it is open.
+
+The app holds these pages only while it is open, and never saves them on the phone. Signing out clears them. Blocking someone, or a change to your groups or your role, clears them too.
 
 ### Home
 

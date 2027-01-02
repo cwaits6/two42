@@ -1,3 +1,5 @@
+import { ReadError } from "@/data/backend";
+
 import { encodeBody, type Body } from "./content";
 import { fromBytea } from "./identity";
 import { fakeChurch, phone, settled } from "./testWorld";
@@ -116,6 +118,16 @@ describe("a group's chat", () => {
     c.groups.get(GROUP)!.chat = false;
     await expect(a.groupChat(ann.viewer, GROUP)).resolves.toBeNull();
     await expect(a.conversations(ann.viewer)).resolves.toEqual([]);
+  });
+
+  it("isn't answered as off when the list couldn't be read, for a group or a team", async () => {
+    const { chat, teamChat, b, ben } = await serving();
+    ben.online.value = false;
+    await expect(b.groupChat(ben.viewer, GROUP)).rejects.toThrow(ReadError);
+    await expect(b.teamChat(ben.viewer, TEAM)).rejects.toThrow(ReadError);
+    ben.online.value = true;
+    await expect(b.groupChat(ben.viewer, GROUP)).resolves.toBe(chat);
+    await expect(b.teamChat(ben.viewer, TEAM)).resolves.toBe(teamChat);
   });
 
   it("mutes for the member alone, making their own row", async () => {

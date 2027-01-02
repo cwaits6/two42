@@ -1,12 +1,13 @@
 import { Redirect, Stack, useRouter, type Href } from "expo-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { GroupPrivacy } from "@/data/groupSettingsBackend";
 import { useGroup } from "@/member/GroupContext";
+import { readOrder, useSettingSave, type ReadOrder } from "@/screens/churchAdmin/useSettingSave";
 import { backend } from "@/services";
 import { helperSentenceText, JOIN_POLICY_OPTIONS, PRIVATE_POLICY_HELPER, privacyHelper, type HelperSentence, type JoinPolicy } from "@/shared/joining";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -35,13 +36,21 @@ function Helper({ sentence, onInvites }: { sentence: HelperSentence; onInvites: 
 export function Privacy() {
   const { viewer, group } = useGroup();
   const allowed = opensSection(group, "leader");
-  const { state, reload } = useLoad(
-    () => (allowed ? backend.groupPrivacy(viewer, group.groupId) : Promise.resolve(null)),
+  const { state, reload, reread } = useKeptLoad(
+    "groupPrivacy",
+    async () => {
+      const seq = readOrder.next();
+      const privacy = allowed ? await backend.groupPrivacy(viewer, group.groupId) : null;
+      return privacy && { seq, privacy };
+    },
     [group.groupId, allowed],
     ROUTE,
   );
   if (!allowed) return <Redirect href={`/g/${group.groupId}/group` as Href} />;
-  if (state.status === "ready" && state.data) return <PrivacyControls initial={state.data} />;
+  if (state.status === "ready" && state.data) {
+    const { seq, privacy } = state.data;
+    return <PrivacyControls saved={privacy} reads={{ seq, started: readOrder.started, again: reread }} />;
+  }
   return (
     <>
       <Stack.Screen options={{ title: "Privacy and joining" }} />
@@ -54,53 +63,37 @@ export function Privacy() {
   );
 }
 
-function PrivacyControls({ initial }: { initial: GroupPrivacy }) {
+function PrivacyControls({ saved, reads }: { saved: GroupPrivacy; reads: ReadOrder }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const [isPrivate, setIsPrivate] = useState(initial.isPrivate);
-  const [savingPrivate, setSavingPrivate] = useState(false);
-  const latestPrivate = useRef(0);
-  const [policy, setPolicy] = useState<JoinPolicy>(initial.policy);
-  const [savingPolicy, setSavingPolicy] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const invites = () => router.push(`/g/${group.groupId}/group/settings/invites` as Href);
+  const onRefused = (message: string) => setNotice({ ok: false, message });
 
-  async function togglePrivate(next: boolean) {
-    const previous = isPrivate;
-    const request = ++latestPrivate.current;
-    setIsPrivate(next);
-    setSavingPrivate(true);
-    setNotice(null);
-    const result = await backend
-      .setGroupPrivate(viewer, group.groupId, next)
-      .catch(() => ({ ok: false as const, message: "Couldn't save the setting. Try again." }));
-    if (request !== latestPrivate.current) return;
-    setSavingPrivate(false);
-    if (!result.ok) {
-      setIsPrivate(previous);
-      setNotice({ ok: false, message: result.message });
-      return;
-    }
-    setNotice({ ok: true, message: next ? "Group is now private." : "Group can be found again." });
-  }
-
-  async function changePolicy(next: JoinPolicy) {
-    if (next === policy) return;
-    const previous = policy;
-    setPolicy(next);
-    setSavingPolicy(true);
-    setNotice(null);
-    const result = await backend
-      .setJoinPolicy(viewer, group.groupId, next)
-      .catch(() => ({ ok: false as const, message: "Couldn't save how people join. Try again." }));
-    setSavingPolicy(false);
-    if (!result.ok) {
-      setPolicy(previous);
-      setNotice({ ok: false, message: result.message });
-      return;
-    }
-    setNotice({ ok: true, message: "How people join saved." });
-  }
+  const {
+    value: isPrivate,
+    saving: savingPrivate,
+    save: savePrivate,
+  } = useSettingSave(saved.isPrivate, {
+    write: (next) => backend.setGroupPrivate(viewer, group.groupId, next),
+    saved: (next) => (next ? "Group is now private." : "Group can be found again."),
+    action: "save the setting",
+    onNotice: setNotice,
+    onRefused,
+    reads,
+  });
+  const {
+    value: policy,
+    saving: savingPolicy,
+    save: savePolicy,
+  } = useSettingSave<JoinPolicy>(saved.policy, {
+    write: (next) => backend.setJoinPolicy(viewer, group.groupId, next),
+    saved: () => "How people join saved.",
+    action: "save how people join",
+    onNotice: setNotice,
+    onRefused,
+    reads,
+  });
 
   const policyOption = JOIN_POLICY_OPTIONS.find((o) => o.value === policy);
   return (
@@ -112,15 +105,15 @@ function PrivacyControls({ initial }: { initial: GroupPrivacy }) {
         </Text>
         <Notice notice={notice} />
         <Card style={styles.card}>
-          <SwitchRow label="Private group" value={isPrivate} disabled={savingPrivate} onChange={(next) => void togglePrivate(next)} />
-          <Helper sentence={privacyHelper(initial.discoveryOn)} onInvites={invites} />
+          <SwitchRow label="Private group" value={isPrivate} disabled={savingPrivate} onChange={(next) => void savePrivate(next)} />
+          <Helper sentence={privacyHelper(saved.discoveryOn)} onInvites={invites} />
         </Card>
         <ChoiceRows
           title="How people join"
           options={JOIN_POLICY_OPTIONS}
           value={policy}
           disabled={isPrivate || savingPolicy}
-          onChange={(next) => void changePolicy(next)}
+          onChange={(next) => void savePolicy(next)}
           testID="join-policy"
         />
         {isPrivate ? (

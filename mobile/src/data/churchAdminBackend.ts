@@ -2,6 +2,7 @@ import type { InvitePersonErrors, InvitePersonInput } from "@/shared/inviteForm"
 import type { NameParts } from "@/shared/names";
 
 import type { LeaderRoster } from "@/shared/groupLeaders";
+import type { PartRead } from "@/shared/unreadParts";
 
 import type { WriteResult } from "./backend";
 import type { ChurchGroup, ChurchGroupRow } from "./churchAdminGroups";
@@ -60,7 +61,7 @@ export type ChurchMemberDetail = {
   adminCount: number;
   /** The person's household address, which decides whether the form offers its own. */
   household: { address_line1: string | null; city: string | null } | null;
-};
+} & PartRead;
 
 export type HouseholdChoice = { id: string; family_name: string };
 

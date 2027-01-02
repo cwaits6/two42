@@ -1,5 +1,5 @@
 import type { DirectoryPerson, DirectoryRead, GroupMembership } from "@/data/types";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
@@ -8,7 +8,8 @@ import { joinedRow } from "@/screens/groups/joinAction";
 import { backend } from "@/services";
 import { discoveryRowSubtitle, joinRowState, memberCountLabel, type JoinRowState } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors } from "@/theme/tokens";
 import { Avatar } from "@/ui/Avatar";
 import { Row, RowGroup } from "@/ui/Row";
@@ -54,19 +55,15 @@ export function GroupsView({
 }) {
   const { viewer, group } = useGroup();
   const { reload: reloadMemberships } = useMember();
-  const { state, reload, refresh, updateData } = useLoad(
+  const { state, reload, updateData, reread } = useKeptLoad(
+    "directoryGroups",
     () => backend.directoryGroups(viewer),
     [group.groupId],
     "/g/[groupId]/directory",
   );
   // A second tap while join_group() is answering would be refused as already joined.
   const [joining, setJoining] = useState<string | null>(null);
-  const pulled = useRef(refreshes);
-  useEffect(() => {
-    if (pulled.current === refreshes) return;
-    pulled.current = refreshes;
-    refresh();
-  }, [refreshes, refresh]);
+  useWhenChanged(refreshes, reread);
 
   if (state.status === "loading") return <Loading label="Loading the groups" />;
 
@@ -102,7 +99,7 @@ export function GroupsView({
                         if (joined.ok) updateData((rows) => rows.map((r) => (r.id === row.id ? joinedRow(r, joined.outcome) : r)));
                         else Alert.alert(joined.message);
                         setJoining(null);
-                        refresh();
+                        reread();
                         reloadMemberships();
                       });
                     }

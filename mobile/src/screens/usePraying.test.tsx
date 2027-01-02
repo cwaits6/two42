@@ -58,4 +58,25 @@ describe("usePraying", () => {
     ]);
     expect(result.current.praying.busy("a")).toBe(false);
   });
+
+  it.each([
+    ["shows the save over a read that answered from before it", { ok: true }, { i_am_praying: true, praying_count: 2 }],
+    ["leaves the count that read brought when the save fails", { ok: false, message: "Couldn't save" }, { i_am_praying: false, praying_count: 1 }],
+  ] as [string, WriteResult, object][])("%s", async (_name, answer, shown) => {
+    const save = deferred();
+    setPraying.mockReturnValueOnce(save.promise);
+    const { result } = await renderHook(() => {
+      const [rows, setRows] = useState([row("a")]);
+      return { rows, setRows, praying: usePraying(viewer, setRows) };
+    });
+    let saving!: Promise<void>;
+    await act(async () => void (saving = result.current.praying.toggle(result.current.rows[0])));
+    expect(result.current.rows[0]).toMatchObject({ i_am_praying: true, praying_count: 2 });
+    await act(async () => result.current.setRows([row("a")]));
+    await act(async () => {
+      save.resolve(answer);
+      await saving;
+    });
+    expect(result.current.rows[0]).toMatchObject(shown);
+  });
 });

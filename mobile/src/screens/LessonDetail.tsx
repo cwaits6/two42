@@ -1,11 +1,11 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { LessonRead } from "@/data/lessons";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -149,18 +149,14 @@ export function LessonDetail({
   const { viewer, group } = useGroup();
   const router = useRouter();
   const base = useLessonsBase();
-  const { state, reload, refresh } = useLoad(
+  const { state, reload, reread } = useKeptLoad(
+    "lesson",
     () => backend.lesson(viewer, group.groupId, id),
     [group.groupId, id],
     "/g/[groupId]/lessons/[id]",
   );
-  useRefreshOnLessonWrite(refresh);
-  const pulled = useRef(refreshes);
-  useEffect(() => {
-    if (pulled.current === refreshes) return;
-    pulled.current = refreshes;
-    refresh();
-  }, [refreshes, refresh]);
+  useRefreshOnLessonWrite(reread);
+  useWhenChanged(refreshes, reread);
   if (state.status === "loading") return <Loading rows={1} label="Loading the lesson" />;
   if (state.status === "failed") return <Failed what="this lesson" reference={state.reference} onRetry={reload} />;
   if (!state.data) return <Empty message="This lesson isn’t available. It may have been deleted." />;

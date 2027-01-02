@@ -61,6 +61,11 @@ those images on the emulator; `app.config.ts` refuses it in any EAS build, so
 no tester or store build can carry it. Set it when the Expo code server
 starts for a development build, or when the APK is built.
 
+`EXPO_PUBLIC_MEASURE=1` turns on the page that times the app's pages, and
+delays every request while it runs. Only `npm run measure:pages` sets it
+([Measure how fast pages open](#measure-how-fast-pages-open)); `app.config.ts`
+refuses it in any EAS build.
+
 The Expo project id (`@two42/two42`) is written in `app.config.ts`; it is not
 a secret, and push tokens and every `eas` command read it from there.
 
@@ -742,6 +747,33 @@ It needs, and says which is missing before it builds anything:
 
 It downloads Maestro 2.13.0 once into `~/.cache/two42-maestro` and checks its
 SHA-256, as `ios:check` does.
+
+## Measure how fast pages open
+
+```bash
+npm run measure:pages            # writes build/measure/pages.md
+npm run measure:pages -- before  # writes build/measure/before.md
+```
+
+It times a Release build on a fresh iPhone simulator, against a church of 300
+made-up people. The app opens each page in the list in
+`src/app/(member)/measure.tsx` six times, and reports the first opening, the
+median of the other five, and how many requests each made. It then opens 200
+more pages. The script reads the memory the app holds at the start, after the
+listed pages and after those 200. Run it on two checkouts to compare them, one
+after the other: the timing waits up to ten minutes for the Mac to settle, the
+table gives its load average, and two runs compare only when their loads are close.
+
+It runs its own database in a temporary folder, never the shared local stack,
+and stops it at the end. It builds the web app and the phone app, so it
+replaces the checkout's `.next` and `mobile/ios` folders. Allow about an hour. It
+takes the same turn as `ios:check` and `android:check`, and needs what
+`ios:check` needs, plus Docker.
+
+Each request waits 60 ms longer than it needs, because the database is on the
+same Mac; `EXPO_PUBLIC_MEASURE_DELAY_MS` changes that. A page counts as
+open once no part of it is still in its first read and it shows no loading state.
+The conversation it times is a new one with no messages.
 
 ## Run it on the Simulator
 

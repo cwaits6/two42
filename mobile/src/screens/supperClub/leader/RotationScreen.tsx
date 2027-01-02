@@ -1,5 +1,5 @@
 import { Stack, useRouter, type Href } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
@@ -10,7 +10,9 @@ import { backend } from "@/services";
 import { rotationDeleteText, type RotationDeleteRows } from "@/shared/rotationDelete";
 import { useStore } from "@/shared/store";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
-import { useLoad } from "@/shared/useLoad";
+import { untilRead } from "@/shared/untilRead";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
@@ -51,18 +53,15 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
   const manages = managesSupperClub(group);
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { reload, refresh, refreshing, reread, ...load } = useKeptLoad(
+    "supperRotation",
     () => backend.supperRotation(viewer, group, rotationId),
     [group.groupId, rotationId],
     ROUTE,
   );
+  const state = untilRead(load, (found) => !found.rotation || !found.data);
   const session = useStore(supperSession);
-  const seen = useRef(session.writes);
-  useEffect(() => {
-    if (seen.current === session.writes) return;
-    seen.current = session.writes;
-    refresh();
-  }, [session.writes, refresh]);
+  useWhenChanged(session.writes, reread);
   const [busy, setBusy] = useState(false);
 
   const read = state.status === "ready" ? state.data : null;
@@ -78,7 +77,7 @@ export function RotationScreen({ rotationId }: { rotationId: string }) {
     const ok = settled(await write(), success);
     setBusy(false);
     // A refusal can mean the page is behind, as when an earlier delete landed but its answer didn't.
-    if (!ok) refresh();
+    if (!ok) reread();
     return ok;
   }
 

@@ -50,7 +50,7 @@ export async function readEventCopy(
   { eventId, occurrence }: { eventId: string; occurrence: string | null },
   newId: () => string,
 ): Promise<EventCopySource | null> {
-  const unread = (step: string) => new ReadError(logError("Event to copy read failed", { code: "unread" }, { route: ROUTE, step }));
+  const unread = (step: string) => new ReadError(logError("Event to copy read failed", { code: "unread" }, { route: ROUTE, step }), { code: "unread" });
   const detail = await backend.event(viewer, groupId, eventId, occurrence);
   if (!detail || detail.isDateGone) return null;
   const shown = detail.event;

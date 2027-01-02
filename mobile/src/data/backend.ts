@@ -10,6 +10,7 @@ import type { DiscoverableGroup } from "@/shared/joining";
 import type { HideableField, LiveDirectory } from "@/shared/livePlan";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import type { ReplyRow } from "@/shared/replies";
+import type { PartRead } from "@/shared/unreadParts";
 
 import type { DataExport, DeletionResult, DeletionReview, FeedbackKind, FeedbackResult } from "./accountWrites";
 import type { AnnouncementResponsesBackend } from "./announcementResponses";
@@ -86,11 +87,40 @@ import type {
   Viewer,
 } from "./types";
 
-/** A read failure: logged with its reference, which the failed state shows. */
+/**
+ * Whether the server answered that there is nothing here this person may see, rather than failing to
+ * answer. A 401 is a session that ended, which signs the person out by its own path.
+ */
+function isRefusal(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null) return false;
+  const { status, code } = cause as { status?: unknown; code?: unknown };
+  // 42501 is Postgres's insufficient_privilege, which arrives with no HTTP status on the error. "no_rows" is
+  // what the reads log when the row a page is about came back missing or hidden.
+  return status === 403 || status === 404 || code === "42501" || code === "no_rows";
+}
+
+/**
+ * A read failure: logged with its reference, which the failed state shows. Give it what failed, so a
+ * page that kept its last data drops it when the server refused the read.
+ */
 export class ReadError extends Error {
-  constructor(readonly reference: string) {
+  readonly refused: boolean;
+  constructor(
+    readonly reference: string,
+    cause?: unknown,
+  ) {
     super("read failed");
+    this.refused = isRefusal(cause);
   }
+}
+
+/**
+ * Names the parts whose read failed, for an answer given without them. A page that showed them keeps
+ * them, unless the server refused the read: then they are no longer the person's to see.
+ */
+export function unreadParts(...reads: [error: unknown, ...parts: string[]][]): PartRead {
+  const unread = reads.flatMap(([error, ...parts]) => (error && !isRefusal(error) ? parts : []));
+  return unread.length > 0 ? { unreadParts: unread } : {};
 }
 
 /**
@@ -107,7 +137,7 @@ export type CommentPosted = ({ ok: true } & PostedPrayerComment) | { ok: false; 
 
 /**
  * `replies` is null when the event takes no replies, and "unavailable" when they couldn't be read;
- * so are `hosts`. `access` allows nothing when it couldn't be checked.
+ * so are `hosts`. `access` allows nothing when it couldn't be checked, and is then named in `unreadParts`.
  */
 export type EventDetail = {
   event: Event;
@@ -121,7 +151,7 @@ export type EventDetail = {
   hasDateToCome: boolean;
   /** The member took this cancelled event or date off their own calendar. */
   removed: boolean;
-};
+} & PartRead;
 
 /** The message is shown as is, so it is always copy, never server text. */
 export type CalendarLinkToken = { ok: true; token: string } | { ok: false; message: string };
@@ -178,7 +208,7 @@ export type Backend = {
   everyDateAnswers(viewer: Viewer, dates: readonly Event[]): Promise<EveryDateRead>;
   /** The events of these groups whose quick Going opens their page, a moved date by its series; null when they couldn't be read. */
   formEventIds(viewer: Viewer, groupIds: string[]): Promise<string[] | null>;
-  /** The spots, waiting places and settings of the dates List shows; what couldn't be read is left out, and never fails the list. */
+  /** The spots, waiting places and settings of the dates List shows; what couldn't be read is named in `unreadParts`, and never fails the list. */
   listSpots(viewer: Viewer, dates: readonly Event[]): Promise<ListSpots>;
   prayerWall(viewer: Viewer, groupId: string): Promise<PrayerWallRow[]>;
   setPraying(viewer: Viewer, request: PrayerWallRow, praying: boolean): Promise<WriteResult>;
@@ -234,7 +264,7 @@ export type Backend = {
   openPrayerCounts(viewer: Viewer, groupIds: string[]): Promise<Record<string, number>>;
   /** Open prayer requests posted in the group in the last 14 days, for the Group tab's Prayer row; null when they couldn't be counted. */
   newPrayerCount(viewer: Viewer, groupId: string): Promise<number | null>;
-  /** Whether the church lists groups a member may ask to join; false when it couldn't be read. */
+  /** Whether the church lists groups a member may ask to join; throws ReadError when it couldn't be read. */
   discoveryOn(viewer: Viewer): Promise<boolean>;
   /** Households first-time setup offers the member to join, by last name. */
   findHouseholds(lastName: string): Promise<HouseholdSearch>;

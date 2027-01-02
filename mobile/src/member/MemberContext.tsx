@@ -4,6 +4,7 @@ import { StyleSheet } from "react-native";
 import { signOutHere } from "@/auth/signOutHere";
 import type { GroupMembership, Viewer } from "@/data/types";
 import { backend, session } from "@/services";
+import { noteAccess } from "@/shared/pageMemoryRules";
 import { useStore } from "@/shared/store";
 import { useLoad } from "@/shared/useLoad";
 
@@ -47,6 +48,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     async () => {
       const viewer = await backend.viewer();
       const groups = viewer && viewer.role !== "pending" ? await backend.memberships(viewer) : [];
+      noteAccess(viewer, groups);
       return { viewer, groups };
     },
     [userId],

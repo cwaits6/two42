@@ -105,7 +105,7 @@ export async function readAnnouncementResponses(
   ]);
   const failure = reactions.error ?? comments.error ?? hiddenPeople.error;
   if (failure) {
-    throw new ReadError(logError("Announcement responses read failed", failure, { route: ROUTE, step: "announcement_responses" }));
+    throw new ReadError(logError("Announcement responses read failed", failure, { route: ROUTE, step: "announcement_responses" }), failure);
   }
   const reactionRows = (reactions.data ?? []) as ReactionRow[];
   const commentRows = (comments.data ?? []) as CommentRow[];
@@ -121,7 +121,7 @@ export async function readAnnouncementResponses(
       .eq("org_id", viewer.orgId)
       .in("id", ids);
     if (error) {
-      throw new ReadError(logError("Announcement responses read failed", error, { route: ROUTE, step: "profiles" }));
+      throw new ReadError(logError("Announcement responses read failed", error, { route: ROUTE, step: "profiles" }), error);
     }
     for (const person of fillPeople((data ?? []) as (NameParts & { id: string })[], ids, hidden)) {
       if (hasName(person)) names.set(person.id, displayName(person));

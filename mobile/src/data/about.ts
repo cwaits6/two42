@@ -4,8 +4,9 @@ import { logError, logWarn } from "@/log";
 import type { AboutChanges, LeaderChanges, LeaderEdit, LeaderEntry } from "@/shared/aboutChanges";
 import { failureMessage } from "@/shared/errorCopy";
 import { STORED_MEMBER_ROLES } from "@/shared/roles";
+import type { PartRead } from "@/shared/unreadParts";
 
-import { ReadError, type WriteResult } from "./backend";
+import { ReadError, unreadParts, type WriteResult } from "./backend";
 import { fetchHiddenPeople, fillPeople, fillPerson, hiddenById, inGroup } from "./hiddenPeople";
 import type { Viewer } from "./types";
 
@@ -31,7 +32,7 @@ export type GroupAbout = {
   /** "Meeting time and place" as the group's leader wrote it. */
   meeting: string | null;
   leaders: AboutLeader[];
-};
+} & PartRead;
 
 const PERSON_COLUMNS = "id, first_name, last_name, preferred_name, title, suffix, avatar_url";
 
@@ -41,7 +42,7 @@ export const ENTRY_REMOVED =
 const SAVE_ACTION = "save the About page";
 
 function fail(what: string, error: unknown, step: string): never {
-  throw new ReadError(logError(what, error, { route: ROUTE, step }));
+  throw new ReadError(logError(what, error, { route: ROUTE, step }), error);
 }
 
 export async function groupAbout(client: SupabaseClient, viewer: Viewer, groupId: string): Promise<GroupAbout> {
@@ -81,6 +82,7 @@ export async function groupAbout(client: SupabaseClient, viewer: Viewer, groupId
   return {
     summary: typeof body === "string" && body ? body : null,
     meeting: typeof meeting === "string" && meeting.trim() ? meeting : null,
+    ...unreadParts([group.error, "meeting"]),
     leaders: rows.map((row) => ({
       profile_id: row.profile_id,
       title: row.title ?? "",

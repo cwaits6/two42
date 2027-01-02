@@ -1,11 +1,12 @@
-import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useRouter, type Href } from "expo-router";
+import { useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { groupSwitch } from "@/member/groupSwitch";
 import { useMember, useViewer } from "@/member/MemberContext";
 import { activeGroup, backend } from "@/services";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
@@ -26,25 +27,14 @@ export const NOT_IN_GROUP = "You're not in this group, so its calendar, lessons 
  * What a church admin sees of a group: its people, leaders first, and Manage leaders. The group's
  * own pages are for its members, so a church admin in it opens them as any member does.
  */
-export function GroupDetail({ groupId, reread = 0 }: { groupId: string; reread?: number }) {
+export function GroupDetail({ groupId, pulls = 0 }: { groupId: string; pulls?: number }) {
   const viewer = useViewer();
   const { groups } = useMember();
   const router = useRouter();
-  const { state, reload, refresh } = useLoad(() => backend.churchGroup(viewer, groupId), [groupId, reread], GROUP_ROUTE);
-  // Manage leaders is a page above this one; its changes show once this is back in front.
-  const again = useRef(refresh);
-  useEffect(() => {
-    again.current = refresh;
-  });
-  const shown = useRef(false);
+  const { state, reload, reread } = useKeptLoad("churchGroup", () => backend.churchGroup(viewer, groupId), [groupId], GROUP_ROUTE);
+  useWhenChanged(pulls, reread);
   // A second tap while this page closes would run the dismiss and back again.
   const opening = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current) again.current();
-      shown.current = true;
-    }, []),
-  );
 
   if (state.status === "loading") return <Loading rows={3} label="Loading this group" />;
   if (state.status === "failed") return <Failed what="this group" reference={state.reference} onRetry={reload} />;

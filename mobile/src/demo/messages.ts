@@ -1,4 +1,4 @@
-import type { WriteResult } from "@/data/backend";
+import { ReadError, type WriteResult } from "@/data/backend";
 import {
   DELETED_MEMBER,
   REMOVED_BY_CHURCH,
@@ -738,6 +738,13 @@ export function createDemoMessages(world: DemoMessagesWorld): MessagesBackend {
         }
         handle.timers.clear();
         c.open.delete(handle);
+      },
+      async resume() {
+        closed = false;
+        handle.shown = DEMO_PAGE;
+        c.open.add(handle);
+        handle.store.set(view(c, me, handle.shown));
+        if (!w.conversations.includes(c) || !readable(c, me)) throw new ReadError("", { code: "no_rows" });
       },
     };
   }

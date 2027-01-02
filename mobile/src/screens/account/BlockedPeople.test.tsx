@@ -8,6 +8,7 @@ import { backend } from "@/services";
 
 import { BlockedPeople } from "./BlockedPeople";
 
+jest.mock("expo-router", () => ({ useFocusEffect: () => {} }));
 jest.mock("@/services", () => ({
   backend: {
     blockedPeople: jest.fn(),

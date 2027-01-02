@@ -1,11 +1,11 @@
-import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useRouter, type Href } from "expo-router";
+import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { REPLY_LABELS, supperWhen } from "@/shared/supperLabels";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -21,18 +21,10 @@ const MAX_TIMER = 2 ** 31 - 1;
 export function NextSupperCard({ refreshing = false }: { refreshing?: boolean }) {
   const { viewer, group } = useGroup();
   const router = useRouter();
-  const { state, reload, refresh } = useLoad(() => backend.nextSupper(viewer, group.groupId), [group.groupId], "/g/[groupId]");
+  const { state, reload, reread } = useKeptLoad("nextSupper", () => backend.nextSupper(viewer, group.groupId), [group.groupId], "/g/[groupId]", { keepNone: true });
   useEffect(() => {
-    if (refreshing) refresh();
-  }, [refreshing, refresh]);
-  // A reply or a moved supper changes the card by the time Home is back in front.
-  const shown = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (shown.current) refresh();
-      shown.current = true;
-    }, [refresh]),
-  );
+    if (refreshing) reread();
+  }, [refreshing, reread]);
 
   // Once the shown supper starts it is no longer the next one, so the card reads again then.
   const startsAt = state.status === "ready" ? (state.data?.startsAt ?? null) : null;
@@ -41,9 +33,9 @@ export function NextSupperCard({ refreshing = false }: { refreshing?: boolean })
     const wait = new Date(startsAt).getTime() - Date.now() + 1000;
     // Beyond what a timer can hold, focus and pull to refresh read it again first.
     if (!(wait > 0 && wait <= MAX_TIMER)) return;
-    const timer = setTimeout(() => refresh(), wait);
+    const timer = setTimeout(() => reread(), wait);
     return () => clearTimeout(timer);
-  }, [startsAt, refresh]);
+  }, [startsAt, reread]);
 
   if (state.status === "failed") return <Failed what="your next supper" reference={state.reference} onRetry={reload} />;
   const supper = state.status === "ready" ? state.data : null;

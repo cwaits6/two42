@@ -13,6 +13,7 @@ import { NO_COUNTS, type AnswerCounts } from "@/shared/headCounts";
 import type { EventQuestion } from "@/shared/questions";
 
 import { leaveCopyNotice } from "./calendar/copyNotice";
+import { publishEventChange } from "./calendar/eventChanges";
 import { publishMessageSent } from "./calendar/messageSent";
 import { EventDetail } from "./EventDetail";
 
@@ -665,9 +666,10 @@ describe("an event that asks for others and childcare", () => {
       access: { canEdit: false, canDelete: false }, hasDateToCome: true, removed: false,
     };
   };
+  /** `then` is what is stored after a save: opening the fields reads once more before it. */
   const open = async (first: EventDetailRead, then: EventDetailRead = first) => {
     readEvent.mockReset();
-    readEvent.mockResolvedValueOnce(first).mockResolvedValue(then);
+    readEvent.mockResolvedValueOnce(first).mockResolvedValueOnce(first).mockResolvedValue(then);
     setHouseholdReply.mockResolvedValue({ ok: true });
     saveAnswer.mockResolvedValue({ ok: true });
     setReply.mockResolvedValue({ ok: true });
@@ -680,7 +682,7 @@ describe("an event that asks for others and childcare", () => {
     await open(read(null, null), read("yes", null, { others_adults: 1, others_kids: 1, childcare_kids: 1 }));
     expect(screen.queryByTestId("answer-counts")).toBeNull();
     await press("Going");
-    expect(screen.getByTestId("answer-counts")).toBeTruthy();
+    expect(await screen.findByTestId("answer-counts")).toBeTruthy();
     await press("Increase Adults");
     await press("Increase Kids");
     await press("Yes");
@@ -695,7 +697,7 @@ describe("an event that asks for others and childcare", () => {
     );
     await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
     for (const line of ["Going", "Going: You", "Others coming: 1 adult, 1 kid", "Childcare: 1 kid"]) expect(screen.getByText(line)).toBeTruthy();
-    expect(readEvent).toHaveBeenCalledTimes(2);
+    expect(readEvent).toHaveBeenCalledTimes(3);
 
     await press("Change answer");
     expect([number("others-adults"), number("others-kids"), number("childcare-kids")]).toEqual(["1", "1", "1"]);
@@ -794,8 +796,10 @@ describe("an event with questions, food needs and a note", () => {
       },
     };
   };
-  const open = async (first: EventDetailRead, { then = first, goingPicked = 0 } = {}) => {
+  /** `then` is what is stored after a save; `opens` when fields open before it, which reads the event once more. */
+  const open = async (first: EventDetailRead, { then = first, goingPicked = 0, opens = false } = {}) => {
     readEvent.mockReset();
+    if (opens) readEvent.mockResolvedValueOnce(first);
     readEvent.mockResolvedValueOnce(first).mockResolvedValue(then);
     for (const save of [setHouseholdReply, setReply, saveAnswer]) save.mockResolvedValue({ ok: true });
     await render(
@@ -810,7 +814,7 @@ describe("an event with questions, food needs and a note", () => {
   const sent = () => saveAnswer.mock.calls[0][4];
 
   it("waits for a required choice, says so, and saves once it is made", async () => {
-    await open(read({ questions: [meal] }), { then: read({ mine: "yes", questions: [meal] }) });
+    await open(read({ questions: [meal] }), { then: read({ mine: "yes", questions: [meal] }), opens: true });
     expect(screen.queryByTestId("answer-details")).toBeNull();
     await press("Going");
     expect(screen.getByText("Meal · Required")).toBeTruthy();
@@ -823,6 +827,60 @@ describe("an event with questions, food needs and a note", () => {
     expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["me"], "yes", expect.anything());
     expect(sent().details._people).toEqual([{ profile_id: "me", choices: [{ question_id: "meal", choice_id: "chi" }] }]);
     await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
+  });
+
+  it("opens its fields on the answer as it is stored now, and says so when it can't be read", async () => {
+    const note = (text: string) => read({ mine: "yes", own: { ...NO_DETAILS, note: text } });
+    await open(note("Old note"));
+    readEvent.mockRejectedValueOnce(new Error("offline"));
+    await press("Change answer");
+    expect(screen.queryByTestId("answer-note")).toBeNull();
+    let land: (value: EventDetailRead) => void = () => {};
+    readEvent.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    await press("Try again");
+    expect(screen.getByLabelText("Loading your answer")).toBeTruthy();
+    expect(screen.queryByDisplayValue("Old note")).toBeNull();
+    await act(async () => land(note("New note")));
+    expect(screen.getByTestId("answer-note").props.value).toBe("New note");
+    // Another read, from a change elsewhere on the phone, leaves what is being typed.
+    await fireEvent.changeText(screen.getByTestId("answer-note"), "Being typed");
+    readEvent.mockResolvedValue(note("Newer note"));
+    await act(async () => publishEventChange("marked"));
+    expect(screen.getByTestId("answer-note").props.value).toBe("Being typed");
+  });
+
+  it("keeps what is being typed, and its Save, when the event stops asking for anything", async () => {
+    await open(read({ foodNeeds: true }));
+    await press("Going");
+    await fireEvent.changeText(screen.getByTestId("answer-note"), "Being typed");
+    readEvent.mockResolvedValue(read());
+    await act(async () => publishEventChange("marked"));
+    expect(screen.queryByLabelText("Food needs or allergies")).toBeNull();
+    expect(screen.getByTestId("answer-note").props.value).toBe("Being typed");
+    await press("Save");
+    expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["me"], "yes", expect.anything());
+    expect(sent().details._note).toBe("Being typed");
+  });
+
+  it("keeps the answers and hosts shown when only they couldn't be read again", async () => {
+    await open(read({ mine: "yes" }));
+    expect(screen.getByTestId("answer-folded")).toBeTruthy();
+    readEvent.mockResolvedValue({ ...read({ mine: "yes" })!, replies: "unavailable", hosts: "unavailable" });
+    await act(async () => publishEventChange("marked"));
+    expect(screen.getByTestId("answer-folded")).toBeTruthy();
+    expect(screen.queryByText(/Replies unavailable/)).toBeNull();
+    // The fields wait for a read that brings them.
+    await press("Change answer");
+    expect(screen.queryByTestId("answer-note")).toBeNull();
+    expect(screen.getByText("Replies unavailable. Try again later.")).toBeTruthy();
+  });
+
+  it("takes the event away once it is no longer theirs to see", async () => {
+    await open(read({ mine: "yes" }));
+    readEvent.mockResolvedValue(null);
+    await act(async () => publishEventChange("marked"));
+    expect(screen.queryByText("Potluck Dinner")).toBeNull();
+    expect(screen.getByText("This event isn’t on the calendar any more.")).toBeTruthy();
   });
 
   it("saves Maybe without a required answer, with the note", async () => {
@@ -867,13 +925,13 @@ describe("an event with questions, food needs and a note", () => {
 
   it("fills food needs in from Supper club again once the answer is cleared", async () => {
     const own = { ...NO_DETAILS, foodNeeds: "No dairy" };
-    await open(read({ mine: "yes", foodNeeds: true, own }), { then: read({ foodNeeds: true, prefill: "No shellfish" }) });
+    await open(read({ mine: "yes", foodNeeds: true, own }), { then: read({ foodNeeds: true, prefill: "No shellfish" }), opens: true });
     await press("Change answer");
     await press("Going");
     expect(setHouseholdReply).toHaveBeenCalledWith(viewer, plain, ["me"], null);
-    await waitFor(() => expect(readEvent).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(readEvent).toHaveBeenCalledTimes(3));
     await press("Going");
-    expect(screen.getByLabelText("Food needs or allergies").props.value).toBe("No shellfish");
+    expect((await screen.findByLabelText("Food needs or allergies")).props.value).toBe("No shellfish");
     expect(screen.getByText("Filled in from Supper club. Changes here stay with this event.")).toBeTruthy();
   });
 
@@ -918,16 +976,16 @@ describe("an event with questions, food needs and a note", () => {
     await press("Save");
     await waitFor(() => expect(alert).toHaveBeenCalledWith("Not saved", "Answer every required question."));
     expect(screen.getByTestId("answer-note").props.value).toBe("Running late");
-    expect(readEvent).toHaveBeenCalledTimes(2);
+    expect(readEvent).toHaveBeenCalledTimes(3);
   });
 
   it("saves in one tap when nothing is asked, folds, and opens the note under Change answer", async () => {
-    await open(read());
+    await open(read(), { then: read({ mine: "yes" }) });
     await press("Going");
     expect(setHouseholdReply).toHaveBeenCalledWith(viewer, plain, ["me"], "yes");
     await waitFor(() => expect(screen.getByTestId("answer-folded")).toBeTruthy());
     await press("Change answer");
-    await fireEvent.changeText(screen.getByTestId("answer-note"), "Late");
+    await fireEvent.changeText(await screen.findByTestId("answer-note"), "Late");
     await press("Save");
     expect(saveAnswer).toHaveBeenCalledWith(viewer, plain, ["me"], "yes", expect.objectContaining({ details: expect.objectContaining({ _note: "Late" }) }));
   });
@@ -944,7 +1002,7 @@ describe("an event with questions, food needs and a note", () => {
 
   it("goes back to only them under Change answer, after they answered for their spouse", async () => {
     const after = read({ theirs: "yes", foodNeeds: true, own: { ...NO_DETAILS, note: "Chloe may be late" } });
-    await open(read({ foodNeeds: true }), { then: after });
+    await open(read({ foodNeeds: true }), { then: after, opens: true });
     await choose("You");
     await choose("Chloe Mockingham");
     await press("Going");

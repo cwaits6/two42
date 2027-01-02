@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import { signOutNow } from "@/auth/signOutHere";
+import { ReadError } from "@/data/backend";
 import { useViewer } from "@/member/MemberContext";
 import { backend, session } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -68,7 +69,31 @@ function leave(userId: string, deleted: boolean, title: string, message?: string
 
 export default function DeleteAccount() {
   const viewer = useViewer();
-  const { state, reload } = useLoad(() => backend.deletionReview(), [], ROUTE);
+  // What the server said instead of a review, in place of the page's own words.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const { state, reload, readNow, confirmed, stale } = useKeptLoad(
+    "deletionReview",
+    async () => {
+      setRefusal(null);
+      const next = await backend.deletionReview();
+      // Thrown, so the lists already on the page stay, and this answer is never kept as the review.
+      if (next.kind === "failed") {
+        setRefusal(next.message);
+        throw new ReadError("");
+      }
+      return next;
+    },
+    [],
+    ROUTE,
+  );
+  const failedAs = state.status === "failed" ? state.reference : stale;
+  // readNow() clears `stale` as it starts, so Delete is held off until the retry has answered.
+  const [retrying, setRetrying] = useState(false);
+  const again = () => {
+    if (state.status === "failed") return reload();
+    setRetrying(true);
+    void readNow().then(() => setRetrying(false));
+  };
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const deleting = useRef(false);
@@ -76,7 +101,8 @@ export default function DeleteAccount() {
   const [left, setLeft] = useState(false);
 
   const review = state.status === "ready" ? state.data : null;
-  const gone = review?.kind === "gone" ? review : null;
+  // Only what this opening read signs anyone out.
+  const gone = confirmed && review?.kind === "gone" ? review : null;
   const goneMessage = gone?.message ?? null;
   const goneDeleted = gone?.deleted ?? false;
   const userId = viewer.userId;
@@ -122,16 +148,16 @@ export default function DeleteAccount() {
       <Stack.Screen options={{ title: "Delete my account", gestureEnabled: !busy, headerBackVisible: !busy }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading what deleting your account removes" /> : null}
-        {state.status === "failed" ? (
-          <Failed what="what deleting your account removes" reference={state.reference} onRetry={reload} />
-        ) : null}
-        {review?.kind === "failed" ? (
+        {failedAs !== null && refusal ? (
           <Card style={styles.center}>
             <Text variant="bodyStrong" color={colors.danger} accessibilityRole="alert" style={styles.centerText}>
-              {review.message}
+              {refusal}
             </Text>
-            <Button kind="secondary" label="Try again" onPress={reload} />
+            <Button kind="secondary" label="Try again" onPress={again} />
           </Card>
+        ) : null}
+        {failedAs !== null && !refusal ? (
+          <Failed what="what deleting your account removes" reference={failedAs} onRetry={again} />
         ) : null}
         {goneMessage ? (
           <Card>
@@ -167,6 +193,8 @@ export default function DeleteAccount() {
               kind="danger"
               label={busy ? review.copy.pendingLabel : review.copy.confirmLabel}
               busy={busy}
+              // Agreed to only over the lists as they are now.
+              disabled={!confirmed || failedAs !== null || retrying}
               testID="delete-account-confirm"
               onPress={confirm}
             />

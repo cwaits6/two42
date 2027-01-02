@@ -73,6 +73,8 @@ export const WINDOW = 50;
 const OPEN_CATCH_UP_MS = 3000;
 /** How often an open shared chat reads again whether the viewer may remove others' messages. */
 const ROLE_REREAD_MS = 30_000;
+/** The cause of a read that found the conversation is no longer the viewer's, in the shape ReadError counts as refused. */
+const GONE = { code: "no_rows" };
 
 /** Conversations caught up at once when the app comes back: each one's steps still run one after another. */
 export const SYNC_AT_ONCE = 4;
@@ -1117,6 +1119,14 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
   }
 
   const refused = (message: string): WriteResult => ({ ok: false, message });
+  const unreadList = (step: string) => new ReadError(logError("Conversations read failed", undefined, { route: MESSAGES_ROUTE, step }));
+
+  /** The conversations the viewer can read, asked without a session: a page names one before this phone is set up. */
+  async function readable(viewer: Viewer, step: string): Promise<Listed[]> {
+    const rows = await server.list(viewer.orgId);
+    if (!rows) throw unreadList(step);
+    return rows;
+  }
 
   return {
     messagesEnabled: (viewer) => server.enabled(viewer.orgId),
@@ -1182,24 +1192,27 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
 
     async groupChat(viewer, groupId) {
       // The list holds only what the person can read, so a chat that is off, or a group they aren't in, isn't there.
-      const rows = await server.list(viewer.orgId);
-      return rows?.find((r) => r.kind === "group" && r.groupId === groupId)?.id ?? null;
+      return (await readable(viewer, "group_chat")).find((r) => r.kind === "group" && r.groupId === groupId)?.id ?? null;
     },
 
     async teamChat(viewer, teamId) {
-      const rows = await server.list(viewer.orgId);
-      return rows?.find((r) => r.kind === "team" && r.teamId === teamId)?.id ?? null;
+      return (await readable(viewer, "team_chat")).find((r) => r.kind === "team" && r.teamId === teamId)?.id ?? null;
     },
 
     async eventChat(viewer, eventId) {
-      const rows = await server.list(viewer.orgId);
-      return rows?.find((r) => r.kind === "event" && r.event?.id === eventId)?.id ?? null;
+      const chats = (await readable(viewer, "event_chat")).filter((r) => r.kind === "event");
+      const found = chats.find((r) => r.event?.id === eventId);
+      // One listed without its event may be this event's.
+      if (!found && chats.some((r) => !r.event)) throw unreadList("event_chat");
+      return found?.id ?? null;
     },
 
     async openConversation(viewer, conversationId) {
+      const ended = (what: string) => new ReadError(logError(what, undefined, { route: MESSAGES_ROUTE, step: "resume" }), GONE);
       const s = await need(viewer, "conversation");
-      const row = listed.get(conversationId) ?? (await list(s, "conversation")).find((r) => r.id === conversationId);
-      if (!row) throw new ReadError(logError("Conversation not found", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
+      const found = listed.get(conversationId) ?? (await list(s, "conversation")).find((r) => r.id === conversationId);
+      if (!found) throw new ReadError(logError("Conversation not found", undefined, { route: MESSAGES_ROUTE, step: "conversation" }));
+      let row = found;
       // A catch-up can have listed the chat without reading what it is called.
       if (isShared(row.kind) && !titles.has(row.id)) {
         await readTitles(s, [row]);
@@ -1227,11 +1240,15 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       let canRemove = false;
       let roleRead = false;
       let roleReading = false;
-      const store = createStore(buildView(s, row, file, people, shown, canRemove));
+      // Counts resumes, so only the latest one's catch-up ends it; null while none runs.
+      let resumes = 0;
+      let catchingUp: number | null = null;
+      const viewNow = () => ({ ...buildView(s, row, file, people, shown, canRemove), catchingUp: catchingUp !== null });
+      const store = createStore(viewNow());
       const rebuild = () => {
         shown = Math.max(shown, reach());
         people = people.map((p) => names.get(p.id) ?? p);
-        store.set(buildView(s, row, file, people, shown, canRemove));
+        store.set(viewNow());
       };
       const readRole = () => {
         if (!isShared(row.kind) || roleReading) return;
@@ -1255,6 +1272,7 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
       // It also comes round at the moment an event's chat closes, so the open chat turns read-only then.
       let stopRoleTimer = () => {};
       const wait = () => {
+        stopRoleTimer();
         const left = file.closesAt ? Date.parse(file.closesAt) - now().getTime() : 0;
         stopRoleTimer = later(reread, left > 0 ? Math.min(left, ROLE_REREAD_MS) : ROLE_REREAD_MS);
       };
@@ -1397,6 +1415,31 @@ export function createMessages(deps: MessagesDeps): MessagesBackend {
         close() {
           listeners.delete(onChange);
           stopRoleTimer();
+        },
+        async resume() {
+          if (session !== s) throw ended("Messages session changed");
+          listeners.add(onChange);
+          shown = WINDOW;
+          const mine = (resumes += 1);
+          catchingUp = mine;
+          rebuild();
+          if (isShared(row.kind)) wait();
+          try {
+            const still = (await list(s, "conversation")).find((r) => r.id === row.id);
+            if (!still) throw ended("Conversation not found");
+            row = still;
+            s.engine.noteEpoch(row.id, row.epoch, ofListed(row), row.event);
+            roleRead = false;
+            readRole();
+            await s.engine.sync(row.id, row.kind).catch(() => undefined);
+          } finally {
+            if (catchingUp === mine) {
+              catchingUp = null;
+              rebuild();
+            }
+          }
+          onChange();
+          void refreshNames(s, [...new Set([...people.map((p) => p.id), ...file.messages.map((m) => m.sender)])]);
         },
       };
       return conversation;

@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert, Linking } from "react-native";
 
 import { ReadError } from "@/data/backend";
@@ -18,7 +18,7 @@ import { useViewer } from "@/member/MemberContext";
 import { backend, pushDevices } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { NOTICE_SAVE_ACTION, type NoticeChoice, type NoticeChoices } from "@/shared/notificationChoices";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -38,14 +38,12 @@ type Loaded = {
 
 export default function Notifications() {
   const viewer = useViewer();
-  // The choices on screen, so a refresh that can't read them keeps them rather than blanking the card.
-  const shownChoices = useRef<{ userId: string; choices: NoticeChoices } | null>(null);
-  const { state, reload, refresh, refreshing, updateData } = useLoad<Loaded>(
+  const { state, reload, refresh, refreshing, updateData } = useKeptLoad<Loaded>(
+    "notificationSettings",
     async () => {
       const choicesRead = backend.noticeChoices(viewer).catch((error: unknown) => {
         if (!(error instanceof ReadError)) logWarn("Notification choices read failed", error, { route: "/settings/notifications" });
-        const shown = shownChoices.current;
-        return shown && shown.userId === viewer.userId ? shown.choices : null;
+        return null;
       });
       const allowed = await permission();
       // Registering again on every open is how a phone the server refused earlier gets another try.
@@ -59,6 +57,8 @@ export default function Notifications() {
     },
     [viewer.userId],
     "/settings/notifications",
+    // A read that can't bring the choices keeps them on screen rather than blanking the card.
+    { merge: (shown, next) => ({ ...next, choices: next.choices ?? shown.choices }) },
   );
   const [saving, setSaving] = useState(false);
 
@@ -79,10 +79,8 @@ export default function Notifications() {
     setSaving(true);
     const result = await pushDevices.saveSettings(token, { messages });
     setSaving(false);
-    if (!result.ok) {
-      show(!messages);
-      Alert.alert("Not saved", result.message);
-    }
+    show(result.ok ? messages : !messages);
+    if (!result.ok) Alert.alert("Not saved", result.message);
   }
 
   // The switches are disabled while a save is pending, so saves can't overlap and a late answer can't undo a newer choice.
@@ -105,10 +103,6 @@ export default function Notifications() {
   }
 
   const data = state.status === "ready" ? state.data : null;
-  const loaded = data?.choices ?? null;
-  useEffect(() => {
-    shownChoices.current = loaded ? { userId: viewer.userId, choices: loaded } : null;
-  }, [loaded, viewer.userId]);
 
   return (
     <>

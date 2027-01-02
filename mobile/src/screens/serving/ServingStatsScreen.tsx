@@ -7,7 +7,7 @@ import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
 import { statsRange, todayIn, type StatsRange } from "@/shared/servingDates";
 import { RANGES } from "@/shared/servingStatsRanges";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { colors, space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
@@ -40,7 +40,8 @@ export function teamCounts(teams: ServingStatsRead["teams"], counts: Record<stri
 export function ServingStatsScreen() {
   const { viewer, group } = useGroup();
   const [range, setRange] = useState<StatsRange>("thisYear");
-  const { state, reload, refresh, refreshing } = useLoad(
+  const { state, reload, refresh, refreshing } = useKeptLoad(
+    "servingStats",
     () => {
       const { start, end } = statsRange(range, todayIn(viewer.timeZone));
       return backend.servingStats(viewer, group, start, end);

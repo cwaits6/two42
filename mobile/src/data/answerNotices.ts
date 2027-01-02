@@ -40,7 +40,7 @@ export function createSupabaseAnswerNotices(client: SupabaseClient): AnswerNotic
       ]);
       const error = root.error ?? edited.error ?? choice.error ?? switches.error;
       if (error || !root.data || !switches.data) {
-        throw new ReadError(logError("Answer notices read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "event_answer_choices" }));
+        throw new ReadError(logError("Answer notices read failed", error ?? { code: "no_rows" }, { route: ROUTE, step: "event_answer_choices" }), error ?? { code: "no_rows" });
       }
       const series = root.data as Event;
       if (!takesAnswers(series, (edited.data ?? []) as Event[], viewer.timeZone, new Date())) return null;

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { StyleSheet } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { changeableFilled } from "@/shared/recordsLabels";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
+import { useWhenChanged } from "@/shared/useWhenChanged";
 import { colors, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -27,7 +28,8 @@ export function RecordsNoticeCard({
   refreshes: number;
 }) {
   const viewer = useViewer();
-  const { state, updateData, refresh } = useLoad(
+  const { state, updateData, reread } = useKeptLoad(
+    "recordsNotice",
     async () => {
       const records = await backend.ownProfileRecords(viewer);
       if (!records.noticeDue) return null;
@@ -36,13 +38,9 @@ export function RecordsNoticeCard({
     },
     [viewer.userId, household?.id, household?.canEdit],
     "/profile",
+    { keepNone: true },
   );
-  const readFor = useRef(refreshes);
-  useEffect(() => {
-    if (readFor.current === refreshes) return;
-    readFor.current = refreshes;
-    refresh();
-  }, [refreshes, refresh]);
+  useWhenChanged(refreshes, reread);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const due = state.status === "ready" ? state.data : null;

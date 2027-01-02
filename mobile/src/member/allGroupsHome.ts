@@ -4,6 +4,7 @@ import type { Announcement, Event, GroupMembership, Viewer } from "@/data/types"
 import { logError } from "@/log";
 import type { CancelledNotice } from "@/shared/cancelledNotices";
 import { ENDED_GRACE_MS, meetingEndMs } from "@/shared/meetings";
+import type { PartRead } from "@/shared/unreadParts";
 import { formatEventTime, formatInZone } from "@/shared/zone";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -23,7 +24,7 @@ export type AllGroupsHome = {
   announcements: InGroup<Announcement>[];
   /** The church lists groups a member may ask to join, which shows Find a group. */
   discoveryOn: boolean;
-};
+} & PartRead;
 
 type GroupReads = { group: GroupMembership; announcements: Announcement[]; counts?: GroupCounts | null } & HomeDates;
 
@@ -89,7 +90,14 @@ export async function readAllGroupsHome(
       now,
     ),
     discoveryOn: discoveryOn === true,
+    ...(discoveryOn === null ? { unreadParts: ["discoveryOn"] } : {}),
   };
+}
+
+/** A card whose counts couldn't be read again keeps the ones it showed. */
+export function keepCounts(shown: AllGroupsHome, next: AllGroupsHome): AllGroupsHome {
+  const before = new Map(shown.cards.map(({ group, counts }) => [group.groupId, counts]));
+  return { ...next, cards: next.cards.map((card) => ({ ...card, counts: card.counts ?? before.get(card.group.groupId) ?? null })) };
 }
 
 /** Home's "This week" on either Home: events still to start, within seven days. One under way is not listed. */

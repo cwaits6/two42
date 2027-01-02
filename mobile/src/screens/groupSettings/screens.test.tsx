@@ -866,8 +866,9 @@ describe("Privacy and joining", () => {
 
   it("saves how people join, and holds it while the group is private", async () => {
     b.groupPrivacy.mockResolvedValue({ isPrivate: false, policy: "approval", discoveryOn: true });
-    b.setJoinPolicy.mockResolvedValue({ ok: true });
-    b.setGroupPrivate.mockResolvedValue({ ok: true });
+    const stored = (over: object) => b.groupPrivacy.mockResolvedValue({ isPrivate: false, policy: "open", discoveryOn: true, ...over });
+    b.setJoinPolicy.mockImplementation(async () => (stored({}), { ok: true }));
+    b.setGroupPrivate.mockImplementation(async () => (stored({ isPrivate: true }), { ok: true }));
     await withGroup(<Privacy />);
     await fireEvent.press(await screen.findByTestId("join-policy-open"));
     expect(b.setJoinPolicy).toHaveBeenCalledWith(viewer, "g1", "open");
@@ -877,6 +878,25 @@ describe("Privacy and joining", () => {
     expect(await screen.findByText("Group is now private.")).toBeTruthy();
     expect(screen.getByText(/Not used while the group is private/)).toBeTruthy();
     expect(screen.getByTestId("join-policy-approval").props.accessibilityState.disabled).toBe(true);
+  });
+
+  it("takes up what another leader changed since it was last open, once the new read lands", async () => {
+    const policyChosen = (value: string) => screen.getByTestId(`join-policy-${value}`).props.accessibilityState.selected;
+    b.groupPrivacy.mockResolvedValue({ isPrivate: false, policy: "approval", discoveryOn: true });
+    await withGroup(<Privacy />);
+    await screen.findByLabelText("Private group");
+    expect(policyChosen("approval")).toBe(true);
+    await screen.unmount();
+
+    let land!: (value: Awaited<ReturnType<typeof backend.groupPrivacy>>) => void;
+    b.groupPrivacy.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    await withGroup(<Privacy />);
+    expect(screen.getByLabelText("Private group").props.value).toBe(false);
+    expect(policyChosen("approval")).toBe(true);
+    await act(async () => land({ isPrivate: true, policy: "open", discoveryOn: true }));
+    expect(screen.getByLabelText("Private group").props.value).toBe(true);
+    expect(policyChosen("open")).toBe(true);
+    expect(policyChosen("approval")).toBe(false);
   });
 
   it("shows the failed state rather than controls it can't read", async () => {
@@ -917,6 +937,17 @@ describe("Permissions", () => {
     expect(b.savePermissions).toHaveBeenCalledWith(viewer, "g1", "p1", ["calendar", "announcements"], new Set(["calendar", "announcements", "giving"]));
     expect(await screen.findByText("Permissions saved.")).toBeTruthy();
     expect(screen.queryByText("Permissions for Ann Lee")).toBeNull();
+  });
+
+  it("opens the editor beside the list on the permissions as they are now", async () => {
+    mockWidth = 1024;
+    b.groupPermissions.mockResolvedValue([ann, bo]);
+    await withGroup(<Permissions />);
+    await screen.findByLabelText(annRow);
+    b.groupPermissions.mockResolvedValue([{ ...ann, permissions: ["announcements"] }, bo]);
+    await fireEvent.press(screen.getByLabelText(annRow));
+    expect(await screen.findByText("Permissions for Ann Lee")).toBeTruthy();
+    expect(screen.getByLabelText("Manage calendar").props.accessibilityState.checked).toBe(false);
   });
 
   it("lists someone whose permissions come only from a team, naming the team", async () => {

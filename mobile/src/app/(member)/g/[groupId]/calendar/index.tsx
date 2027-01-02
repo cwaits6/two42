@@ -1,5 +1,5 @@
-import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useReducer, useRef } from "react";
+import { useRouter, type Href } from "expo-router";
+import { useReducer } from "react";
 
 import type { GroupMembership } from "@/data/types";
 import { offersAllGroups } from "@/groups/activeGroup";
@@ -17,7 +17,7 @@ import { activeGroup, backend } from "@/services";
 import { CANCELLED_EVENTS_LABEL } from "@/shared/cancelled";
 import { calendarViewReducer, initialCalendarViewState } from "@/shared/calendarViewState";
 import { useStore } from "@/shared/store";
-import { useLoad } from "@/shared/useLoad";
+import { useKeptLoad } from "@/shared/useKeptLoad";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Button } from "@/ui/Button";
 import { Screen } from "@/ui/Screen";
@@ -36,22 +36,16 @@ export default function Calendar() {
 /** Whether Cancelled events has anything for the member to restore, kept up to date as events change. */
 function useCancelledEvents(groups: readonly GroupMembership[], all: boolean) {
   const { viewer, group } = useGroup();
-  const { state, refresh } = useLoad(
+  const { state, reread } = useKeptLoad(
+    "cancelledEvents",
     () => backend.cancelledEvents(viewer, all ? null : group.groupId),
     [viewer.userId, all ? "all" : group.groupId],
     "/g/[groupId]/calendar",
   );
-  useEventChanges(() => refresh());
-  const focused = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (focused.current) refresh();
-      focused.current = true;
-    }, [refresh]),
-  );
+  useEventChanges(reread);
   // A host whose read failed keeps the button: the list behind it says so and tries again.
   const offered = state.status === "ready" ? state.data.length > 0 : state.status === "failed" && groups.some(canManageCalendar);
-  return { offered, refresh };
+  return { offered, reread };
 }
 
 function CalendarViews({ groups, all }: { groups: readonly GroupMembership[]; all: boolean }) {
@@ -101,7 +95,7 @@ function CalendarViews({ groups, all }: { groups: readonly GroupMembership[]; al
       ) : null}
     </>
   );
-  const shared = { top, groups, visibleGroupIds: showing.visibleGroupIds, showGroupName: all, onRefresh: cancelled.refresh };
+  const shared = { top, groups, visibleGroupIds: showing.visibleGroupIds, showGroupName: all, onRefresh: cancelled.reread };
   return (
     <>
       <TabHeader title="Calendar" all={all} add={add} />

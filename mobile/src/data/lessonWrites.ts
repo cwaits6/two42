@@ -82,8 +82,8 @@ export async function readLessonForm(
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
   ]);
-  if (lesson.error) throw new ReadError(logError("Lesson read failed", lesson.error, { route, step: "lectures" }));
-  if (series.error) throw new ReadError(logError("Lesson series read failed", series.error, { route, step: "lecture_series" }));
+  if (lesson.error) throw new ReadError(logError("Lesson read failed", lesson.error, { route, step: "lectures" }), lesson.error);
+  if (series.error) throw new ReadError(logError("Lesson series read failed", series.error, { route, step: "lecture_series" }), series.error);
   return { series: (series.data ?? []) as SeriesOption[], lesson: (lesson.data as EditableLesson | null) ?? null };
 }
 
@@ -148,7 +148,7 @@ export async function readManagedSeries(client: SupabaseClient, viewer: Viewer, 
     .eq("org_id", viewer.orgId)
     .eq("group_id", groupId)
     .order("created_at", { ascending: false });
-  if (error) throw new ReadError(logError("Lesson series read failed", error, { route: SERIES_ROUTE, step: "lecture_series" }));
+  if (error) throw new ReadError(logError("Lesson series read failed", error, { route: SERIES_ROUTE, step: "lecture_series" }), error);
   return ((data ?? []) as SeriesCountRow[]).map(({ lectures, ...series }) => ({
     ...series,
     lessonCount: lectures?.[0]?.count ?? 0,
@@ -169,7 +169,7 @@ export async function readSeriesForEdit(
     .eq("id", id)
     .maybeSingle();
   if (error) {
-    throw new ReadError(logError("Series read failed", error, { route: `${SERIES_ROUTE}/[id]/edit`, step: "lecture_series" }));
+    throw new ReadError(logError("Series read failed", error, { route: `${SERIES_ROUTE}/[id]/edit`, step: "lecture_series" }), error);
   }
   return (data as LessonSeries | null) ?? null;
 }

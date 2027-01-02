@@ -93,7 +93,7 @@ export function createSupabaseEventTell(client: SupabaseClient): EventTellBacken
 
     async hostNotes(_viewer, { eventId, date }, isWhole) {
       const { data, error } = await client.rpc("event_notes", { _event_id: eventId, _occurrence_date: date, _whole: isWhole });
-      if (error) throw new ReadError(logError("Hosts' notes read failed", error, { route: ROUTE, step: "event_notes", ids: { event: eventId } }));
+      if (error) throw new ReadError(logError("Hosts' notes read failed", error, { route: ROUTE, step: "event_notes", ids: { event: eventId } }), error);
       return (data ?? []) as HostNote[];
     },
   };
