@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { Platform } from "react-native";
 
 import { samePersonBody, samePersonTitle, type HouseholdListing } from "@/shared/samePerson";
 
+import { showDialog } from "./dialog";
 import { SamePersonSheet } from "./SamePersonSheet";
 
 /** The listing they are, "different" for none of them, or null to save nothing. */
@@ -30,11 +31,17 @@ export function useSamePerson() {
     return new Promise((resolve) => {
       const { member, householdName, matches } = next;
       if (matches.length === 1) {
-        Alert.alert(samePersonTitle(member), samePersonBody(matches, householdName), [
-          { text: "Same person", onPress: () => resolve({ listingId: matches[0].id }) },
-          { text: "Different person", onPress: () => resolve("different") },
-          { text: "Cancel", style: "cancel", onPress: () => resolve(null) },
-        ]);
+        showDialog(
+          samePersonTitle(member),
+          samePersonBody(matches, householdName),
+          [
+            { text: "Same person", onPress: () => resolve({ listingId: matches[0].id }) },
+            { text: "Different person", onPress: () => resolve("different") },
+            { text: "Cancel", style: "cancel", onPress: () => resolve(null) },
+          ],
+          // Android's Back presses no button, and the form waits for an answer.
+          { onDismiss: () => resolve(null) },
+        );
         return;
       }
       answer.current = resolve;

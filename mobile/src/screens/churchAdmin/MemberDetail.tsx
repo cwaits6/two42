@@ -13,7 +13,8 @@ import { ROLE_LABELS, roleLockReason } from "@/shared/memberRoles";
 import { STATUS_LABELS } from "@/shared/memberRows";
 import { displayName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -45,6 +46,7 @@ function useRefreshOnReturn(refresh: () => void) {
  * person waiting for approval approved by choosing one, and Edit member. `reread` reads again when it changes.
  */
 export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: string; onChanged?: () => void; reread?: number }) {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(() => backend.churchMember(viewer, memberId), [memberId, reread], MEMBER_ROUTE);
@@ -164,6 +166,7 @@ export function MemberDetail({ memberId, onChanged, reread = 0 }: { memberId: st
 
 /** Invite to two42 and Link to account, with the group their email names when the member is in several. */
 function AccountOptions({ memberId, reread, onOpen }: { memberId: string; reread: number; onOpen: (href: Href) => void }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { state, reload, refresh } = useLoad(() => backend.memberGroups(viewer, memberId), [memberId, reread], MEMBER_ROUTE);
   useRefreshOnReturn(refresh);

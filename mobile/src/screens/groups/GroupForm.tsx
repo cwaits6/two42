@@ -1,6 +1,8 @@
 import { Stack, useRouter } from "expo-router";
+import { useHoldBack } from "@/screens/churchAdmin/useHoldBack";
 import { Icon } from "@/ui/Icon";
 import { useState } from "react";
+import { Platform } from "react-native";
 
 import { useMember, useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
@@ -13,7 +15,7 @@ import {
 } from "@/shared/groupCreation";
 import { displayName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Row, RowGroup } from "@/ui/Row";
@@ -31,6 +33,7 @@ const LEADER_MATCHES = 8;
 
 /** A church admin's choice of the new group's leader: themselves until they pick someone else. */
 function LeaderPicker({ leaderId, onChoose }: { leaderId: string; onChoose: (id: string) => void }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { state, reload } = useLoad(() => backend.leaderChoices(viewer), [viewer.userId], ROUTE);
   const [query, setQuery] = useState("");
@@ -89,6 +92,7 @@ function LeaderPicker({ leaderId, onChoose }: { leaderId: string; onChoose: (id:
  * whether either is allowed; `kind` only picks the words and which of the two is sent.
  */
 export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { reload: reloadMemberships } = useMember();
   const router = useRouter();
@@ -98,6 +102,7 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
   const [errors, setErrors] = useState<{ name?: string; description?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useHoldBack(busy);
   const creating = kind === "create";
   const picksLeader = creating && viewer.role === "admin";
 
@@ -188,6 +193,13 @@ export function GroupForm({ kind }: { kind: CreationAction["kind"] }) {
             maxLength={GROUP_NAME_MAX}
             error={errors.name}
             autoFocus
+            // At the largest text the example is wider than Android's one-line box, which would cut it off.
+            // A box that wraps also keeps the line breaks of pasted text, and a name has none.
+            {...(Platform.OS === "android" && {
+              whole: true,
+              submitBehavior: "blurAndSubmit",
+              onChangeText: (value: string) => edit("name", setName)(value.replace(/[\r\n]+/g, " ")),
+            })}
             testID="group-name"
           />
           <Field

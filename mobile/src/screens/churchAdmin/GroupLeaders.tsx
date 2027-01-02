@@ -1,8 +1,9 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
+import { BarTitle } from "@/ui/BarTitle";
 import { Icon } from "@/ui/Icon";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import { useMember, useViewer } from "@/member/MemberContext";
@@ -12,7 +13,9 @@ import { failureMessage } from "@/shared/errorCopy";
 import { leaderCandidates, leadersOf, type Candidate, type LeaderPerson } from "@/shared/groupLeaders";
 import { displayName } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { RowGroup } from "@/ui/Row";
@@ -21,6 +24,9 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
+import { showDialog } from "./dialog";
+import { useHoldBack } from "./useHoldBack";
+import { useSearchColors } from "./useSearchColors";
 
 const ROUTE = "/profile/admin/groups/[id]/leaders";
 
@@ -44,6 +50,8 @@ function PersonLine({
   onLongPress?: () => void;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <AdaptiveRow style={styles.row}>
       <Pressable
@@ -70,6 +78,8 @@ function PersonLine({
 }
 
 function Leaders({ groupId }: { groupId: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   const viewer = useViewer();
   const { reload: reloadMember } = useMember();
   const router = useRouter();
@@ -94,7 +104,7 @@ function Leaders({ groupId }: { groupId: string }) {
 
   function remove(person: LeaderPerson) {
     const name = displayName(person);
-    Alert.alert(`Remove ${name} as leader?`, "They stay in the group as a member.", [
+    showDialog(`Remove ${name} as leader?`, "They stay in the group as a member.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove as leader",
@@ -185,6 +195,7 @@ export function GroupLeaders({ groupId }: { groupId: string }) {
 }
 
 function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId: string | null }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { reload: reloadMember } = useMember();
   const router = useRouter();
@@ -193,6 +204,8 @@ function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId:
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const sending = useRef(false);
+  const searchColors = useSearchColors();
+  useHoldBack(busy);
 
   const roster = state.status === "ready" ? state.data : null;
   const replacing = roster && replacingId ? (roster.people.find((p) => p.id === replacingId) ?? null) : null;
@@ -239,9 +252,11 @@ function AddLeaderList({ groupId, replacingId }: { groupId: string; replacingId:
       <Stack.Screen
         options={{
           title: replacing ? `Replace ${displayName(replacing)}` : "Add leader",
+          ...(Platform.OS === "android" && { headerTitle: BarTitle }),
           gestureEnabled: !busy,
           headerBackVisible: !busy,
           headerSearchBarOptions: {
+            ...searchColors,
             placeholder: "Search people",
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),
@@ -296,18 +311,20 @@ export function AddLeader({ groupId, replacingId }: { groupId: string; replacing
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: MIN_TARGET + 8,
-    alignItems: "center",
-    gap: space.sm,
-    paddingLeft: space.lg,
-    paddingRight: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  open: { ...adaptiveText, minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.md },
-  text: { gap: 2 },
-  more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
-  pressed: { opacity: 0.6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: {
+      minHeight: MIN_TARGET + 8,
+      alignItems: "center",
+      gap: space.sm,
+      paddingLeft: space.lg,
+      paddingRight: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    open: { ...adaptiveText, minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.md },
+    text: { gap: 2 },
+    more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
+    pressed: { opacity: 0.6 },
+  }),
+);

@@ -6,7 +6,8 @@ import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { matchingAccounts, MAX_RESULTS, type LinkAccountCandidate } from "@/shared/linkToAccount";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -33,6 +34,7 @@ export function LinkToAccount({
   /** Called with the notice for the page beneath, before this one closes. */
   onSent: (notice: string) => void;
 }) {
+  const colors = useColors();
   const back = useBackWhileOpen();
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<LinkAccountCandidate | null>(null);

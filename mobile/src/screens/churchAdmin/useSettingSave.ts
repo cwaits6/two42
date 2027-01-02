@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import type { NoticeMessage } from "@/screens/groupSettings/Notice";
 import { failureMessage } from "@/shared/errorCopy";
+
+import { showDialog } from "./dialog";
 
 /**
  * How every church setting saves, as on the web: the moment its control changes. The control shows
@@ -68,7 +69,7 @@ export function useSettingSave<T>(
     if (!result.ok) {
       // No mark: a read that lands now, or landed during the write, is taken up as it is.
       setValue(previous);
-      Alert.alert(result.message);
+      showDialog(result.message);
       return false;
     }
     setWriteMark(reads.started());

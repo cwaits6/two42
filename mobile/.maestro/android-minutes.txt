@@ -1,6 +1,7 @@
 # How long each flow run takes on the Android emulator in CI, for
 # run-android.sh to cut the runs into jobs of about equal length:
-# LABEL|SECONDS, the label without "pixel-8-". A run with no line counts as
+# LABEL|SECONDS, the label without "pixel-8-"; a small phone's run keeps its
+# "small-phone-". A run with no line counts as
 # 180 seconds, and a line whose run is gone is ignored, so nothing has to
 # change here when a flow is added or removed. Each job's log and devices.txt
 # end every run with its seconds; copy new ones when the parts drift apart.

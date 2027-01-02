@@ -25,7 +25,12 @@ beforeEach(() => jest.clearAllMocks());
 it("reads the chosen CSV, then removes the app's copy of it", async () => {
   picker.mockResolvedValue(asset("people.csv"));
   await expect(pickCsvFile()).resolves.toEqual({ kind: "picked", name: "people.csv", text: "Email\nana@example.com" });
-  expect(picker).toHaveBeenCalledWith(expect.objectContaining({ copyToCacheDirectory: true, multiple: false }));
+  // The iPhone greys out everything but a CSV.
+  expect(picker).toHaveBeenCalledWith({
+    type: ["text/csv", "text/comma-separated-values", "public.comma-separated-values-text"],
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
   expect(mockDelete).toHaveBeenCalledTimes(1);
 });
 

@@ -1,12 +1,13 @@
 import { Stack, useRouter, type Href } from "expo-router";
 import { useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { MemberDeleted } from "@/data/churchAdminDeletion";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
@@ -14,7 +15,9 @@ import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
+import { showDialog } from "./dialog";
 import { memberNotice } from "./memberNotice";
+import { useHoldBack } from "./useHoldBack";
 
 const ROUTE = "/profile/admin/members/delete/[id]";
 const MEMBERS = "/profile/admin/members" as Href;
@@ -23,6 +26,7 @@ export const deleteMemberHref = (id: string, noAccount: boolean) =>
   ({ pathname: "/profile/admin/members/delete/[id]", params: { id, ...(noAccount ? { noAccount: "1" } : {}) } }) as Href;
 
 function CopyList({ heading, items }: { heading: string; items: string[] }) {
+  const colors = useColors();
   return (
     <Card>
       <Text variant="heading" accessibilityRole="header">
@@ -43,9 +47,11 @@ function CopyList({ heading, items }: { heading: string; items: string[] }) {
 }
 
 function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean }) {
+  const colors = useColors();
   const router = useRouter();
   const { state, reload } = useLoad(() => backend.memberDeletionReview(memberId), [memberId], ROUTE);
   const [busy, setBusy] = useState(false);
+  useHoldBack(busy);
   const [failure, setFailure] = useState<string | null>(null);
   // One request at a time. A retry is only ever a fresh tap and alert: if the failed one landed after
   // all, the route answers 404 and the retry reads as already gone, never as a second delete.
@@ -82,7 +88,7 @@ function Review({ memberId, noAccount }: { memberId: string; noAccount: boolean 
 
   /** The web's title and description again, so the last tap names whose account goes. */
   function confirm(title: string, description: string, label: string) {
-    Alert.alert(title, description, [
+    showDialog(title, description, [
       { text: "Cancel", style: "cancel" },
       { text: label, style: "destructive", onPress: () => void remove() },
     ]);

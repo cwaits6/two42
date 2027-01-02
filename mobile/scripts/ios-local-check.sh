@@ -133,7 +133,9 @@ if [ -x "$saved/two42.app/two42" ] && [ -f "$saved/two42.app/Info.plist" ]; then
 else
   path="full native build (no simulator app is saved for this native fingerprint)"
   echo "build path: $path"
-  npx expo prebuild --platform ios --clean
+  # CocoaPods stops with an encoding error when the shell that starts this
+  # check has no UTF-8 locale.
+  LC_ALL=en_US.UTF-8 npx expo prebuild --platform ios --clean
   node scripts/check-native-patches.js
   step "generate the iOS project"
   set -o pipefail

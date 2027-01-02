@@ -1,9 +1,14 @@
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
+import { Platform } from "react-native";
 
 import { logError } from "@/log";
 
 const ROUTE = "/profile/admin/import";
+
+// Android gives a CSV whatever type the app that saved it chose, and greys out a file of any other
+// type than these, so there the name is checked once the file is chosen.
+const TYPES = Platform.OS === "android" ? "*/*" : ["text/csv", "text/comma-separated-values", "public.comma-separated-values-text"];
 
 export type PickedCsv = { kind: "picked"; name: string; text: string } | { kind: "notCsv" } | { kind: "cancelled" } | { kind: "failed" };
 
@@ -15,7 +20,7 @@ export async function pickCsvFile(): Promise<PickedCsv> {
   let uri: string | null = null;
   try {
     const result = await getDocumentAsync({
-      type: ["text/csv", "text/comma-separated-values", "public.comma-separated-values-text"],
+      type: TYPES,
       copyToCacheDirectory: true,
       multiple: false,
     });

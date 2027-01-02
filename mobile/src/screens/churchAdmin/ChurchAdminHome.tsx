@@ -1,7 +1,9 @@
 import { Stack, useRouter, type Href } from "expo-router";
+import { Platform } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
 import { openWeb } from "@/shared/openWeb";
+import { useStacked } from "@/ui/AdaptiveRow";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 
@@ -13,6 +15,8 @@ function Sections() {
   const viewer = useViewer();
   const router = useRouter();
   const waiting = useRequestsWaiting(viewer);
+  // On a narrow Android phone a pill that moves under its label spills over the row's edge, so large text has the count as a detail.
+  const under = useStacked() && Platform.OS === "android" ? "detail" : "count";
   return (
     <>
       <Stack.Screen options={{ title: "Church admin" }} />
@@ -24,7 +28,7 @@ function Sections() {
                 key={section.key}
                 icon={section.icon}
                 label={section.label}
-                count={section.key === "requests" ? waitingDetail(waiting) : null}
+                {...(section.key === "requests" && { [under]: waitingDetail(waiting) })}
                 onPress={() => router.push(section.route as Href)}
                 testID={`admin-${section.key}`}
               />

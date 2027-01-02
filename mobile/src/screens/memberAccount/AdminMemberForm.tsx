@@ -1,5 +1,6 @@
-import { useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import type { ReactNode } from "react";
+import { Platform } from "react-native";
 
 import type { ChurchMemberDetail } from "@/data/churchAdminBackend";
 import { useViewer } from "@/member/MemberContext";
@@ -7,6 +8,7 @@ import { AdminOnly } from "@/screens/churchAdmin/AdminOnly";
 import { backend } from "@/services";
 import type { LinkAccountCandidate } from "@/shared/linkToAccount";
 import { useLoad } from "@/shared/useLoad";
+import { BarTitle } from "@/ui/BarTitle";
 import { Empty, Failed, Loading } from "@/ui/States";
 
 import { FormFrame } from "./FormFrame";
@@ -56,6 +58,8 @@ function Loader({ title, withAccounts, children }: { title: string; withAccounts
 export function AdminMemberForm({ title, withAccounts = false, children }: { title: string; withAccounts?: boolean; children: (loaded: FormFor) => ReactNode }) {
   return (
     <AdminOnly>
+      {/* Here and not in the frame: a group's own pages are still light under a top bar that follows the mode, where this title would not. */}
+      {Platform.OS === "android" ? <Stack.Screen options={{ headerTitle: BarTitle }} /> : null}
       <Loader title={title} withAccounts={withAccounts}>
         {children}
       </Loader>

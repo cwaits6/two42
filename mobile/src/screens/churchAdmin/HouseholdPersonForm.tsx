@@ -1,15 +1,18 @@
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import type { ChurchHouseholdDetail, ListedPerson, ListedPersonInput } from "@/data/churchHouseholdsBackend";
 import { useViewer } from "@/member/MemberContext";
 import { becomesChild, relabelToChildLoss } from "@/screens/householdPersonForm";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
+import { useShortCell } from "@/screens/useShortCell";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { BarTitle } from "@/ui/BarTitle";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Screen } from "@/ui/Screen";
@@ -18,6 +21,7 @@ import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
 import { AdminOnly } from "./AdminOnly";
+import { showDialog } from "./dialog";
 import { householdNotice } from "./householdNotice";
 import {
   asksBirthYear,
@@ -27,17 +31,21 @@ import {
   type ListedPersonErrors,
   type ListedPersonForm,
 } from "./householdRules";
+import { useHoldBack } from "./useHoldBack";
 
 const ROUTE = "/profile/admin/households/person";
 const FIELD_ORDER = ["first_name", "last_name", "birth_month", "birth_day", "birth_year"] as const;
 
 function Form({ householdId, person }: { householdId: string; person: ListedPerson | null }) {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
   const [form, setForm] = useState<ListedPersonForm>(() => listedPersonFormOf(person));
   const [errors, setErrors] = useState<ListedPersonErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const shortCell = useShortCell();
+  useHoldBack(busy);
   const { inputRef, focusFirst } = useInvalidFocus(FIELD_ORDER);
   const withYear = asksBirthYear(form, person);
   const child = !withYear;
@@ -98,7 +106,7 @@ function Form({ householdId, person }: { householdId: string; person: ListedPers
         return;
       }
       if (loss.sentence) {
-        Alert.alert(`Change ${input.first_name} to Child?`, loss.sentence, [
+        showDialog(`Change ${input.first_name} to Child?`, loss.sentence, [
           { text: "Cancel", style: "cancel" },
           { text: "Change to Child", style: "destructive", onPress: () => void write(input) },
         ]);
@@ -111,7 +119,7 @@ function Form({ householdId, person }: { householdId: string; person: ListedPers
   return (
     <>
       {/* Closed mid-save, the save's own close would then dismiss the screen underneath. */}
-      <Stack.Screen options={{ title: person ? `Edit ${person.first_name}` : "Add someone without an account", gestureEnabled: !busy }} />
+      <Stack.Screen options={{ title: person ? `Edit ${person.first_name}` : "Add someone without an account", ...(Platform.OS === "android" && { headerTitle: BarTitle }), gestureEnabled: !busy }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button disabled={busy} onPress={() => router.back()}>
           Cancel
@@ -154,9 +162,9 @@ function Form({ householdId, person }: { householdId: string; person: ListedPers
             </Text>
           ) : null}
           <View style={styles.row}>
-            <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
-            <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
-            {withYear ? <View style={styles.cell}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View> : null}
+            <View style={[styles.cell, shortCell]}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
+            <View style={[styles.cell, shortCell]}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
+            {withYear ? <View style={[styles.cell, shortCell]}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View> : null}
           </View>
         </Card>
         <Text variant="caption" color={colors.muted}>
@@ -179,7 +187,7 @@ function Loaded({ householdId, personId }: { householdId: string; personId?: str
   if (detail && (!personId || person)) return <Form householdId={householdId} person={person} />;
   return (
     <>
-      <Stack.Screen options={{ title: personId ? "Edit" : "Add someone without an account" }} />
+      <Stack.Screen options={{ title: personId ? "Edit" : "Add someone without an account", ...(Platform.OS === "android" && { headerTitle: BarTitle }) }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading this household" /> : null}
         {state.status === "failed" ? <Failed what="this household" reference={state.reference} onRetry={reload} /> : null}

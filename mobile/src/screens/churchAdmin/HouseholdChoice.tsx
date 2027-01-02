@@ -1,6 +1,6 @@
 
 import type { HouseholdChoice as Household } from "@/data/churchAdminBackend";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Row, RowGroup } from "@/ui/Row";
 import { Text } from "@/ui/Text";
@@ -19,6 +19,7 @@ export function HouseholdChoice({
   onChange: (id: string | null) => void;
   disabled?: boolean;
 }) {
+  const colors = useColors();
   const chosen = households?.find((h) => h.id === value)?.family_name ?? NONE;
   function open() {
     if (!households) return;

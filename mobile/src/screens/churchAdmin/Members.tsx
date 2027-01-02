@@ -21,7 +21,9 @@ import {
   type StatusFilter,
 } from "@/shared/memberRows";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
@@ -38,6 +40,7 @@ import { confirmRoleChange } from "./memberActions";
 import { useExportMembers } from "./exportMembers";
 import { editMemberHref, MemberDetail, memberHref } from "./MemberDetail";
 import { memberNotice } from "./memberNotice";
+import { useSearchColors } from "./useSearchColors";
 
 const ROUTE = "/profile/admin/members";
 
@@ -66,6 +69,8 @@ function MemberLine({
   /** Null when the row offers nothing, as an invite does. */
   onMenu: (() => void) | null;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const detail = rowDetail(row);
   const text = (
     <View style={styles.text}>
@@ -113,7 +118,10 @@ function MemberLine({
 }
 
 function List() {
+  const colors = useColors();
+  const styles = useStyles();
   const toolbarIcon = useToolbarIcon();
+  const searchColors = useSearchColors();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload, refresh, refreshing } = useLoad(() => backend.churchPeople(viewer), [viewer.userId], ROUTE);
@@ -280,6 +288,7 @@ function List() {
         options={{
           title: "Members",
           headerSearchBarOptions: {
+            ...searchColors,
             placeholder: "Name or email",
             hideWhenScrolling: false,
             onChangeText: (event) => setQuery(event.nativeEvent.text),
@@ -354,21 +363,23 @@ export function Members() {
   );
 }
 
-const styles = StyleSheet.create({
-  list: { gap: space.md },
-  filterBar: { alignItems: "center", gap: space.sm },
-  row: {
-    minHeight: MIN_TARGET + 8,
-    alignItems: "center",
-    gap: space.sm,
-    paddingLeft: space.lg,
-    paddingRight: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-  selected: { backgroundColor: colors.panel },
-  open: { ...adaptiveText, minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.md },
-  text: { gap: 2 },
-  more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
-  pressed: { opacity: 0.6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    list: { gap: space.md },
+    filterBar: { alignItems: "center", gap: space.sm },
+    row: {
+      minHeight: MIN_TARGET + 8,
+      alignItems: "center",
+      gap: space.sm,
+      paddingLeft: space.lg,
+      paddingRight: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    selected: { backgroundColor: colors.panel },
+    open: { ...adaptiveText, minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.md },
+    text: { gap: 2 },
+    more: { width: MIN_TARGET, height: MIN_TARGET, alignItems: "center", justifyContent: "center" },
+    pressed: { opacity: 0.6 },
+  }),
+);

@@ -32,6 +32,8 @@ image=$("$HERE/run-android.sh" --image)
 mkdir -p "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" "$ANDROID_HOME/${image//;//}"
 : >"$tmp/app.apk"
 export STAND_IN="$tmp"
+# A change of phone is watched for a system box this long; the test that needs it sets it.
+export ANDROID_SETTLE=0
 
 # A phone that has booted, of the size SIZE and density DENSITY. "emu kill"
 # ends the run's own emulator. $tmp/others lists emulators running before it,
@@ -56,9 +58,30 @@ case "$*" in
     fi
     ;;
   *"getprop sys.boot_completed"*) echo 1 ;;
-  *"wm size"*) echo "Physical size: ${SIZE:-1080x2400}" ;;
-  *"wm density"*) echo "Physical density: ${DENSITY:-420}" ;;
+  *"wm size reset"*) rm -f "$STAND_IN/size" ;;
+  *"wm density reset"*) rm -f "$STAND_IN/density" ;;
+  *"wm size "*) [ -n "${NO_RESIZE:-}" ] || echo "Override size: ${!#}" >"$STAND_IN/size" ;;
+  *"wm density "*)
+    [ -z "${BOX_ON_RESIZE:-}" ] || : >"$STAND_IN/box"
+    [ -z "${BOX_AFTER_RESIZE:-}" ] || : >"$STAND_IN/later"
+    echo "Override density: ${!#}" >"$STAND_IN/density"
+    ;;
+  *"wm size") echo "Physical size: ${SIZE:-1080x2400}"; cat "$STAND_IN/size" 2>/dev/null || true ;;
+  *"wm density") echo "Physical density: ${DENSITY:-420}"; cat "$STAND_IN/density" 2>/dev/null || true ;;
+  *"dumpsys window windows"*)
+    if [ -f "$STAND_IN/late" ]; then mv "$STAND_IN/late" "$STAND_IN/box"; elif [ -f "$STAND_IN/later" ]; then mv "$STAND_IN/later" "$STAND_IN/late"; fi
+    echo "  Window #1 Window{1a2b u0 app.two42.mobile/app.two42.mobile.MainActivity}:"
+    [ ! -f "$STAND_IN/box" ] || echo "  Window #2 Window{3c4d u0 Application Not Responding: system}:"
+    ;;
+  *"cat /sdcard/window.xml"*)
+    [ ! -f "$STAND_IN/box" ] || echo '<hierarchy><node resource-id="android:id/aerr_close" bounds="[50,660][670,756]" /><node text="Wait" resource-id="android:id/aerr_wait" bounds="[50,756][670,852]" /></hierarchy>'
+    ;;
+  *"input tap "*)
+    echo "${*: -2}" >>"$STAND_IN/taps"
+    [ "${*: -2}" != "360 804" ] || [ -n "${BOX_STAYS:-}" ] || rm -f "$STAND_IN/box"
+    ;;
   *"put system font_scale"*) echo "${!#}" >>"$STAND_IN/scales" ;;
+  *" push "*) echo "$4 $5" >>"$STAND_IN/pushed"; exit "${PUSH_STATUS:-0}" ;;
   *" install "*) exit "${INSTALL_STATUS:-0}" ;;
 esac
 ADB
@@ -81,11 +104,14 @@ while [ $# -gt 0 ]; do
   shift
 done
 echo "$(basename "$flow")$pairs" >>"$STAND_IN/tries"
+echo "$(cat "$STAND_IN/size" "$STAND_IN/density" 2>/dev/null | sed 's/.*: //' | paste -sd @ -)" >>"$STAND_IN/screens"
 if [ -z "${NO_SHOT:-}" ]; then
   mkdir -p "$dir/run/takeScreenshot"
   : >"$dir/run/takeScreenshot/$shot.png"
 fi
 [ -z "${HANG:-}" ] || exec sleep 60
+[ ! -f "$STAND_IN/box" ] || { echo covered >>"$STAND_IN/covered"; exit 1; }
+[ -z "${BOX_IN_TRY:-}" ] || [ "$(grep -c . "$STAND_IN/tries")" != "$BOX_IN_TRY" ] || : >"$STAND_IN/box"
 set -- $MAESTRO
 shift $(($(grep -c . "$STAND_IN/tries") - 1))
 exit "$1"
@@ -93,10 +119,17 @@ MAESTRO
 chmod +x "$ANDROID_HOME/platform-tools/adb" "$ANDROID_HOME/emulator/emulator" "$tmp/bin/maestro"
 export PATH="$tmp/bin:$PATH"
 
+# Stand-ins for the download of the file app and its SHA-256 check, which fails
+# when SHA_STATUS is set and until there is a file.
+printf '%s\n' '#!/usr/bin/env bash' 'while [ "$1" != -o ]; do shift; done' 'echo app >"$2"; echo x >>"$STAND_IN/downloads"' >"$tmp/bin/curl"
+printf '%s\n' '#!/usr/bin/env bash' 'read -r _ file; [ -f "$file" ] && exit "${SHA_STATUS:-0}"; exit 1' >"$tmp/bin/shasum"
+chmod +x "$tmp/bin/curl" "$tmp/bin/shasum"
+export XDG_CACHE_HOME="$tmp/cache"
+
 # Runs the tab flow and the groups in GROUPS_TOO with the stand-ins: the exit
 # status in $status.
 run() {
-  rm -rf "$tmp/out" "$tmp/tries" "$tmp/scales" "$tmp/emulator.pid"
+  rm -rf "$tmp/out" "$tmp/tries" "$tmp/scales" "$tmp/screens" "$tmp/size" "$tmp/density" "$tmp/emulator.pid" "$tmp/box" "$tmp/late" "$tmp/later" "$tmp/taps" "$tmp/covered"
   : >"$tmp/tries"
   status=0
   "$tmp/maestro/run-android.sh" --groups "tabs ${GROUPS_TOO:-}" "$tmp/app.apk" "$tmp/out" >"$tmp/output" 2>&1 || status=$?
@@ -141,11 +174,39 @@ clean "after a failure"
 MAESTRO="0 0" NO_SHOT=1 run
 check "a flow that leaves no screenshots fails the run" "1 2" "$status $(said 'flow passed but left no screenshots')"
 
+BOX_IN_TRY=1 MAESTRO="1 0" run
+check "a system box that came up in the first try is closed before the second" "0 2 1" "$status $(tries) $(said "pixel-8-default: closing the box that says system isn't responding")"
+
 # A run marked largest has the largest text size, and the run after it does not.
 printf '%s\n' "largest|large-check|tabs.yaml|" "pr|after-large-check|tabs.yaml|" >"$tmp/maestro/groups/990-large-check.txt"
 GROUPS_TOO=large-check MAESTRO="0 0 0" run
 check "only a run marked largest has the largest text size" "0 1.0 2.0 1.0" "$status $(xargs <"$tmp/scales")"
 rm "$tmp/maestro/groups/990-large-check.txt"
+
+# A run on the small phone has that screen, and the runs beside it do not.
+printf '%s\n' "pr|first|tabs.yaml|" "pr|second|tabs.yaml|" >"$tmp/maestro/groups/990-small-check.txt"
+cp "$tmp/maestro/android-extra-runs.txt" "$tmp/extra.txt"
+echo 'first|first|small-phone|default' >"$tmp/maestro/android-extra-runs.txt"
+GROUPS_TOO=small-check MAESTRO="0 0 0 0" run
+check "only a run on the small phone has its screen" "0 - - 720x1280@320 -" "$status $(sed 's/^$/-/' "$tmp/screens" | paste -sd ' ' -)"
+GROUPS_TOO=small-check NO_RESIZE=1 MAESTRO="0 0 0" run
+check "a screen that can't be set fails the run, its flow unstarted" "1 3 2" \
+  "$status $(tries) $(said 'small-phone-first: could not set the size of the screen')"
+# A box over the app, as the system shows when it stops answering.
+closing="closing the box that says system isn't responding"
+taps() { grep -c . "$tmp/taps" 2>/dev/null || true; }
+GROUPS_TOO=small-check BOX_ON_RESIZE=1 MAESTRO="0 0 0 0" run
+check "a system box a change of phone brings up is closed with Wait before the flow" "0 4 1 360 804" \
+  "$status $(tries) $(said "small-phone-first: $closing") $(cat "$tmp/taps")"
+# The box comes up at the second look after the change: the watch sees it, the one look before the flow does not.
+GROUPS_TOO=small-check BOX_AFTER_RESIZE=1 ANDROID_SETTLE=6 MAESTRO="0 0 0 0" run
+check "one that comes up some seconds after a change of phone is closed before the flow" "0 4 1" \
+  "$status $(tries) $(said "small-phone-first: $closing")"
+GROUPS_TOO=small-check BOX_ON_RESIZE=1 BOX_STAYS=1 MAESTRO="0 0 0 0" run
+check "one that stays open fails the run and is named" "1 1" \
+  "$status $([ "$(said "small-phone-first: the box that says system isn't responding may still be open")" -ge 2 ] && echo 1 || echo 0)"
+mv "$tmp/extra.txt" "$tmp/maestro/android-extra-runs.txt"
+rm "$tmp/maestro/groups/990-small-check.txt"
 
 # The church admin group makes several runs of several flows, as two roles.
 listed=$("$tmp/maestro/run-android.sh" --groups church-admin --dry-run 2>/dev/null |
@@ -178,12 +239,8 @@ check "an emulator a killed run left is stopped, and a builder's own is not" "0 
 INSTALL_STATUS=1 MAESTRO="0" run
 check "an APK that does not install fails the run before any flow" "1 0" "$status $(tries)"
 
-# A flow that saves a shared file, with stand-ins for the download and its
-# SHA-256 check, which fails when SHA_STATUS is set and until there is a file.
-printf '%s\n' '#!/usr/bin/env bash' 'while [ "$1" != -o ]; do shift; done' 'echo app >"$2"; echo x >>"$STAND_IN/downloads"' >"$tmp/bin/curl"
-printf '%s\n' '#!/usr/bin/env bash' 'read -r _ file; [ -f "$file" ] && exit "${SHA_STATUS:-0}"; exit 1' >"$tmp/bin/shasum"
-chmod +x "$tmp/bin/curl" "$tmp/bin/shasum"
-export XDG_CACHE_HOME="$tmp/cache"
+# A flow that saves a shared file needs the file app.
+rm -rf "$tmp/downloads" "$XDG_CACHE_HOME"
 downloads() { grep -c . "$tmp/downloads" 2>/dev/null || true; }
 SHA_STATUS=1 GROUPS_TOO=event-messages MAESTRO="0 0" run
 check "a file app that is not the pinned one stops the run before any flow" "1 0 1" \
@@ -212,6 +269,15 @@ printf '%s\n' 'echo "${ROLE:-none}" >>"$STAND_IN/roles"' >"$tmp/maestro/checks/a
 GROUPS_TOO=event-messages MAESTRO="0 0 0" run
 check "a flow's check is told its run's role" "0 leader" "$status $(paste -sd ' ' "$tmp/roles")"
 rm "$tmp/maestro/checks/android/event-messages.sh"
+
+mkdir -p "$tmp/maestro/downloads/tabs"
+rm -f "$tmp/pushed"
+MAESTRO="1 0" run
+check "a flow's files are put in Downloads before each try" \
+  "0 2 $tmp/maestro/downloads/tabs/. /sdcard/Download/" "$status $(grep -c . "$tmp/pushed") $(sort -u "$tmp/pushed")"
+PUSH_STATUS=1 MAESTRO="0 0" run
+check "a flow whose files can't be put there fails the run unstarted" "1 0" "$status $(tries)"
+rm -r "$tmp/maestro/downloads/tabs"
 
 rm -rf "$tmp/out" "$tmp/tries" "$tmp/emulator.pid"
 : >"$tmp/tries"

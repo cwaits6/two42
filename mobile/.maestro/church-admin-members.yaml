@@ -32,6 +32,14 @@ appId: app.two42.mobile
     visible: "Invited \\(\\d+\\)"
     timeout: 30000
 - tapOn: "Add"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Invite member"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-0-add-menu
 - tapOn: "Invite member"
 - extendedWaitUntil:
     visible:
@@ -61,6 +69,14 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "household-choice"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Dummyfield"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1a-household-menu
 - tapOn: "Dummyfield"
 - extendedWaitUntil:
     visible: "Relationship, Choose a relationship"
@@ -74,6 +90,14 @@ appId: app.two42.mobile
 - takeScreenshot: ${SHOT}-1b-invite-relationship
 - tapOn:
     id: "relationship-choice"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Child"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-1c-relationship-menu
 - tapOn: "Child"
 - extendedWaitUntil:
     visible: "Relationship, Child"
@@ -105,7 +129,10 @@ appId: app.two42.mobile
       - swipe:
           direction: DOWN
           duration: 400
-# Android's Files, by the ids of its own screen, which Back closes.
+# Android's Files, by the ids of its own screen, which Back closes with no message. Then a CSV is
+# chosen from Downloads, where run-android.sh puts downloads/church-admin-members/ before this
+# flow, and its invites are sent, after Back has closed the question once. The words "Show roots"
+# and "Downloads" are Files' own: its button for the list of places has no id.
 - runFlow:
     when:
       platform: Android
@@ -116,6 +143,56 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-3b-document-picker
       - back
+      - extendedWaitUntil:
+          visible:
+            id: "import-choose"
+          timeout: 30000
+      - assertNotVisible:
+          id: "import-problem"
+      - tapOn:
+          id: "import-choose"
+      - extendedWaitUntil:
+          visible:
+            id: ".*documentsui:id/.*"
+          timeout: 30000
+      - runFlow:
+          when:
+            notVisible: "new-members\\.csv"
+          commands:
+            - tapOn: "Show roots"
+            - tapOn:
+                id: "android:id/title"
+                text: "Downloads"
+      - extendedWaitUntil:
+          visible: "new-members\\.csv"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3c-downloads
+      - tapOn: "new-members\\.csv"
+      - extendedWaitUntil:
+          visible: "3 contacts found: 2 new, 1 already joined"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3d-import-list
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: "Send 2 invites\\?"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-3e-import-confirm
+      - back
+      - extendedWaitUntil:
+          notVisible: "Send 2 invites\\?"
+          timeout: 10000
+      - assertNotVisible:
+          id: "import-result"
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: "Send 2 invites\\?"
+          timeout: 10000
+      - tapOn:
+          id: "android:id/button1"
+      - extendedWaitUntil:
+          visible: "Invites sent to 2 members\\."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-3f-invites-sent
 - extendedWaitUntil:
     visible:
       id: "import-choose"
@@ -137,15 +214,17 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           notVisible: "Save to Files"
           timeout: 10000
-# Android's share sheet closes on Back.
+# On Android a file app saves the file, and the flow's check opens it.
 - runFlow:
     when:
       platform: Android
-    commands:
-      - back
-      - extendedWaitUntil:
-          notVisible: "members-hillside-church.*"
-          timeout: 30000
+    file: steps/save-shared-file.yaml
+    env:
+      NAME: "members-hillside-church\\.csv"
+      SHOT: ${SHOT}-4c-save-members
+- extendedWaitUntil:
+    notVisible: "members-hillside-church.*"
+    timeout: 30000
 # A member without an account goes into a household, which asks how they are related.
 - scrollUntilVisible:
     element:
@@ -203,6 +282,14 @@ appId: app.two42.mobile
     centerElement: true
 - tapOn:
     id: "member-menu-a0000000-0000-0000-0000-000000000111"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: "Move to pending"
+          timeout: 10000
+      - takeScreenshot: ${SHOT}-4b-member-menu
 - tapOn: "Delete account"
 - extendedWaitUntil:
     visible: "What goes"

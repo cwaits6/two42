@@ -2,7 +2,9 @@
 # Installs the demo APK on a new Pixel 8 emulator (1080 x 2400 at 420 dpi) and
 # runs the flows in this folder on it: the runs run-devices.sh makes on a pull
 # request, each group as its "pr" and "largest" lines say, once, in light mode,
-# at the default text size, or for a "largest" line the largest one.
+# at the default text size, or for a "largest" line the largest one. A run
+# android-extra-runs.txt names is made again as it says there, as on a phone of
+# the Small Phone's size.
 # Screenshots land in OUT/screenshots; devices.txt records the emulator, the
 # list of skipped steps and held groups, the flows chosen and the seconds each
 # try took.
@@ -30,12 +32,24 @@
 # cannot be held, a skip row needs its marker in the flow and a marker its
 # row; any of those missing stops the run before the emulator starts. The list
 # is printed first on every run.
+# Before each try of a flow, the files in downloads/FLOW/, when there is such a
+# folder, are put in the emulator's Downloads, where its file picker lists them.
 # After a flow passes, checks/android/FLOW.sh, when there is one, is run with
 # the emulator's serial and the time the flow started, as checks/FLOW.sh is on
 # the iPhone, and with the run's KEY=VALUE pairs in its environment.
 # A flow that runs steps/save-shared-file.yaml needs a file app, so
 # android-file-app.sh installs one when such a flow is chosen, and the
 # emulator's Downloads are emptied before each try of one.
+# android-extra-runs.txt has the runs only Android makes, beside a run above:
+#   LABEL|NEW|PHONE|TEXT   the run LABEL again, named NEW, on PHONE (pixel-8 or
+#                          small-phone) at the text size TEXT (default or largest)
+# Blank and # lines are skipped. A held group's extra runs are held with it.
+# Before each try, a system box saying that a program isn't responding is
+# closed with Wait: it covers the app, and stays when the app is started again.
+# A change of phone can bring one up some seconds later, so the script then
+# watches for one for ANDROID_SETTLE seconds, 20 unless set.
+# small-phone is the same emulator drawn at Android Studio's Small Phone size,
+# 720 x 1280 at 320 dpi, which is 360 x 640 dp.
 # The emulator is this run's own: a hand-written Pixel 8 definition in
 # OUT.avd, beside OUT so that it is never uploaded with the screenshots,
 # named ANDROID_PREFIX-pixel-8 (ANDROID_PREFIX is ci unless set),
@@ -83,6 +97,7 @@ done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOLDS="$HERE/android-holds.txt"
 SECONDS_LIST="$HERE/android-minutes.txt"
+EXTRA="$HERE/android-extra-runs.txt"
 slug=pixel-8
 
 fail() {
@@ -161,7 +176,33 @@ print_holds() {
   echo "- the Reduce Transparency run of the tabs flow: it sets an iPhone setting."
 }
 
+# Checks android-extra-runs.txt and sets $extra_runs to its lines.
+extra_runs=
+read_extra() {
+  local label new phone text rest line=0 seen=" "
+  [ -f "$EXTRA" ] || return 0
+  while IFS='|' read -r label new phone text rest || [ -n "$label" ]; do
+    line=$((line + 1))
+    [ -n "${label//[[:space:]]/}" ] || continue
+    case "$label" in \#*) continue ;; esac
+    grep -q " $label\$" <<<"$labels" || fail "android-extra-runs.txt line $line: no flow group makes the run $label"
+    [[ "$new" =~ ^[a-z0-9-]+$ ]] || fail "android-extra-runs.txt line $line: a line is LABEL|NEW|PHONE|TEXT"
+    case "$phone|$text|$rest" in
+      "pixel-8|default|" | "pixel-8|largest|" | "small-phone|default|" | "small-phone|largest|") ;;
+      *) fail "android-extra-runs.txt line $line: the phone is pixel-8 or small-phone and the text default or largest" ;;
+    esac
+    case "$seen" in *" $phone-$new "*) fail "android-extra-runs.txt line $line: there is already a run $phone-$new" ;; esac
+    if [ "$phone" = pixel-8 ] && grep -q " $new\$" <<<"$labels"; then
+      fail "android-extra-runs.txt line $line: there is already a run $phone-$new"
+    fi
+    seen="$seen$phone-$new "
+    extra_runs="$extra_runs$label $phone-$new $([ "$text" = default ] && echo large || echo largest)
+"
+  done <"$EXTRA"
+}
+
 read_holds
+read_extra
 if $holds_only; then
   print_holds
   exit 0
@@ -202,14 +243,21 @@ while IFS= read -r line; do
   fi
   runs="$runs$slug-${label#iphone-standard-}${line#"$label"}
 "
+  # The same flow and person, with the extra run's own name and text size.
+  rest=${line#"$label" }
+  while read -r from new size; do
+    [ "$from" = "${label#iphone-standard-}" ] || continue
+    runs="$runs$new $size ${rest#* }
+"
+  done <<<"$extra_runs"
 done <<<"$list"
 
 # Reads the runs with the seconds each takes in front: android-minutes.txt's,
 # or 180 for a run it does not name.
 timed_runs() {
-  printf '%s' "$runs" | awk -F'|' -v slug="$slug-" '
-    FNR == NR { if ($1 !~ /^#/ && $2 ~ /^[1-9][0-9]*$/) seconds[slug $1] = $2; next }
-    { split($0, word, " "); print ((word[1] in seconds) ? seconds[word[1]] : 180) " " $0 }' "$SECONDS_LIST" -
+  printf '%s' "$runs" | awk -F'|' '
+    FNR == NR { if ($1 !~ /^#/ && $2 ~ /^[1-9][0-9]*$/) seconds[$1] = $2; next }
+    { split($0, word, " "); sub(/^pixel-8-/, "", word[1]); print ((word[1] in seconds) ? seconds[word[1]] : 180) " " $0 }' "$SECONDS_LIST" -
 }
 
 if [ -n "$parts" ]; then
@@ -434,18 +482,71 @@ done <<<"$runs"
 # One flow, once: 15 minutes at most, as on the iPhone. When the driver stops
 # answering, the CLI can report the error and never exit.
 limit=900
+phone=pixel-8
+# Closes each system box saying that a program isn't responding, and names the
+# program in devices.txt. One that stays open is left for the flow to fail on.
+close_boxes() {
+  local label=$1 name node bounds left top right bottom
+  for _ in 1 2 3 4 5; do
+    name=$(device dumpsys window windows | sed -n 's/.*Application Not Responding: \([^ }]*\).*/\1/p') || return 0
+    name=${name%%$'\n'*}
+    [ -n "$name" ] || return 0
+    device uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+    node=$(device cat /sdcard/window.xml 2>/dev/null | grep -o '<node[^>]*resource-id="android:id/aerr_wait"[^>]*>') || node=
+    bounds=$(sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' <<<"${node%%$'\n'*}")
+    device rm -f /sdcard/window.xml || true
+    if [ -n "$bounds" ]; then
+      read -r left top right bottom <<<"$bounds"
+      echo "$label: closing the box that says $name isn't responding" | tee -a "$OUT/devices.txt"
+      device input tap "$(((left + right) / 2))" "$(((top + bottom) / 2))" || true
+    fi
+    sleep 1
+  done
+  echo "$label: the box that says $name isn't responding may still be open" | tee -a "$OUT/devices.txt"
+}
+# Draws the emulator as the phone the run LABEL names.
+use_phone() {
+  local want=pixel-8 until
+  case "$1" in small-phone-*) want=small-phone ;; esac
+  [ "$want" != "$phone" ] || return 0
+  phone=changing
+  if [ "$want" = small-phone ]; then
+    device wm size 720x1280 && device wm density 320 || return 1
+    grep -qx 'Override size: 720x1280' <<<"$(device wm size)" || return 1
+    grep -qx 'Override density: 320' <<<"$(device wm density)" || return 1
+  else
+    device wm size reset && device wm density reset || return 1
+    ! grep -q '^Override' <<<"$(device wm size; device wm density)" || return 1
+  fi
+  phone=$want
+  until=$(($(date +%s) + ${ANDROID_SETTLE:-20}))
+  while [ "$(date +%s)" -lt "$until" ]; do
+    close_boxes "$1"
+    sleep 2
+  done
+}
 run_once() {
-  local label=$1 size=$2 flow=$3 status=0 started shots check pair scale=1.0 extra=()
+  local label=$1 size=$2 flow=$3 status=0 started shots check files pair scale=1.0 extra=()
   shift 3
   # The largest size newer Android versions offer; this one takes it too.
   [ "$size" = large ] || scale=2.0
   # Said here, as the caller's `if` turns off `set -e` in this function.
+  if ! use_phone "$label"; then
+    echo "$label: could not set the size of the screen" | tee -a "$OUT/devices.txt"
+    return 1
+  fi
   if ! device settings put system font_scale "$scale"; then
     echo "$label: could not set the text size" | tee -a "$OUT/devices.txt"
     return 1
   fi
+  close_boxes "$label"
   for pair in "$@"; do extra+=(-e "$pair"); done
   if saves_files "$flow"; then device rm -rf '/sdcard/Download/*'; fi
+  files="$HERE/downloads/$(basename "$flow" .yaml)"
+  if [ -d "$files" ] && ! "$adb" -s "$serial" push "$files/." /sdcard/Download/ </dev/null >/dev/null; then
+    echo "$label: could not put the flow's files in Downloads" | tee -a "$OUT/devices.txt"
+    return 1
+  fi
   started=$(date +%s)
   # In the background and waited for, so a signal to this script is acted on
   # at once and not when the flow ends.

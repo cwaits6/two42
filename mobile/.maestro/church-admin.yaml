@@ -67,6 +67,7 @@ appId: app.two42.mobile
       - extendedWaitUntil:
           visible: "Decline Owen Fauxley's request?"
           timeout: 10000
+      - takeScreenshot: ${SHOT}-2b-decline-confirm
       - tapOn: "Decline request"
       - extendedWaitUntil:
           visible: "Request declined."
@@ -100,6 +101,21 @@ appId: app.two42.mobile
           visible: "Invited \\(\\d+\\)"
           timeout: 30000
       - takeScreenshot: ${SHOT}-7-members
+      # Each menu and question Android draws its own way is pictured, and Back closes it.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: "members-role-filter"
+            - extendedWaitUntil:
+                visible: "Role"
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-7b-role-filter
+            - back
+            - extendedWaitUntil:
+                notVisible: "Role"
+                timeout: 10000
       - runFlow:
           when:
             platform: iOS
@@ -134,15 +150,45 @@ appId: app.two42.mobile
       - takeScreenshot: ${SHOT}-9-member
       - tapOn:
           id: "member-role"
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - extendedWaitUntil:
+                visible: "Church admin"
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-9b-role-menu
       - tapOn: "Church admin"
       - extendedWaitUntil:
           visible: "Make Piper Pendingly a church admin?"
           timeout: 10000
+      - takeScreenshot: ${SHOT}-9c-role-confirm
       - tapOn: "Make church admin"
       - extendedWaitUntil:
           visible: "Role changed."
           timeout: 30000
       - takeScreenshot: ${SHOT}-10-role-changed
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "member-pending"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
+                centerElement: true
+            - tapOn:
+                id: "member-pending"
+            - extendedWaitUntil:
+                visible: "Move Piper Pendingly back to pending\\?"
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-10b-pending-confirm
+            - back
+            - extendedWaitUntil:
+                notVisible: "Move Piper Pendingly back to pending\\?"
+                timeout: 10000
       - tapOn:
           id: "member-edit"
       - extendedWaitUntil:

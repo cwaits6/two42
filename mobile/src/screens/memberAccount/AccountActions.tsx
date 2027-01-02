@@ -1,4 +1,4 @@
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
@@ -15,6 +15,7 @@ export function AccountActions({
   /** The page holds changes that aren't saved, which both actions wait for. */
   unsaved?: boolean;
 }) {
+  const colors = useColors();
   const off = disabled || unsaved;
   return (
     <>
