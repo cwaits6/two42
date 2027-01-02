@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
-import { Alert } from "react-native";
 
 import { ATTENDEE_LIST_ACTION } from "@/data/attendeeList";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { Button } from "@/ui/Button";
+import { showDialog } from "@/ui/dialog";
 import { shareTempFile } from "@/ui/shareTempFile";
 
 const WHERE = { route: "/g/[groupId]/calendar/[id]", step: "attendee_list", what: "Attendee list" };
@@ -20,12 +20,12 @@ export function DownloadAttendeeList({ groupId, eventId, date }: { groupId: stri
     setMaking(true);
     try {
       const file = await backend.attendeeList(groupId, eventId, date);
-      if (!file.ok) Alert.alert(file.message);
+      if (!file.ok) showDialog(file.message);
       else if (!(await shareTempFile({ folder: "attendee-list", name: file.fileName, contents: file.csv }, WHERE))) {
-        Alert.alert(failureMessage(ATTENDEE_LIST_ACTION));
+        showDialog(failureMessage(ATTENDEE_LIST_ACTION));
       }
     } catch {
-      Alert.alert(failureMessage(ATTENDEE_LIST_ACTION, "network"));
+      showDialog(failureMessage(ATTENDEE_LIST_ACTION, "network"));
     } finally {
       running.current = false;
       setMaking(false);

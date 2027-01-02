@@ -4,7 +4,8 @@ import type { AttendeePerson } from "@/shared/attendees";
 import type { CountsRow } from "@/shared/headCounts";
 import { displayName, initials } from "@/shared/names";
 import { waitingHeading, type WaitingList as Waiting } from "@/shared/spots";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Text } from "@/ui/Text";
@@ -18,6 +19,7 @@ export function WaitingList({
   /** What an answer brings, on one line; empty for a viewer who isn't told. */
   lineOf: (counts: CountsRow | null) => string;
 }) {
+  const colors = useColors();
   return (
     <View style={styles.list} testID="waiting-list">
       <Text variant="bodyStrong" accessibilityRole="header">

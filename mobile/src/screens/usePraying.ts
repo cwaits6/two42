@@ -3,11 +3,12 @@ import { Alert } from "react-native";
 
 import type { PrayerWallRow, Viewer } from "@/data/types";
 import { backend } from "@/services";
+import type { ShowDialog } from "@/ui/dialog";
 
 type Rows = (change: (rows: PrayerWallRow[]) => PrayerWallRow[]) => void;
 
-/** "I'm praying" on a list of requests: flips the row at once, and back if the save fails. */
-export function usePraying(viewer: Viewer, updateRows: Rows) {
+/** "I'm praying" on a list of requests: flips the row at once, and back if the save fails, which `show` says. */
+export function usePraying(viewer: Viewer, updateRows: Rows, show: ShowDialog = Alert.alert) {
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
 
   // Each toggle changes only its own row, against the list as it stands, so
@@ -35,7 +36,7 @@ export function usePraying(viewer: Viewer, updateRows: Rows) {
     setBusy(request.id, false);
     if (!result.ok) {
       flip(request.id, !praying);
-      Alert.alert("Not saved", result.message);
+      show("Not saved", result.message);
     }
   }
 

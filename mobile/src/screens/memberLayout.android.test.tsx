@@ -64,13 +64,9 @@ jest.mock("@/member/MemberContext", () => ({
 const LIGHT = [
   "g/[groupId]",
   "switch-group",
-  "subscribe-calendar",
   "profile",
   "find-a-group",
   "report",
-  "event-message",
-  "event-item",
-  "event-item-assign",
 ];
 
 it("keeps only the pages not laid out for dark yet light on a dark Android phone, ground and controls both", async () => {

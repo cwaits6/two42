@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
@@ -14,6 +14,7 @@ import { useMember } from "./MemberContext";
  * `inGroupId`), so it reads and names that group while the tabs keep theirs.
  */
 export function ItemGroupScope({ children }: { children: ReactNode }) {
+  const colors = useColors();
   const { inGroupId } = useLocalSearchParams<{ inGroupId: string }>();
   const { viewer } = useGroup();
   const { groups } = useMember();

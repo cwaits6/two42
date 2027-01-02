@@ -17,7 +17,9 @@ import {
 } from "@/shared/headCounts";
 import { displayName, initials } from "@/shared/names";
 import { NO_WAITING_LIST } from "@/shared/spots";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Text } from "@/ui/Text";
@@ -69,6 +71,8 @@ export function comingLists(replies: ReplySummary, viewer: Viewer): Record<Atten
 }
 
 function PersonRow({ person, isMaybe = false }: { person: Person; isMaybe?: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <AdaptiveRow style={styles.person}>
       <Avatar initials={initials(person)} size={40} photo={person.avatar_url} />
@@ -108,6 +112,8 @@ function HostList({
   /** The event's questions, and what each household's others chose. */
   details: ReplySummary["details"];
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const placed = people
     .map((person, index) => ({ ...person, id: person.id ?? `unread-${index}`, family_id: byHousehold ? (person.family_id ?? null) : null }))
     .sort(byLastName);
@@ -143,6 +149,8 @@ function HostList({
 
 /** The date's adults and kids for everyone; the childcare total is read only for a host. */
 function HeadCount({ totals }: { totals: HeadCountTotals }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.headCount} testID="head-count">
       <Text variant="heading">Head count</Text>
@@ -163,6 +171,8 @@ function HeadCount({ totals }: { totals: HeadCountTotals }) {
  * `action` is a host's button, above the lists.
  */
 export function WhosComing({ replies, viewer, action }: { replies: ReplySummary; viewer: Viewer; action?: ReactNode }) {
+  const colors = useColors();
+  const styles = useStyles();
   const lists = comingLists(replies, viewer);
   const { host } = replies;
   const counts = { going: replies.going, maybe: replies.maybe, no: host?.no ?? 0, noReply: host?.noReply ?? 0 };
@@ -209,29 +219,31 @@ export function WhosComing({ replies, viewer, action }: { replies: ReplySummary;
   );
 }
 
-const styles = StyleSheet.create({
-  stack: {
-    gap: space.sm,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  head: { gap: 2 },
-  list: { gap: space.sm, paddingTop: space.sm },
-  listHead: { gap: space.sm, justifyContent: "space-between" },
-  household: {
-    gap: space.sm,
-    padding: space.sm,
-    borderRadius: radius.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-  },
-  person: { gap: space.md },
-  headCount: {
-    gap: space.xs,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  name: adaptiveText,
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: {
+      gap: space.sm,
+      paddingTop: space.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    head: { gap: 2 },
+    list: { gap: space.sm, paddingTop: space.sm },
+    listHead: { gap: space.sm, justifyContent: "space-between" },
+    household: {
+      gap: space.sm,
+      padding: space.sm,
+      borderRadius: radius.sm,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+    },
+    person: { gap: space.md },
+    headCount: {
+      gap: space.xs,
+      paddingTop: space.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    name: adaptiveText,
+  }),
+);

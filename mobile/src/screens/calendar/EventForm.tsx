@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
+import { StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
 
 import type { EditableEvent } from "@/data/eventColumns";
 import { ReadError, type WriteResult } from "@/data/backend";
@@ -31,18 +31,24 @@ import { TELL_GROUP_LABEL, tellGroupHelp, tellGroupShown, tellGroupStartsOn } fr
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey, formatEventDate, isoToLocalInput, localToUTCISO } from "@/shared/zone";
-import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import DatePicker from "@/ui/DatePicker";
+import { showDialog } from "@/ui/dialog";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { canManageCalendar } from "./canManageCalendar";
 import { ChooseDay } from "./ChooseDay";
@@ -126,11 +132,11 @@ const SHARING_ROWS: { key: keyof CalendarSharing; label: string; description: st
   { key: "location", label: "Location", description: "Where the event is." },
 ];
 
-/** Asks for one of `labels` in a native action sheet. */
-function choose<T extends string>(title: string, labels: Record<T, string>, onChosen: (value: T) => void) {
+/** Asks for one of `labels` in a native action sheet; `chosen` is the one in force. */
+function choose<T extends string>(title: string, labels: Record<T, string>, chosen: string, onChosen: (value: T) => void) {
   const values = Object.keys(labels) as T[];
   showActionSheet(
-    { title, options: [...values.map((v) => labels[v]), "Cancel"], cancelButtonIndex: values.length },
+    { title, options: [...values.map((v) => labels[v]), "Cancel"], cancelButtonIndex: values.length, selectedIndex: values.findIndex((v) => v === chosen) },
     (index) => {
       if (index < values.length) onChosen(values[index]);
     },
@@ -163,6 +169,8 @@ function EveryRow({
   error?: string;
   disabled: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <>
       <Row
@@ -350,6 +358,8 @@ function EventFormBody({
   occurrence: string | null;
   date: string | null;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer } = useGroup();
   const zone = viewer.timeZone;
   const router = useRouter();
@@ -488,7 +498,7 @@ function EventFormBody({
     } else {
       // Another host may have deleted it already.
       await rereadQuestions();
-      Alert.alert("Not deleted", result.message);
+      showDialog("Not deleted", result.message);
     }
     setSaving(false);
   }
@@ -598,7 +608,7 @@ function EventFormBody({
       router.back();
       return;
     }
-    Alert.alert("Leave without saving?", "Your changes to this event will be lost.", [
+    showDialog("Leave without saving?", "Your changes to this event will be lost.", [
       { text: "Keep editing", style: "cancel" },
       { text: "Leave without saving", style: "destructive", onPress: () => router.back() },
     ]);
@@ -613,7 +623,7 @@ function EventFormBody({
   function closeSaying(...problems: (string | null)[]) {
     const said = problems.filter(Boolean).join(" ");
     if (!said) return close();
-    Alert.alert(curly(said), undefined, [{ text: "OK", onPress: close }], { cancelable: false });
+    showDialog(curly(said), undefined, [{ text: "OK", onPress: close }], { cancelable: false });
   }
 
   async function finish(result: { ok: true } | { ok: false; message: string }, change: Plan["cover"], rootId: string) {
@@ -774,6 +784,9 @@ function EventFormBody({
     );
   }
 
+  useFormBack(pending ? stay : dirty ? cancel : null);
+  useReadOutOnAndroid(failure);
+
   const asDate = (local: string) => new Date(localToUTCISO(local, zone));
   const fromDate = (picked: Date) => isoToLocalInput(picked.toISOString(), zone);
   const clockTime = (local: string) => ({ date: local.slice(0, 10), clock: local.slice(11, 16) });
@@ -797,6 +810,7 @@ function EventFormBody({
       </Stack.Toolbar>
       {tellSheet.sheet}
       <Screen scrollRef={scroller}>
+        <FormTitle title={title} />
         {editing ? null : (
           <Text variant="callout" color={colors.muted}>
             {`Posting to ${group.name}`}
@@ -1026,7 +1040,7 @@ function EventFormBody({
               label="Send a reminder"
               detail={reminderLabel(values.reminderDays)}
               disabled={saving}
-              onPress={() => choose("Send a reminder", REMINDER_LABELS, (days) => set("reminderDays", Number(days)))}
+              onPress={() => choose("Send a reminder", REMINDER_LABELS, String(values.reminderDays), (days) => set("reminderDays", Number(days)))}
               testID="event-reminder"
             />
           </RowGroup>
@@ -1064,7 +1078,7 @@ function EventFormBody({
                     label="How often"
                     detail={RECURRENCE_LABELS[values.frequency]}
                     disabled={saving}
-                    onPress={() => choose<RecurrenceFrequency>("How often", RECURRENCE_LABELS, (v) => set("frequency", v))}
+                    onPress={() => choose<RecurrenceFrequency>("How often", RECURRENCE_LABELS, values.frequency, (v) => set("frequency", v))}
                     testID="event-frequency"
                   />
                 </RowGroup>
@@ -1079,7 +1093,7 @@ function EventFormBody({
                     detail={END_MODE_LABELS[values.endMode]}
                     disabled={saving}
                     onPress={() =>
-                      choose<RecurrenceEndMode>("Ends", END_MODE_LABELS, (mode) => {
+                      choose<RecurrenceEndMode>("Ends", END_MODE_LABELS, values.endMode, (mode) => {
                         set("endMode", mode);
                         // The picker always holds a date, so it starts at the first event's.
                         if (mode === "until" && !copy) setValues((held) => (held.until ? held : { ...held, until: held.start }));
@@ -1177,6 +1191,7 @@ function EventFormBody({
                       choose(
                         "Join opens before start",
                         Object.fromEntries(LEAD_OPTIONS.map((v) => [v, LEAD_LABELS[v]])) as Record<string, string>,
+                        values.leadMinutes,
                         (v) => set("leadMinutes", v),
                       )
                     }
@@ -1244,29 +1259,31 @@ function EventFormBody({
   );
 }
 
-const styles = StyleSheet.create({
-  picker: { gap: space.sm, justifyContent: "space-between" },
-  showAttendees: { minHeight: 48, justifyContent: "center" },
-  end: { height: space.lg },
-  every: {
-    minHeight: MIN_TARGET + 8,
-    minWidth: 72,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    fontFamily: fonts.body,
-    fontSize: 17,
-    color: colors.espresso,
-    textAlign: "right",
-  },
-  everyInvalid: { borderColor: colors.danger },
-  everyError: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-  },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    picker: { gap: space.sm, justifyContent: "space-between" },
+    showAttendees: { minHeight: 48, justifyContent: "center" },
+    end: { height: space.lg },
+    every: {
+      minHeight: MIN_TARGET + 8,
+      minWidth: 72,
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+      paddingHorizontal: space.md,
+      paddingVertical: space.sm,
+      fontFamily: fonts.body,
+      fontSize: 17,
+      color: colors.espresso,
+      textAlign: "right",
+    },
+    everyInvalid: { borderColor: colors.danger },
+    everyError: {
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+  }),
+);

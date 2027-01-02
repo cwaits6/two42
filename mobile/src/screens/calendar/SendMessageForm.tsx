@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
@@ -32,18 +32,25 @@ import {
 import { eventRootId } from "@/shared/coHosts";
 import { replyKey } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
+import { showDialog } from "@/ui/dialog";
 import { Field } from "@/ui/Field";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { publishMessageSent, sentDate } from "./messageSent";
 
 /** Send a message to the people of one date. The web app sends it, by notification first. */
 export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: string; eventId: string; occurrence: string | null }) {
+  const colors = useColors();
+  const styles = useStyles();
   const viewer = useViewer();
   const router = useRouter();
   const { state, reload } = useLoad(
@@ -86,7 +93,7 @@ export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: str
       router.back();
       return;
     }
-    Alert.alert(CLOSE_TITLE, CLOSE_BODY, [
+    showDialog(CLOSE_TITLE, CLOSE_BODY, [
       { text: CLOSE_KEEP, style: "cancel" },
       { text: CLOSE_LEAVE, style: "destructive", onPress: () => router.back() },
     ]);
@@ -118,6 +125,9 @@ export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: str
     publishMessageSent({ rootId: eventRootId(event), date: sentDate(event, date), result: outcome.result });
     router.back();
   }
+
+  useFormBack(busy ? stay : text.trim() ? cancel : null);
+  useReadOutOnAndroid(sendFailed ? SEND_FAILED : countFailed ? COUNT_FAILED : null);
 
   return (
     <>
@@ -205,8 +215,10 @@ export function SendMessageForm({ groupId, eventId, occurrence }: { groupId: str
   );
 }
 
-const styles = StyleSheet.create({
-  head: { gap: space.xs },
-  part: { gap: space.sm },
-  notice: { borderRadius: radius.md, padding: space.lg, backgroundColor: colors.sunken },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    head: { gap: space.xs },
+    part: { gap: space.sm },
+    notice: { borderRadius: radius.md, padding: space.lg, backgroundColor: colors.sunken },
+  }),
+);

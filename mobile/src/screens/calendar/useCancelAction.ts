@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Alert } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 
 import type { CancelAction, CancelSubject } from "@/data/cancelledEvents";
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
 import { cancelCopy, removeCopy, restoreCopy, type CancelCopy } from "@/shared/cancelled";
 import { DONE_NOT_ALL_TOLD, type Tell } from "@/shared/tell";
+import { showDialog } from "@/ui/dialog";
+import { readOut } from "@/ui/readOut";
 
 import { curly } from "./curly";
 import { publishEventChange } from "./eventChanges";
@@ -54,7 +56,10 @@ export function useCancelAction(viewer: Viewer, reread: () => Promise<void>) {
     if (mounted.current) {
       setRunning(null);
       setDone(copy.done);
-      if (!missed) AccessibilityInfo.announceForAccessibility(copy.done);
+      if (missed) return { missed };
+      // TalkBack drops words said while the sheet or the dialog that asked is still closing.
+      if (Platform.OS === "android") readOut(copy.done);
+      else AccessibilityInfo.announceForAccessibility(copy.done);
     }
     return { missed };
   }
@@ -73,16 +78,16 @@ export function useCancelAction(viewer: Viewer, reread: () => Promise<void>) {
         async run(tell) {
           const end = await run(action, subject, copy, tell);
           if ("failure" in end) return end;
-          return { after: () => (end.missed ? Alert.alert(curly(DONE_NOT_ALL_TOLD)) : undefined) };
+          return { after: () => (end.missed ? showDialog(curly(DONE_NOT_ALL_TOLD)) : undefined) };
         },
       });
       return;
     }
     const remove = async () => {
       const end = await run(action, subject, copy, null);
-      if (mounted.current && "failure" in end) Alert.alert(copy.failed.split(". ")[0], end.failure === copy.failed ? "Try again." : end.failure);
+      if (mounted.current && "failure" in end) showDialog(copy.failed.split(". ")[0], end.failure === copy.failed ? "Try again." : end.failure);
     };
-    Alert.alert(copy.title, copy.text, [
+    showDialog(copy.title, copy.text, [
       { text: copy.keep, style: "cancel" },
       { text: copy.confirm, style: "destructive", onPress: () => void remove() },
     ]);

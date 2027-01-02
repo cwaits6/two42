@@ -1,6 +1,5 @@
 import { useFocusEffect } from "expo-router";
 import { Fragment, useCallback, useId, useRef, useState, type ReactNode } from "react";
-import { Alert } from "react-native";
 
 import type { Event, GroupMembership, RsvpStatus } from "@/data/types";
 import { GroupContext, useGroup } from "@/member/GroupContext";
@@ -14,8 +13,9 @@ import { opensForm } from "@/shared/questions";
 import { replyKey, type ReplyKey } from "@/shared/replies";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey } from "@/shared/zone";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
+import { showDialog } from "@/ui/dialog";
 import { DetailPane, ListDetail } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -45,6 +45,7 @@ type Props = {
 
 /** Upcoming dates, a page at a time, under a heading for each day; a date that takes replies is answered on its row. */
 export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRefresh }: Props) {
+  const colors = useColors();
   const { viewer, group: routeGroup } = useGroup();
   const { state, refresh, refreshing, reload, updateData } = useLoad(
     async () => {
@@ -176,7 +177,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
     const again = isLimited(key.eventId) || fallsBack;
     if (!result.ok) {
       settle([name]);
-      Alert.alert("Not saved", result.message);
+      showDialog("Not saved", result.message);
       // The refusal may come from a limit or a reply-by date changed since the list loaded.
       wrote({ again: again || !!event.reply_by });
       if (result.message === CANCELLED_ANSWER) refresh();
@@ -210,7 +211,7 @@ export function CalendarList({ top, groups, visibleGroupIds, showGroupName, onRe
     rowsSaving.current -= 1;
     if (!result.ok) {
       settle([name]);
-      Alert.alert("Not saved", result.message);
+      showDialog("Not saved", result.message);
       if (result.message === CANCELLED_ANSWER) refresh();
       return wrote();
     }

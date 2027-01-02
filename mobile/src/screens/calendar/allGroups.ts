@@ -2,7 +2,7 @@ import type { Href } from "expo-router";
 
 import type { Backend } from "@/data/backend";
 import type { Event, GroupMembership, Viewer } from "@/data/types";
-import { colors, type Color } from "@/theme/tokens";
+import type { Color } from "@/theme/tokens";
 
 import { occurrenceHref, occurrenceKey } from "./occurrence";
 
@@ -35,14 +35,18 @@ export function visibleEvents(events: readonly Event[], visibleGroupIds: Readonl
   return events.filter((event) => visibleGroupIds.has(event.group_id));
 }
 
-/** The dot under each day that has events: its group's color when one group has events that day, else Clay. */
-export function dayMarks(byDay: ReadonlyMap<string, readonly Event[]>, groups: readonly GroupMembership[]): Map<string, Color> {
+/** The dot under each day that has events: its group's color when one group has events that day, else `clay`. */
+export function dayMarks(
+  byDay: ReadonlyMap<string, readonly Event[]>,
+  groups: readonly GroupMembership[],
+  clay: Color,
+): Map<string, Color> {
   const colorOf = new Map(groups.map((group) => [group.groupId, group.color]));
   const marks = new Map<string, Color>();
   for (const [day, events] of byDay) {
     const groupIds = new Set(events.map((event) => event.group_id));
     const only = groupIds.size === 1 ? colorOf.get([...groupIds][0]) : undefined;
-    if (events.length > 0) marks.set(day, only ?? colors.clay);
+    if (events.length > 0) marks.set(day, only ?? clay);
   }
   return marks;
 }

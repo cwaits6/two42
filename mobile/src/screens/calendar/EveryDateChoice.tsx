@@ -9,7 +9,9 @@ import {
   type EveryDateStatus,
 } from "@/shared/everyDate";
 import type { HeldStatuses, HouseholdPerson } from "@/shared/householdReply";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Icon } from "@/ui/Icon";
 import { Text } from "@/ui/Text";
 
@@ -47,6 +49,8 @@ export function EveryDateChoice({
   /** The fields that open under Going to every date. */
   children?: ReactNode;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const off = disabled || !!busy || nobody;
   const lines = [...refusedLines, ...everyDateSummary(statuses, viewerId, people)];
   return (
@@ -91,25 +95,27 @@ export function EveryDateChoice({
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { gap: space.md },
-  choices: { gap: space.sm },
-  choice: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-  },
-  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
-  dim: { opacity: 0.7 },
-  // Wraps inside the button, so large text grows it instead of leaving it.
-  label: { flexShrink: 1, textAlign: "center" },
-  lines: { gap: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: { gap: space.md },
+    choices: { gap: space.sm },
+    choice: {
+      minHeight: 48,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: space.xs,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+    },
+    chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
+    dim: { opacity: 0.7 },
+    // Wraps inside the button, so large text grows it instead of leaving it.
+    label: { flexShrink: 1, textAlign: "center" },
+    lines: { gap: space.xs },
+  }),
+);

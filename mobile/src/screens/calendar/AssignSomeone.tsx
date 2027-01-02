@@ -7,25 +7,32 @@ import { backend } from "@/services";
 import { ITEMS_COPY, searchAssignChoices, type AssignChoice } from "@/shared/eventItems";
 import { displayName, initials } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Field } from "@/ui/Field";
+import { FormTitle } from "@/ui/FormTitle";
+import { besideReadOut } from "@/ui/liveRegion";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { curly } from "./curly";
 import { publishItemChange } from "./itemChanges";
 
 /** A host puts a member on an item: a search over the group's members, each row assigning that person at once. */
 export function AssignSomeone({ eventId, date, itemId }: { eventId: string; date: string; itemId: string }) {
+  const colors = useColors();
   const router = useRouter();
   const { state, reload } = useLoad(() => backend.assignChoices(eventId, itemId, date), [eventId, itemId, date], "/event-item-assign");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const saving = useRef(false);
+  useFormBack(busy ? stay : null);
+  useReadOutOnAndroid(failure && curly(failure));
   const found = state.status === "ready" ? searchAssignChoices(state.data, query) : null;
   const none = found?.length === 0;
 
@@ -55,6 +62,7 @@ export function AssignSomeone({ eventId, date, itemId }: { eventId: string; date
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
+        <FormTitle title={ITEMS_COPY.assign} />
         <Field
           label={ITEMS_COPY.search}
           value={query}
@@ -66,7 +74,7 @@ export function AssignSomeone({ eventId, date, itemId }: { eventId: string; date
         />
         {state.status === "loading" ? <Loading rows={1} label="Loading members" /> : null}
         {state.status === "failed" ? <Failed what="members" reference={state.reference} onRetry={reload} /> : null}
-        <View accessibilityLiveRegion="polite">
+        <View accessibilityLiveRegion={besideReadOut()}>
           {failure ? (
             <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="assign-failure">
               {curly(failure)}

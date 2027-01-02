@@ -9,7 +9,9 @@ import {
   NOTES_TITLE,
   saidEntries,
 } from "@/shared/answerDetails";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Text } from "@/ui/Text";
 
 import { comingLists } from "./WhosComing";
@@ -21,6 +23,8 @@ const placed = (people: Person[]) =>
 
 /** What people told the hosts for one date; nothing for anyone who isn't one. */
 export function NotesAndAnswers({ replies, viewer }: { replies: ReplySummary; viewer: Viewer }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { details } = replies;
   if (!details?.host) return null;
   const { asks, host, writers } = details;
@@ -89,17 +93,19 @@ export function NotesAndAnswers({ replies, viewer }: { replies: ReplySummary; vi
   );
 }
 
-const styles = StyleSheet.create({
-  section: {
-    gap: space.sm,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  entry: {
-    gap: space.sm,
-    paddingTop: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    section: {
+      gap: space.sm,
+      paddingTop: space.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    entry: {
+      gap: space.sm,
+      paddingTop: space.sm,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+  }),
+);

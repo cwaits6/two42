@@ -11,7 +11,8 @@ import { greeting } from "@/shared/format";
 import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { PressableCard } from "@/ui/Card";
@@ -49,6 +50,7 @@ function GroupCard({
   zone: string;
   onPress: () => void;
 }) {
+  const colors = useColors();
   return (
     <PressableCard onPress={onPress} accessibilityHint="Opens the group" testID={`all-groups-card-${group.groupId}`}>
       <AdaptiveRow style={styles.cardRow}>

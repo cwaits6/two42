@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { usePhotoLink } from "@/data/photoLinks";
 import { logError } from "@/log";
@@ -17,8 +17,10 @@ import {
   type Cover,
   type CoverDraft,
 } from "@/shared/coverPhoto";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
+import { showDialog } from "@/ui/dialog";
 import { Field } from "@/ui/Field";
 
 import { CoverPhotoCrop } from "./CoverPhotoCrop";
@@ -40,6 +42,7 @@ export function CoverPhotoField({
   /** True while a picked photo is being read, before the crop step shows it. */
   onPicking: (picking: boolean) => void;
 }) {
+  const styles = useStyles();
   const [picking, setPicking] = useState(false);
   const [cropping, setCropping] = useState<PickedPhoto | null>(null);
   const picked = typeof value.photo === "object" ? value.photo : null;
@@ -57,7 +60,7 @@ export function CoverPhotoField({
       if (photo) setCropping(photo);
     } catch (error) {
       logError("Cover photo could not be read", error, { route: "/g/[groupId]/calendar/[id]/edit", step: "pick_photo" });
-      Alert.alert(curly(COVER_UPLOAD_FAILED));
+      showDialog(curly(COVER_UPLOAD_FAILED));
     } finally {
       setPicking(false);
       onPicking(false);
@@ -116,10 +119,12 @@ export function CoverPhotoField({
   );
 }
 
-const styles = StyleSheet.create({
-  field: { gap: space.md, paddingVertical: space.xs },
-  preview: { borderRadius: radius.sm, backgroundColor: colors.panel },
-  wide: { width: "100%", maxWidth: 384 },
-  card: { width: 176 },
-  description: { minHeight: 76 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    field: { gap: space.md, paddingVertical: space.xs },
+    preview: { borderRadius: radius.sm, backgroundColor: colors.panel },
+    wide: { width: "100%", maxWidth: 384 },
+    card: { width: 176 },
+    description: { minHeight: 76 },
+  }),
+);

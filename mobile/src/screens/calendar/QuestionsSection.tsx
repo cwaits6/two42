@@ -1,5 +1,5 @@
 import { randomUUID } from "expo-crypto";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import {
   ADD_CHOICE,
@@ -24,9 +24,12 @@ import {
   type EventQuestion,
   type QuestionKind,
 } from "@/shared/questions";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import { showDialog } from "@/ui/dialog";
 import { Field } from "@/ui/Field";
 import { Icon } from "@/ui/Icon";
 import { Segmented } from "@/ui/Segmented";
@@ -61,10 +64,12 @@ export function QuestionsSection({
   onDeleteAnswered?: (id: string) => void;
   disabled: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const replace = (next: EventQuestion) => onChange(questions.map((q) => (q.id === next.id ? next : q)));
   const drop = (id: string) => onChange(questions.filter((q) => q.id !== id));
   const confirmDelete = (id: string) =>
-    Alert.alert(DELETE_ANSWERED_TITLE, undefined, [
+    showDialog(DELETE_ANSWERED_TITLE, undefined, [
       { text: "Cancel", style: "cancel" },
       { text: DELETE_QUESTION, style: "destructive", onPress: () => onDeleteAnswered?.(id) },
     ]);
@@ -195,17 +200,19 @@ export function QuestionsSection({
   );
 }
 
-const styles = StyleSheet.create({
-  question: {
-    gap: space.md,
-    padding: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-  },
-  choice: { flexDirection: "row", alignItems: "flex-end", gap: space.sm },
-  choiceField: { flex: 1 },
-  deleteChoice: { width: 48, height: 52, alignItems: "center", justifyContent: "center" },
-  required: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.md },
-  dim: { opacity: 0.6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    question: {
+      gap: space.md,
+      padding: space.md,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+    },
+    choice: { flexDirection: "row", alignItems: "flex-end", gap: space.sm },
+    choiceField: { flex: 1 },
+    deleteChoice: { width: 48, height: 52, alignItems: "center", justifyContent: "center" },
+    required: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.md },
+    dim: { opacity: 0.6 },
+  }),
+);

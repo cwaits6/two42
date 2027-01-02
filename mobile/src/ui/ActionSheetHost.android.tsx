@@ -1,5 +1,5 @@
-import { Row, Text, type ModalBottomSheetRef } from "@expo/ui/jetpack-compose";
-import { clickable, defaultMinSize, fillMaxWidth, padding } from "@expo/ui/jetpack-compose/modifiers";
+import { Icon, Row, Text, type ModalBottomSheetRef } from "@expo/ui/jetpack-compose";
+import { clickable, defaultMinSize, fillMaxWidth, padding, selectable, weight } from "@expo/ui/jetpack-compose/modifiers";
 import { useRef } from "react";
 
 import { useStore } from "@/shared/store";
@@ -9,6 +9,7 @@ import { useScheme } from "@/theme/useScheme";
 import { sheetRequest, type SheetRequest } from "./actionSheet.android";
 import { MATERIAL_ITEM } from "./material";
 import { MaterialSheet } from "./MaterialSheet.android";
+import { TOOLBAR_IMAGES } from "./toolbarImages.android";
 
 /** Draws the sheet `showActionSheet` asks for, over whatever screen is open. */
 export function ActionSheetHost() {
@@ -17,9 +18,15 @@ export function ActionSheetHost() {
 }
 
 /** The choices in their order, then Cancel, wherever the iPhone's sheet was given it. */
-function rows({ options, cancelButtonIndex, destructiveButtonIndex }: SheetRequest["options"]) {
+function rows({ options, cancelButtonIndex, destructiveButtonIndex, selectedIndex }: SheetRequest["options"]) {
   const destructive = [destructiveButtonIndex ?? []].flat();
-  const all = options.map((label, index) => ({ label, index, destructive: destructive.includes(index) }));
+  const all = options.map((label, index) => ({
+    label,
+    index,
+    destructive: destructive.includes(index),
+    // Undefined on a list of actions, where no row is a value to choose.
+    selected: selectedIndex === undefined || index === cancelButtonIndex ? undefined : index === selectedIndex,
+  }));
   const cancel = all.filter((row) => row.index === cancelButtonIndex);
   return [...all.filter((row) => row.index !== cancelButtonIndex), ...cancel];
 }
@@ -53,30 +60,53 @@ function ChoiceSheet({ request }: { request: SheetRequest }) {
           {message}
         </Text>
       ) : null}
-      {rows(request.options).map(({ label, index, destructive }) => (
-        <Choice key={index} label={label} color={destructive ? values.danger : values.espresso} onPress={() => void choose(index)} />
+      {rows(request.options).map(({ label, index, destructive, selected }) => (
+        <Choice
+          key={index}
+          label={label}
+          color={destructive ? values.danger : values.espresso}
+          checkColor={values.clayText}
+          selected={selected}
+          onPress={() => void choose(index)}
+        />
       ))}
     </MaterialSheet>
   );
 }
 
-function Choice({ label, color, onPress }: { label: string; color: string; onPress: () => void }) {
+function Choice({
+  label,
+  color,
+  checkColor,
+  selected,
+  onPress,
+}: {
+  label: string;
+  color: string;
+  checkColor: string;
+  selected: boolean | undefined;
+  onPress: () => void;
+}) {
   return (
     <Row
       verticalAlignment="center"
       modifiers={[
         fillMaxWidth(),
-        clickable(onPress),
+        // TalkBack says which value is chosen only from a selectable row.
+        selected === undefined ? clickable(onPress) : selectable(selected, onPress, "radioButton"),
         defaultMinSize({ minHeight: MATERIAL_ITEM }),
         padding(space.xl, space.md, space.xl, space.md),
       ]}
     >
-      <Text color={color} style={style(type.body)}>
+      <Text color={color} style={style(type.body)} modifiers={[weight(1)]}>
         {label}
       </Text>
+      {selected ? <Icon source={TOOLBAR_IMAGES.checkCircle} size={CHECK_SIZE} tint={checkColor} modifiers={[padding(space.md, 0, 0, 0)]} /> : null}
     </Row>
   );
 }
+
+const CHECK_SIZE = 24;
 
 const style = (
   { fontFamily, fontSize, lineHeight }: { fontFamily: string; fontSize: number; lineHeight: number },

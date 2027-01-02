@@ -13,9 +13,12 @@ import {
 } from "@/shared/cancelled";
 import { useLoad } from "@/shared/useLoad";
 import { dayKey, localToUTCISO } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
+import { useSheetEnd } from "@/ui/sheetEnd";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
@@ -33,6 +36,8 @@ export function cancelledEventHref(routeGroupId: string, row: CancelledEventRow,
 
 /** What the member can still restore, in the group shown or in all of theirs; each row opens the page that restores it. */
 export function CancelledEvents({ all }: { all: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, reload, refresh } = useLoad(
@@ -44,7 +49,7 @@ export function CancelledEvents({ all }: { all: boolean }) {
   const zone = viewer.timeZone;
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content} testID="cancelled-events">
+    <ScrollView style={styles.page} contentContainerStyle={[styles.content, useSheetEnd()]} testID="cancelled-events">
       <Text variant="title">{CANCELLED_EVENTS_LABEL}</Text>
       <Text variant="callout" color={colors.muted}>
         {CANCELLED_EVENTS_HELP}
@@ -75,7 +80,9 @@ export function CancelledEvents({ all }: { all: boolean }) {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flexGrow: 0, backgroundColor: colors.paper },
-  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flexGrow: 0, backgroundColor: colors.paper },
+    content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
+  }),
+);

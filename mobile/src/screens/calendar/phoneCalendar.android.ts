@@ -2,6 +2,7 @@ import { getCalendars } from "expo-calendar";
 import { Alert, Linking } from "react-native";
 
 import { logWarn } from "@/log";
+import type { ShowDialog } from "@/ui/dialog";
 
 import type { NewEvent } from "./phoneCalendar";
 
@@ -17,8 +18,8 @@ export async function openEventForm({ url, notes, ...event }: NewEvent): Promise
   await calendar.addEventWithForm({ ...event, notes: url ? (notes?.trim() ? `${notes}\n\n${url}` : url) : notes });
 }
 
-export function sayCalendarAccessOff(): void {
-  Alert.alert("Calendar access is off", "Turn on calendar access for two42 in Settings to add events.", [
+export function sayCalendarAccessOff(show: ShowDialog = Alert.alert): void {
+  show("Calendar access is off", "Turn on calendar access for two42 in Settings to add events.", [
     { text: "Cancel", style: "cancel" },
     { text: "Open Settings", onPress: () => void openSettings() },
   ]);

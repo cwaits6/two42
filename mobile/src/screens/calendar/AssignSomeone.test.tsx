@@ -22,7 +22,7 @@ jest.mock("expo-router", () => {
       );
     },
   });
-  return { Stack: { Screen: () => null, Toolbar }, useRouter: () => ({ back: mockBack }) };
+  return { Stack: { Screen: () => null, Toolbar }, useRouter: () => ({ back: mockBack }), useFocusEffect: () => undefined };
 });
 
 const b = jest.mocked(backend);

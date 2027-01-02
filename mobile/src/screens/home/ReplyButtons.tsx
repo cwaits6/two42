@@ -2,7 +2,9 @@ import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Text } from "@/ui/Text";
 
@@ -27,6 +29,8 @@ export function ReplyButtons({
   onChoose: (status: RsvpStatus) => void;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <AdaptiveRow style={styles.choices}>
       {CHOICES.map((choice) => {
@@ -54,21 +58,23 @@ export function ReplyButtons({
   );
 }
 
-const styles = StyleSheet.create({
-  choices: { gap: space.sm, flexWrap: "wrap" },
-  choice: {
-    minHeight: MIN_TARGET,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.card,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.xs,
-  },
-  chosen: { backgroundColor: colors.panel, borderColor: colors.clayText },
-  dim: { opacity: 0.7 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    choices: { gap: space.sm, flexWrap: "wrap" },
+    choice: {
+      minHeight: MIN_TARGET,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.card,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: space.xs,
+    },
+    chosen: { backgroundColor: colors.panel, borderColor: colors.clayText },
+    dim: { opacity: 0.7 },
+  }),
+);

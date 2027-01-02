@@ -1,6 +1,7 @@
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
 import type { Viewer } from "@/data/types";
 import { backend } from "@/services";
@@ -18,13 +19,20 @@ import {
   type TellChoice,
   type TellQuestion,
 } from "@/shared/tell";
-import { colors, radius, READABLE_WIDTH, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, READABLE_WIDTH, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
+import { KeyboardSpace } from "@/ui/KeyboardSpace";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 
 import { curly } from "./curly";
+
+/** The corner Material gives a bottom sheet. */
+const MATERIAL_SHEET_RADIUS = 28;
 
 /** How an action ended: a line that keeps the sheet open to try again, or what to do once it has closed. */
 export type Ending = { failure: string } | { after: () => void };
@@ -49,6 +57,7 @@ export type TellStep = {
 
 /** The choice to tell people, with a note; null `check` is still being read. */
 function TellPeople({ check, choice, onChange, disabled }: { check: TellCheck | null; choice: TellChoice; onChange: (choice: TellChoice) => void; disabled: boolean }) {
+  const styles = useStyles();
   if (check === "none") return null;
   if (check === "nobody") return <Text variant="body">{NOBODY_TO_TELL}</Text>;
   if (check === null) return <View accessible accessibilityLabel="Loading" accessibilityState={{ busy: true }} style={styles.waiting} />;
@@ -77,7 +86,40 @@ function TellPeople({ check, choice, onChange, disabled }: { check: TellCheck | 
   );
 }
 
+/**
+ * The sheet at the bottom of the window, above the keyboard. Android's is a Material bottom sheet: the app's
+ * card color under large corners, which runs on behind the navigation bar its content stays clear of.
+ */
+function BottomSheet({ scroll, onClose, children }: { scroll: RefObject<ScrollViewInstance | null>; onClose: () => void; children: ReactNode }) {
+  const styles = useStyles();
+  const insets = useContext(SafeAreaInsetsContext);
+  const backdrop = <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.backdrop} />;
+  if (Platform.OS === "android") {
+    return (
+      <KeyboardSpace scroll={scroll}>
+        {backdrop}
+        <View style={styles.fill} pointerEvents="box-none">
+          <View style={[styles.sheet, styles.material]} testID="tell-sheet">
+            {children}
+          </View>
+        </View>
+        {insets?.bottom ? <View style={[styles.underBar, { height: insets.bottom }]} /> : null}
+      </KeyboardSpace>
+    );
+  }
+  return (
+    <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+      {backdrop}
+      <View style={styles.sheet} testID="tell-sheet">
+        {children}
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
 function TellSheet({ viewer, first, open, onClose, onDismissed }: { viewer: Viewer; first: TellStep; open: boolean; onClose: (then?: () => void) => void; onDismissed: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [step, setStep] = useState(first);
   const [choice, setChoice] = useState(TELL_START);
   const [read, setRead] = useState<{ step: TellStep; check: TellCheck } | null>(null);
@@ -88,6 +130,8 @@ function TellSheet({ viewer, first, open, onClose, onDismissed }: { viewer: View
   // One id for each question, so a second try after a lost answer tells nobody twice.
   const requestIds = useRef(new Map<TellStep, string>());
   const started = useRef(false);
+  const scroll = useRef<ScrollViewInstance>(null);
+  useReadOutOnAndroid(failure);
 
   useEffect(() => {
     if (step.check) return;
@@ -123,43 +167,40 @@ function TellSheet({ viewer, first, open, onClose, onDismissed }: { viewer: View
 
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={close} onDismiss={onDismissed} accessibilityViewIsModal>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.fill}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={styles.backdrop} />
-        <View style={styles.sheet} testID="tell-sheet">
-          {/* At the largest text the note and the buttons are taller than the phone. */}
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <Text variant="heading">{step.title}</Text>
-            {step.text ? <Text variant="body">{step.text}</Text> : null}
-            <TellPeople check={check} choice={choice} onChange={setChoice} disabled={running || sent === step} />
-            {failure ? (
-              <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="tell-failure">
-                {failure}
-              </Text>
-            ) : null}
+      <BottomSheet scroll={scroll} onClose={close}>
+        {/* At the largest text the note and the buttons are taller than the phone. */}
+        <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <Text variant="heading">{step.title}</Text>
+          {step.text ? <Text variant="body">{step.text}</Text> : null}
+          <TellPeople check={check} choice={choice} onChange={setChoice} disabled={running || sent === step} />
+          {failure ? (
+            <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="tell-failure">
+              {failure}
+            </Text>
+          ) : null}
+          <Button
+            label={running ? step.running : step.confirm}
+            kind={step.destructive ? "danger" : "primary"}
+            busy={running}
+            disabled={check === null || (tells && noteTooLong(choice))}
+            onPress={() => void confirm()}
+            testID="tell-confirm"
+          />
+          {step.other ? (
             <Button
-              label={running ? step.running : step.confirm}
-              kind={step.destructive ? "danger" : "primary"}
-              busy={running}
-              disabled={check === null || (tells && noteTooLong(choice))}
-              onPress={() => void confirm()}
-              testID="tell-confirm"
+              kind="secondary"
+              label={step.other.label}
+              disabled={running}
+              onPress={() => {
+                setFailure(null);
+                setStep(step.other!.step);
+              }}
+              testID="tell-other"
             />
-            {step.other ? (
-              <Button
-                kind="secondary"
-                label={step.other.label}
-                disabled={running}
-                onPress={() => {
-                  setFailure(null);
-                  setStep(step.other!.step);
-                }}
-                testID="tell-other"
-              />
-            ) : null}
-            <Button kind="plain" label={step.keep} disabled={running} onPress={close} testID="tell-keep" />
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+          ) : null}
+          <Button kind="plain" label={step.keep} disabled={running} onPress={close} testID="tell-keep" />
+        </ScrollView>
+      </BottomSheet>
     </Modal>
   );
 }
@@ -200,20 +241,25 @@ export function useTellSheet(viewer: Viewer) {
   };
 }
 
-const styles = StyleSheet.create({
-  fill: { flex: 1, justifyContent: "flex-end" },
-  backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
-  sheet: {
-    width: "100%",
-    maxWidth: READABLE_WIDTH,
-    maxHeight: "88%",
-    alignSelf: "center",
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    overflow: "hidden",
-    backgroundColor: colors.paper,
-  },
-  content: { gap: space.lg, padding: space.xl, paddingBottom: space.xxl },
-  choice: { gap: space.lg },
-  waiting: { height: 96, borderRadius: radius.sm, backgroundColor: colors.sunken },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    fill: { flex: 1, justifyContent: "flex-end" },
+    backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim },
+    sheet: {
+      width: "100%",
+      maxWidth: READABLE_WIDTH,
+      maxHeight: "88%",
+      alignSelf: "center",
+      borderTopLeftRadius: radius.lg,
+      borderTopRightRadius: radius.lg,
+      overflow: "hidden",
+      backgroundColor: colors.paper,
+    },
+    // Shrinks to the room the keyboard leaves, where the part of the window above is all it has.
+    material: { flexShrink: 1, borderTopLeftRadius: MATERIAL_SHEET_RADIUS, borderTopRightRadius: MATERIAL_SHEET_RADIUS, backgroundColor: colors.card },
+    underBar: { position: "absolute", bottom: 0, width: "100%", maxWidth: READABLE_WIDTH, alignSelf: "center", backgroundColor: colors.card },
+    content: { gap: space.lg, padding: space.xl, paddingBottom: space.xxl },
+    choice: { gap: space.lg },
+    waiting: { height: 96, borderRadius: radius.sm, backgroundColor: colors.sunken },
+  }),
+);

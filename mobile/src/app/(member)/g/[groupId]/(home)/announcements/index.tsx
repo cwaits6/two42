@@ -10,7 +10,7 @@ import { managesAnnouncements } from "@/screens/announcements/managesAnnouncemen
 import { Notice } from "@/screens/supperClub/Notice";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
@@ -24,6 +24,7 @@ import { AddFab } from "@/ui/AddFab";
 const ROUTE = "/g/[groupId]/announcements";
 
 export default function Announcements() {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
   const { viewer, group } = useGroup();
   const router = useRouter();

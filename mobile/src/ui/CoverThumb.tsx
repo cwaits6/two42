@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import { usePhotoLinkState } from "@/data/photoLinks";
 import { SHAPE_RATIO, type Cover } from "@/shared/coverPhoto";
-import { colors } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
 
 /** Below the two lines of text on every row that shows it, so a row is as tall with a photo as without one. */
 export const THUMB_HEIGHT = 44;
@@ -13,6 +13,7 @@ export const THUMB_HEIGHT = 44;
  * is one control, so its description goes in the row's own label.
  */
 export function CoverThumb({ cover }: { cover: Cover }) {
+  const styles = useStyles();
   const link = usePhotoLinkState(cover.url);
   if (link === null) return null;
   return (
@@ -28,6 +29,8 @@ export function CoverThumb({ cover }: { cover: Cover }) {
   );
 }
 
-const styles = StyleSheet.create({
-  thumb: { height: THUMB_HEIGHT, flexShrink: 0, borderRadius: 8, overflow: "hidden", backgroundColor: colors.panel },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    thumb: { height: THUMB_HEIGHT, flexShrink: 0, borderRadius: 8, overflow: "hidden", backgroundColor: colors.panel },
+  }),
+);

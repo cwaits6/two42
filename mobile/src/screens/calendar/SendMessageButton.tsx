@@ -7,6 +7,8 @@ import { eventRootId } from "@/shared/coHosts";
 import { resultLines, SEND_MESSAGE, type MessageResult } from "@/shared/hostMessages";
 import { space } from "@/theme/tokens";
 import { Button } from "@/ui/Button";
+import { besideReadOut } from "@/ui/liveRegion";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Text } from "@/ui/Text";
 
 import { sentDate, useMessageSent } from "./messageSent";
@@ -30,6 +32,8 @@ export function SendMessageButton({
     setResult(sent);
     onSent?.();
   });
+  const said = result ? resultLines(result).join(" ") : null;
+  useReadOutOnAndroid(said, result);
   return (
     <View style={styles.stack}>
       <Button
@@ -40,10 +44,10 @@ export function SendMessageButton({
         }
         testID="event-send-message"
       />
-      <View accessibilityLiveRegion="polite">
-        {result ? (
+      <View accessibilityLiveRegion={besideReadOut()}>
+        {said ? (
           <Text variant="bodyStrong" accessibilityRole="alert" testID="event-message-result">
-            {resultLines(result).join(" ")}
+            {said}
           </Text>
         ) : null}
       </View>

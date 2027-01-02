@@ -1,7 +1,7 @@
 import type { Announcement } from "@/data/types";
 import { announcementPreview } from "@/shared/announcementText";
 import { shortDate } from "@/shared/format";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { PressableCard } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
@@ -19,6 +19,7 @@ export function AnnouncementCard({
   /** Names the group when the list mixes groups. */
   groupName?: string;
 }) {
+  const colors = useColors();
   const date = shortDate(announcement.published_at ?? announcement.created_at, zone);
   return (
     <PressableCard onPress={onPress} selected={selected} accessibilityHint="Opens the announcement">

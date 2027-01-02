@@ -2,7 +2,8 @@ import { StyleSheet } from "react-native";
 
 import { HOSTED_BY, orderedHosts, type EventHosts } from "@/shared/coHosts";
 import { displayName, initials } from "@/shared/names";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Card } from "@/ui/Card";
@@ -10,6 +11,7 @@ import { Text } from "@/ui/Text";
 
 /** The person who made the event, then its co-hosts; nothing when there is no one to name. */
 export function HostedBy({ hosts }: { hosts: EventHosts | "unavailable" }) {
+  const colors = useColors();
   if (hosts === "unavailable") {
     return (
       <Card>

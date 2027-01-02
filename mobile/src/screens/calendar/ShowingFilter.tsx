@@ -1,7 +1,9 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
 import type { GroupMembership } from "@/data/types";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Text } from "@/ui/Text";
 
 /** The all-groups calendar's "Showing" row: a toggle per group, and Show all once any is hidden. */
@@ -16,6 +18,8 @@ export function ShowingFilter({
   onToggle: (groupId: string) => void;
   onShowAll: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const anyHidden = groups.some((group) => !visibleGroupIds.has(group.groupId));
   return (
     <View style={styles.row} accessibilityLabel="Showing" testID="calendar-showing">
@@ -57,26 +61,28 @@ export function ShowingFilter({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-  label: { marginRight: space.xs },
-  chip: {
-    minHeight: MIN_TARGET,
-    maxWidth: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.card,
-  },
-  hidden: { borderStyle: "dashed", backgroundColor: "transparent" },
-  pressed: { backgroundColor: colors.panel },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  name: { flexShrink: 1 },
-  struck: { textDecorationLine: "line-through" },
-  showAll: { minHeight: MIN_TARGET, justifyContent: "center", paddingHorizontal: space.md },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+    label: { marginRight: space.xs },
+    chip: {
+      minHeight: MIN_TARGET,
+      maxWidth: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.sm,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.card,
+    },
+    hidden: { borderStyle: "dashed", backgroundColor: "transparent" },
+    pressed: { backgroundColor: colors.panel },
+    dot: { width: 10, height: 10, borderRadius: 5 },
+    name: { flexShrink: 1 },
+    struck: { textDecorationLine: "line-through" },
+    showAll: { minHeight: MIN_TARGET, justifyContent: "center", paddingHorizontal: space.md },
+  }),
+);

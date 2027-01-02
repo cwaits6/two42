@@ -1,7 +1,8 @@
 import { Stack, useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { showActionSheet } from "@/ui/actionSheet";
+import { showDialog } from "@/ui/dialog";
 import { Icon, useToolbarIcon, type ToolbarIconName } from "@/ui/Icon";
-import { Alert, Pressable, StyleSheet } from "react-native";
+import { Platform, Pressable, StyleSheet } from "react-native";
 
 import { ReadError, type WriteResult } from "@/data/backend";
 import type { EventAccess } from "@/data/eventHosts";
@@ -15,7 +16,9 @@ import { failureMessage } from "@/shared/errorCopy";
 import { countUpcomingOccurrences } from "@/shared/recurrence";
 import { DONE_NOT_ALL_TOLD, type TellQuestion } from "@/shared/tell";
 import { dayKey, formatEventDate } from "@/shared/zone";
-import { colors, MIN_TARGET } from "@/theme/tokens";
+import { MIN_TARGET } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { useMenuColors } from "@/ui/toolbarColors";
 
 import { canManageCalendar } from "./canManageCalendar";
 import { cancelOptions, cancelSubject } from "./cancelOptions";
@@ -125,7 +128,9 @@ export function EventManage({
   onCancel?: CancelAsk;
   placement: "header" | "inline";
 }) {
+  const colors = useColors();
   const toolbarIcon = useToolbarIcon();
+  const menuColors = useMenuColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const navigation = useNavigation();
@@ -143,7 +148,7 @@ export function EventManage({
       // The leader may have left the page while the delete was in flight; back would close the next one.
       if (placement === "header" && navigation.isFocused()) router.back();
     };
-    if (missed) Alert.alert(curly(DONE_NOT_ALL_TOLD), undefined, [{ text: "OK", onPress: leave }], { cancelable: false });
+    if (missed) showDialog(curly(DONE_NOT_ALL_TOLD), undefined, [{ text: "OK", onPress: leave }], { cancelable: false });
     else leave();
   };
   const remove = async () => {
@@ -152,7 +157,7 @@ export function EventManage({
       throw error;
     });
     if (row && row !== "unread") tellSheet.ask(deleteStep(viewer, group, row, event, occurrence, deleted));
-    else Alert.alert("Not deleted", row ? failureMessage("delete the event") : "This event isn’t on the calendar any more.");
+    else showDialog("Not deleted", row ? failureMessage("delete the event") : "This event isn’t on the calendar any more.");
   };
 
   const actions: { label: string; icon: ToolbarIconName; destructive?: boolean; run: () => void }[] = [
@@ -164,6 +169,8 @@ export function EventManage({
       ? cancels.map((target) => ({
           label: cancelLabel(target),
           icon: "calendarSkipped" as const,
+          // Red beside Delete event on Android; the iPhone's menu keeps red for a delete.
+          destructive: Platform.OS === "android" || undefined,
           run: () => onCancel("cancel", cancelSubject(event, target, viewer.timeZone), formatEventDate(event.start_time, viewer.timeZone)),
         }))
       : []),
@@ -174,7 +181,7 @@ export function EventManage({
   if (placement === "header") {
     return (
       <>
-        <Stack.Toolbar placement="right">
+        <Stack.Toolbar placement="right" {...menuColors}>
           <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="Event actions">
             {actions.map((action) => (
               <Stack.Toolbar.MenuAction key={action.label} icon={toolbarIcon(action.icon)} destructive={action.destructive} onPress={action.run}>
@@ -193,12 +200,12 @@ export function EventManage({
         accessibilityRole="button"
         accessibilityLabel="Event actions"
         onPress={() => {
-          const destructive = actions.findIndex((action) => action.destructive);
+          const destructive = actions.flatMap((action, index) => (action.destructive ? [index] : []));
           showActionSheet(
             {
               // "Close" beside "Cancel event", so the two can't be mistaken for each other.
               options: [...actions.map((action) => action.label), onCancel && cancels.length > 0 ? "Close" : "Cancel"],
-              ...(destructive >= 0 ? { destructiveButtonIndex: destructive } : {}),
+              ...(destructive.length > 0 ? { destructiveButtonIndex: destructive.length > 1 ? destructive : destructive[0] } : {}),
               cancelButtonIndex: actions.length,
             },
             (index) => actions[index]?.run(),

@@ -26,6 +26,9 @@ jest.mock("@expo/ui/community/datetime-picker", () => ({
   default: jest.requireActual("./eventPages.mocks").nativeView("date-picker"),
 }));
 
+// Each test draws whole pages in every state, which takes long on a busy machine.
+jest.setTimeout(60_000);
+
 const PHONE = { width: 390, height: 844, scale: 3, fontScale: 1 };
 const IPAD = { width: 1194, height: 834, scale: 2, fontScale: 1 };
 

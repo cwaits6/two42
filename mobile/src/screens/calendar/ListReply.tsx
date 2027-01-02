@@ -2,7 +2,9 @@ import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, useStacked } from "@/ui/AdaptiveRow";
 import { Text } from "@/ui/Text";
 
@@ -25,6 +27,8 @@ export function ListReply({
   off: readonly RsvpStatus[];
   onChoose: (status: RsvpStatus) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const stacked = useStacked();
   return (
     <AdaptiveRow style={[styles.row, stacked && styles.stacked]}>
@@ -58,24 +62,26 @@ export function ListReply({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { gap: space.sm },
-  stacked: { alignItems: "stretch" },
-  choice: {
-    minHeight: MIN_TARGET,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.xs,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-  },
-  // Side by side the three share the row's width evenly, whatever their words.
-  shared: { flex: 1 },
-  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
-  label: { textAlign: "center", flexShrink: 1 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { gap: space.sm },
+    stacked: { alignItems: "stretch" },
+    choice: {
+      minHeight: MIN_TARGET,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: space.xs,
+      paddingHorizontal: space.sm,
+      paddingVertical: space.sm,
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+    },
+    // Side by side the three share the row's width evenly, whatever their words.
+    shared: { flex: 1 },
+    chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
+    label: { textAlign: "center", flexShrink: 1 },
+  }),
+);

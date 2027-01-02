@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 import type { ReplySummary } from "@/data/types";
 import { householdOrder } from "@/shared/householdReply";
 import { displayName } from "@/shared/names";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Icon } from "@/ui/Icon";
 import { Text } from "@/ui/Text";
 
@@ -23,6 +25,8 @@ export function HouseholdChooser({
   onToggle: (id: string) => void;
   disabled: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.people} testID="reply-for">
       <Text variant="bodyStrong">Who is this reply for?</Text>
@@ -51,22 +55,24 @@ export function HouseholdChooser({
   );
 }
 
-const styles = StyleSheet.create({
-  people: { gap: space.sm },
-  person: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-  },
-  personChosen: { borderColor: colors.clayText },
-  // Wraps inside the row, so a long name grows the row instead of leaving it.
-  name: { flexShrink: 1 },
-  dim: { opacity: 0.7 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    people: { gap: space.sm },
+    person: {
+      minHeight: 48,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.md,
+      paddingHorizontal: space.md,
+      paddingVertical: space.sm,
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+    },
+    personChosen: { borderColor: colors.clayText },
+    // Wraps inside the row, so a long name grows the row instead of leaving it.
+    name: { flexShrink: 1 },
+    dim: { opacity: 0.7 },
+  }),
+);

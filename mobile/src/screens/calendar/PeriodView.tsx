@@ -8,7 +8,8 @@ import { EventDetail } from "@/screens/EventDetail";
 import { EventRow } from "@/screens/EventRow";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { DetailPane, ListDetail } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -44,6 +45,7 @@ export function PeriodView({
   /** Pulling the days down reads what `top` shows again too. */
   onRefresh?: () => void;
 }) {
+  const colors = useColors();
   const { viewer, group: routeGroup } = useGroup();
   const zone = viewer.timeZone;
   const today = DateTime.now().setZone(zone).startOf("day");
@@ -70,7 +72,7 @@ export function PeriodView({
     [state, visibleGroupIds, zone, unit, from, firstDay],
   );
   const counts = useMemo(() => new Map([...byDay].map(([key, dates]) => [key, dates.length])), [byDay]);
-  const marks = useMemo(() => dayMarks(byDay, groups), [byDay, groups]);
+  const marks = useMemo(() => dayMarks(byDay, groups, colors.clay), [byDay, groups, colors]);
   const shownEvents = state.status === "ready" ? visibleEvents(state.data, visibleGroupIds) : [];
   const selection = useEventSelection(routeGroup.groupId, shownEvents, groups, state.status === "ready" ? state.data : null);
   const groupName = new Map(groups.map((g) => [g.groupId, g.name]));

@@ -20,3 +20,8 @@ export function useColors(): Record<ColorToken, Color> {
 export function LightPages({ children }: { children: ReactNode }) {
   return <Light.Provider value={true}>{children}</Light.Provider>;
 }
+
+/** Takes a page out of the `LightPages` around it, once it and the shared controls on it draw with `useColors()`. */
+export function ModePages({ children }: { children: ReactNode }) {
+  return <Light.Provider value={false}>{children}</Light.Provider>;
+}

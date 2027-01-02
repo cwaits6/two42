@@ -4,7 +4,8 @@ import { StyleSheet, View } from "react-native";
 
 import { NO_DATE } from "@/shared/copyEvent";
 import { isoToLocalInput, localToUTCISO } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import DatePicker from "@/ui/DatePicker";
@@ -43,6 +44,7 @@ export function ChooseDay({
   disabled: boolean;
   testID: string;
 }) {
+  const colors = useColors();
   const today = DateTime.now().setZone(zone).startOf("day");
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<DateTime>(today);
