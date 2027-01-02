@@ -261,6 +261,8 @@ function tokens(html: string): Token[] {
     }
     if (HIDDEN.has(name)) {
       if (html[i - 1] === "/" || neverClosed.has(name)) continue;
+      // The name is one of HIDDEN's own, never the page's text.
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
       const end = new RegExp(`</${name}[^<>]*>`, "gi");
       end.lastIndex = at;
       if (end.test(html)) at = textFrom = end.lastIndex;

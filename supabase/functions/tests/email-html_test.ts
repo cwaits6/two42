@@ -536,8 +536,12 @@ Deno.test("code in a name, title, text or address shows as typed and changes not
   // A tag runs from "<" to the next ">", and no value may hold either.
   const shape = (html: string) => [...html.matchAll(/<[^>]*>/g)].map((m) => m[0].replace(/href="https:\/\/example\.test\/[^"]*"/, "href"));
   assertEquals(shape(hostile.html), shape(email("harmless").html));
+  // The script tag is this test's own text, and nothing here is shown on a page.
+  // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag
   assertEquals(hrefs(hostile.html), [escapeHtml(`https://example.test/${code}`), ...OWN_LINKS]);
+  // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag
   assertEquals(hostile.html.split(escapeHtml(code)).length, email("harmless").html.split("harmless").length);
+  // nosemgrep: javascript.lang.security.audit.unknown-value-with-script-tag.unknown-value-with-script-tag
   assertEquals(hostile.subject, `${code}: ${code} Bcc: x@example.test`);
   assertStringIncludes(plain(hostile.html), "To stop these emails, turn off Email for Announcements in Settings.");
 });
