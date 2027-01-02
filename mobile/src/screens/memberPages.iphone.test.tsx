@@ -5,7 +5,7 @@ import { backend, session } from "@/services";
 
 import { drawnNow } from "./firstRunPages.testkit";
 import { shell } from "./memberPages.mocks";
-import { answering, CHILD_LOSS, failing, MEMBER_PAGES, open, openListedAdult, REFUSED_TAPS, resetPages, SAVED_MESSAGES, signInMember, waiting } from "./memberPages.testkit";
+import { answering, CHILD_LOSS, failing, MEMBER_PAGES, open, openListedAdult, REFUSED_TAPS, REFUSED_UNDER_A_HEADING, resetPages, SAVED_MESSAGES, signInMember, waiting } from "./memberPages.testkit";
 
 jest.mock("expo-router", () => jest.requireActual("./memberPages.mocks").router);
 jest.mock("expo-notifications", () => ({}));
@@ -149,6 +149,11 @@ describe("the iPhone's questions and messages", () => {
   it.each(REFUSED_TAPS)("says %s failed", async (_what, message, tap) => {
     await tap(message);
     expect(alert.mock.calls).toEqual([[message]]);
+  });
+
+  it.each(REFUSED_UNDER_A_HEADING)("says %s failed under its heading", async (_what, heading, message, tap) => {
+    await tap(message);
+    expect(alert.mock.calls).toEqual([[heading, message]]);
   });
 
   it.each(SAVED_MESSAGES)("says %s", async (_what, message, save) => {

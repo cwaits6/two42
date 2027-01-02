@@ -29,7 +29,7 @@ import type { GroupMembership, Viewer } from "@/data/types";
 import { SEED_PASSWORD } from "@/demo/seedPeople";
 import type { Notices } from "@/licenses/notices";
 import { GroupContext } from "@/member/GroupContext";
-import { backend } from "@/services";
+import { backend, pushDevices } from "@/services";
 
 import { LicensesPage } from "./licenses/LicensesPage";
 import { SELF, shell } from "./memberPages.mocks";
@@ -190,6 +190,35 @@ export const REFUSED_TAPS: [what: string, message: string, tap: (message: string
     await fireEvent.press(screen.getByText("Sample Open Group"));
     await settle();
     expect(backend.joinGroup).toHaveBeenCalledWith("g-open");
+  }],
+];
+
+const messagesSwitch = () => {
+  const { on, value } = screen.getByLabelText("Messages").props;
+  return on ?? value;
+};
+
+/** Refused taps whose message has a heading of its own. */
+export const REFUSED_UNDER_A_HEADING: [what: string, heading: string, message: string, tap: (message: string) => Promise<unknown>][] = [
+  ["changing the Messages switch", "Not saved", "Couldn't save that. Try again.", async (message) => {
+    let answer: (result: { ok: false; message: string }) => void = () => {};
+    const saved = jest.spyOn(pushDevices!, "saveSettings").mockImplementation(() => new Promise((done) => (answer = done)));
+    await open("Notifications");
+    expect(messagesSwitch()).toBe(true);
+    await fireEvent(screen.getByLabelText("Messages"), "valueChange", false);
+    await settle();
+    expect(saved).toHaveBeenCalledWith("token", { messages: false });
+    expect(messagesSwitch()).toBe(false);
+    await act(async () => answer({ ok: false, message }));
+    expect(messagesSwitch()).toBe(true);
+  }],
+  ["starting a message to a person", "Message not started", "That person can’t be messaged.", async (message) => {
+    answering("startDirect", { ok: false, message });
+    await open("person");
+    await fireEvent.press(screen.getByTestId("person-message"));
+    await settle();
+    expect(backend.startDirect).toHaveBeenCalledWith(viewer(), AVA);
+    expect(shell.router.navigate).not.toHaveBeenCalled();
   }],
 ];
 

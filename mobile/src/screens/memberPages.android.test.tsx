@@ -25,6 +25,7 @@ import {
   openListedAdult,
   openOwnBirthday,
   REFUSED_TAPS,
+  REFUSED_UNDER_A_HEADING,
   resetPages,
   SAVED_MESSAGES,
   signInMember,
@@ -322,6 +323,11 @@ describe("a message", () => {
   it.each(REFUSED_TAPS)("says %s failed, and closes on Back", async (_what, message, tap) => {
     await tap(message);
     expect(alert.mock.calls).toEqual([[message, undefined, undefined, { cancelable: true }]]);
+  });
+
+  it.each(REFUSED_UNDER_A_HEADING)("says %s failed under its heading, and closes on Back", async (_what, heading, message, tap) => {
+    await tap(message);
+    expect(alert.mock.calls).toEqual([[heading, message, undefined, { cancelable: true }]]);
   });
 
   it.each(SAVED_MESSAGES)("says %s, and closes on Back", async (_what, message, save) => {
