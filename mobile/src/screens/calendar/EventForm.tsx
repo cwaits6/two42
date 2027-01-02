@@ -42,7 +42,7 @@ import DatePicker from "@/ui/DatePicker";
 import { showDialog } from "@/ui/dialog";
 import { Field } from "@/ui/Field";
 import { FormTitle } from "@/ui/FormTitle";
-import { readOutOnAndroid, useReadOutOnAndroid } from "@/ui/readOut";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -415,6 +415,8 @@ function EventFormBody({
   const timesTop = useRef(0);
   const repeatsTop = useRef(0);
   const [failure, setFailure] = useState<string | null>(null);
+  // An object, so the same words are read again when Save is refused again.
+  const [refused, setRefused] = useState<{ words: string } | null>(null);
   // A time or place a failed save sent may be stored all the same, so it is sent again, changed back or not.
   const [sent, setSent] = useState<SentFacts>([]);
   // The same for the maker's choice of whether they show as a host.
@@ -511,9 +513,9 @@ function EventFormBody({
 
   /** Whether anything found stops the save, which TalkBack then hears: the fields can be far from Save. */
   function isRefused(found: EventFormErrors, empty: Record<string, string> = {}): boolean {
-    const said = [...new Set([...Object.values(found), ...Object.values(empty)].filter(Boolean))].join(" ");
-    if (said) readOutOnAndroid(said);
-    return said !== "";
+    const words = [...new Set([...Object.values(found), ...Object.values(empty)].filter(Boolean))].join(" ");
+    setRefused(words ? { words } : null);
+    return words !== "";
   }
 
   /** Stores changed questions; null once done, or the refusal, and then nothing else saves. */
@@ -792,6 +794,7 @@ function EventFormBody({
 
   useFormBack(pending ? stay : dirty ? cancel : null);
   useReadOutOnAndroid(failure);
+  useReadOutOnAndroid(refused?.words ?? null, refused);
 
   const asDate = (local: string) => new Date(localToUTCISO(local, zone));
   const fromDate = (picked: Date) => isoToLocalInput(picked.toISOString(), zone);

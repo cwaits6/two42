@@ -831,6 +831,15 @@ describe("what TalkBack reads", () => {
       await wait(0);
       await press("event-save-answer");
     }, ANSWER_REQUIRED],
+    ["a press past the most others a household can bring", "an event with head counts", async () => {
+      await press("event-reply-yes");
+      for (let n = 0; n < 4; n += 1) await press("others-adults-increase");
+    }, "You can bring up to 3 others."],
+    ["childcare for more kids than are coming", "an event with head counts", async () => {
+      await press("event-reply-yes");
+      await press("childcare-yes");
+      await press("event-save-answer");
+    }, "Enter no more kids than are coming."],
   ];
 
   describe("once", () => {
@@ -856,6 +865,19 @@ describe("what TalkBack reads", () => {
       await press("announcement-comment-post");
       expect(await spoken()).toEqual(times);
     }
+  });
+
+  it("is the same words again when the event form is refused twice, and nothing once it is closed", async () => {
+    await open("Add event");
+    await type("event-title", "");
+    const words = "Enter a title.";
+    for (const times of [[words], [words, words]]) {
+      await fireEvent.press(inBar("Save"));
+      expect(await spoken()).toEqual(times);
+    }
+    await fireEvent.press(inBar("Save"));
+    await screen.unmount();
+    expect(await spoken()).toEqual([words, words]);
   });
 
   it("is the dates that kept the earlier others coming, and nothing when the page opens", async () => {
