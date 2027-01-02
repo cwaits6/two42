@@ -22,7 +22,7 @@ export function teamPageTools(viewer: {
   /** Team settings, and Email the team while sign-ups are on. */
   canManage: boolean;
   canManageRoster: boolean;
-  /** Putting someone on a date, which stays on the web. */
+  /** Putting someone on a date, or changing who is on a date a leader filled. */
   canAssign: boolean;
   /** Why someone with Manage teams, or the team's lead, has no roster here; null when they have one. */
   noRosterLine: string | null;

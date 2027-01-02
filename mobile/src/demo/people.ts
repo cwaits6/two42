@@ -306,7 +306,7 @@ export function createDemoPeople(hooks: DemoPeopleHooks): PeopleBackend {
       });
       noAccount.push(id);
       join(groupId, id);
-      return { added: true, errors: taken ? { email: EMAIL_IN_USE } : null };
+      return { added: true, id, errors: taken ? { email: EMAIL_IN_USE } : null };
     },
 
     async saveMemberWithoutAccount(_groupId, profileId, draft) {

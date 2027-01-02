@@ -247,7 +247,7 @@ export async function addMemberWithoutAccount(client: SupabaseClient, groupId: s
     logWarn("Member without an account add refused", undefined, { route: "/g/[groupId]/directory", step: "without_account", ids: { status: answer.status } });
   }
   const message = typeof body.error === "string" ? body.error : added ? null : "Could not add this member.";
-  return { added, errors: message ? { [body.field ?? "firstName"]: message } : null };
+  return { added, ...(added ? { id: body.id } : {}), errors: message ? { [body.field ?? "firstName"]: message } : null };
 }
 
 export async function saveMemberWithoutAccount(

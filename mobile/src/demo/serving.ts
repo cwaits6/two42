@@ -20,7 +20,9 @@ import { emailSentCopy } from "@/data/servingTeamWrites";
 import { managesTeams } from "@/data/servingBackend";
 import type { GroupPermission } from "@/data/groupPermissions";
 import type { GroupMembership } from "@/data/types";
+import { ASSIGN_CHANGE_COPY, ASSIGN_TAKEN_COPY } from "@/shared/assignCopy";
 import { bookingMessage, type BookedDate, type BookingOutcome } from "@/shared/bookingOutcome";
+import { spousesOnTeam } from "@/shared/couple";
 import { failureMessage } from "@/shared/errorCopy";
 import { servingCards, teamCoverage } from "@/shared/servingCards";
 import { formatMonthDay, pastServiceDates, teamServiceDates, todayIn, upcomingServiceDates } from "@/shared/servingDates";
@@ -118,7 +120,7 @@ const seededRequests = (): StoredRequest[] => [
   { id: "7a000000-0000-0000-0000-000000000002", team_id: WELCOME_TEAM, profile_id: ETHAN, asked_at: new Date(Date.now() - DAY_MS).toISOString() },
 ];
 
-type Stored = { id: string; team_id: string; service_date: string; created_by: string; attendeeIds: string[] };
+type Stored = { id: string; team_id: string; service_date: string; created_by: string; assigned_by: string | null; attendeeIds: string[] };
 
 /** How the rest of the demo backend shows a person now: their name and household with any edits made in the session. */
 export type DemoServingPeople = {
@@ -204,6 +206,7 @@ export function createDemoServingStore(
     team_id: DEMO_SERVING_TEAM,
     service_date,
     created_by,
+    assigned_by: null,
     attendeeIds,
   });
   let signups: Stored[] = [
@@ -252,6 +255,7 @@ export function createDemoServingStore(
     id: s.id,
     service_date: s.service_date,
     created_by: s.created_by,
+    assigned_by: s.assigned_by,
     attendees: s.attendeeIds.map((profileId) => ({ ...named(profileId), ...people.household(profileId) })),
   });
   // As the web app's route decides it: whoever is on a date and is not me or my spouse stays on it.
@@ -403,6 +407,34 @@ export function createDemoServingStore(
       }
       signups = signups.filter((s) => s.id !== signupId);
       return { ok: true, message: "Serving cancelled." };
+    },
+
+    async servingAssign({ teamId, date, signupId }, profileIds) {
+      const action = signupId ? "change who's serving" : "add them to the date";
+      const no = (status: number) => ({
+        ok: false,
+        message: failureMessage(action, status, signupId ? ASSIGN_CHANGE_COPY : ASSIGN_TAKEN_COPY),
+      });
+      const row = signupId ? signups.find((s) => s.id === signupId) : undefined;
+      if (signupId && !row) return no(404);
+      // A date someone took themselves is theirs to change.
+      if (row && !row.assigned_by) return no(403);
+      const team = row?.team_id ?? teamId;
+      const settings = servingSettings(team);
+      if (!settings?.enabled) return no(404);
+      const onDate = row?.service_date ?? date;
+      if (!teamServiceDates(settings, today()).includes(onDate)) return no(400);
+      if (!row && signups.some((s) => s.team_id === team && s.service_date === onDate)) return no(409);
+      if (!profileIds.length || !profileIds.every((p) => rosters[team]?.some((m) => m.profile_id === p))) return no(403);
+      if (profileIds.length > 1) {
+        const couple = spousesOnTeam((rosters[team] ?? []).map((m) => ({ id: m.profile_id, ...people.household(m.profile_id) })));
+        if (profileIds.length !== 2 || couple.get(profileIds[0]) !== profileIds[1]) return no(400);
+      }
+      if (row) {
+        const added = profileIds.some((p) => !row.attendeeIds.includes(p));
+        Object.assign(row, { attendeeIds: profileIds, created_by: profileIds[0], assigned_by: added ? me() : row.assigned_by });
+      } else signups.push({ ...stored(onDate, profileIds[0], profileIds), team_id: team, assigned_by: me() });
+      return { ok: true, message: "" };
     },
 
     async servingHome(viewer, group) {

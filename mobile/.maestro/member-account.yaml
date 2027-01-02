@@ -1,0 +1,545 @@
+# Signs in to the demo build as EMAIL and gives a member without an account one. Both roles add
+# the member in the Directory first. A leader then opens Edit member from their entry, where an
+# address that already has an account is refused, sends the invite, and asks someone to link their
+# account. The church admin does the same from the member's page under Church admin.
+# ROLE is "leader" or "admin". SHOT names the screenshots, and "largest-text" in it says the run is
+# at the largest text size, where a form is taller than the screen and takes more scrolling.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-directory
+# The filter's count shows once the list has loaded. Which people fit under it depends on the group.
+- runFlow:
+    when:
+      true: ${SHOT.includes('largest-text')}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "All \\([0-9]+\\)"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 50
+          centerElement: true
+- extendedWaitUntil:
+    visible: "All \\([0-9]+\\)"
+    timeout: 60000
+- tapOn: "Add member"
+- runFlow:
+    file: steps/reach-at-largest-text.yaml
+    env:
+      SHOT: ${SHOT}
+      ID: add-without-account
+- extendedWaitUntil:
+    visible:
+      id: "add-without-account"
+    timeout: 30000
+- tapOn:
+    id: "add-without-account"
+- runFlow:
+    file: steps/reach-at-largest-text.yaml
+    env:
+      SHOT: ${SHOT}
+      ID: without-account-first
+- extendedWaitUntil:
+    visible:
+      id: "without-account-first"
+    timeout: 30000
+- tapOn:
+    id: "without-account-first"
+- inputText: "Ann"
+- runFlow:
+    file: steps/reach-at-largest-text.yaml
+    env:
+      SHOT: ${SHOT}
+      ID: without-account-last
+- tapOn:
+    id: "without-account-last"
+- inputText: "Lee"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Added Ann Lee."
+    timeout: 30000
+- tapOn: "Done"
+# Each person added moves the ones after them down, so look for the new member themselves.
+- scrollUntilVisible:
+    element:
+      text: "Ann Lee.*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- runFlow:
+    when:
+      true: ${ROLE == 'leader'}
+    commands:
+      - tapOn: "Ann Lee.*"
+      - extendedWaitUntil:
+          visible:
+            id: "member-menu"
+          timeout: 30000
+      - tapOn:
+          id: "member-menu"
+      - extendedWaitUntil:
+          visible: "Edit member"
+          timeout: 30000
+      - tapOn: "Edit member"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: without-account-first
+      - extendedWaitUntil:
+          visible:
+            id: "without-account-first"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "member-account-invite"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-leader-0-edit-member
+      # Both wait for a change that is not saved.
+      - scrollUntilVisible:
+          element:
+            id: "without-account-last"
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "without-account-last"
+      - inputText: "s"
+      - scrollUntilVisible:
+          element: "Save your changes first."
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-leader-0b-unsaved
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          visible: "Leave without saving\\?"
+          timeout: 10000
+      - tapOn: "Leave without saving"
+      - extendedWaitUntil:
+          visible:
+            id: "member-menu"
+          timeout: 30000
+      - tapOn:
+          id: "member-menu"
+      - extendedWaitUntil:
+          visible: "Edit member"
+          timeout: 30000
+      - tapOn: "Edit member"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: without-account-first
+      - extendedWaitUntil:
+          visible:
+            id: "without-account-first"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "member-account-invite"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "member-account-invite"
+      - extendedWaitUntil:
+          visible: "Ann Lee gets an email with a link.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-leader-1-invite
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: member-invite-email
+      - tapOn:
+          id: "member-invite-email"
+      # Short, so a tap on the field lands after the text and erasing takes it all.
+      - inputText: "admin@local.dev"
+      # A tap on the help line closes the keyboard, which can cover the button.
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "If they already have a two42 account.*"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - tapOn: "If they already have a two42 account, use Link to account instead."
+      - runFlow: steps/keyboard-closed.yaml
+      - scrollUntilVisible:
+          element:
+            id: "member-invite-send"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "member-invite-send"
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "That email already has a two42 account.*"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - extendedWaitUntil:
+          visible: "That email already has a two42 account. Use Link to account instead."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-leader-2-invite-refused
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "member-invite-email"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - tapOn:
+          id: "member-invite-email"
+      - eraseText: 30
+      - inputText: "ann.lee@example.test"
+      # A tap on the help line closes the keyboard, which can cover the button.
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "If they already have a two42 account.*"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - tapOn: "If they already have a two42 account, use Link to account instead."
+      - runFlow: steps/keyboard-closed.yaml
+      - scrollUntilVisible:
+          element:
+            id: "member-invite-send"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "member-invite-send"
+      - extendedWaitUntil:
+          visible: "Invite sent to ann.lee@example.test."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-leader-3-invite-sent
+      - extendedWaitUntil:
+          visible:
+            id: "member-menu"
+          timeout: 30000
+      - tapOn:
+          id: "member-menu"
+      - extendedWaitUntil:
+          visible: "Edit member"
+          timeout: 30000
+      - tapOn: "Edit member"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: without-account-first
+      - extendedWaitUntil:
+          visible:
+            id: "without-account-first"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "member-account-link"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "member-account-link"
+      - extendedWaitUntil:
+          visible: "For when Ann Lee already has a two42 account.*"
+          timeout: 30000
+      - assertNotVisible: "Henry Mockingham"
+      - takeScreenshot: ${SHOT}-leader-4-link
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: link-account-search
+      - tapOn:
+          id: "link-account-search"
+      - inputText: "Henry"
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "Henry Mockingham"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - extendedWaitUntil:
+          visible: "Henry Mockingham"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-leader-5-link-results
+      - tapOn: "Henry Mockingham"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: link-account-change
+      - extendedWaitUntil:
+          visible:
+            id: "link-account-change"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-leader-6-link-chosen
+      - scrollUntilVisible:
+          element:
+            id: "link-account-send"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "link-account-send"
+      - extendedWaitUntil:
+          visible: "Request sent. Henry Mockingham confirms by email before anything moves."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-leader-7-request-sent
+- runFlow:
+    when:
+      true: ${ROLE == 'admin'}
+    commands:
+      - runFlow:
+          file: open-tab.yaml
+          env:
+            TAB: tab-home
+      - extendedWaitUntil:
+          visible:
+            id: "profile-button"
+          timeout: 30000
+      - tapOn:
+          id: "profile-button"
+      - extendedWaitUntil:
+          visible: "My profile"
+          timeout: 10000
+      - scrollUntilVisible:
+          element:
+            id: "profile-church-admin"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+      - tapOn:
+          id: "profile-church-admin"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: admin-members
+      - extendedWaitUntil:
+          visible:
+            id: "admin-members"
+          timeout: 10000
+      - tapOn:
+          id: "admin-members"
+      - extendedWaitUntil:
+          visible: "Invited \\(\\d+\\)"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            text: "Ann Lee.*"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn: "Ann Lee.*"
+      - scrollUntilVisible:
+          element:
+            id: "member-account-invite"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - takeScreenshot: ${SHOT}-admin-0-member
+      - tapOn:
+          id: "member-account-invite"
+      - extendedWaitUntil:
+          visible: "Ann Lee gets an email with a link.*"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-admin-1-invite
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: member-invite-email
+      - tapOn:
+          id: "member-invite-email"
+      # Short, so a tap on the field lands after the text and erasing takes it all.
+      - inputText: "admin@local.dev"
+      # A tap on the help line closes the keyboard, which can cover the button.
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "If they already have a two42 account.*"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - tapOn: "If they already have a two42 account, use Link to account instead."
+      - runFlow: steps/keyboard-closed.yaml
+      - scrollUntilVisible:
+          element:
+            id: "member-invite-send"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "member-invite-send"
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "That email already has a two42 account.*"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - extendedWaitUntil:
+          visible: "That email already has a two42 account. Use Link to account instead."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-admin-2-invite-refused
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "member-invite-email"
+                direction: UP
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - tapOn:
+          id: "member-invite-email"
+      - eraseText: 30
+      - inputText: "ann.lee@example.test"
+      # A tap on the help line closes the keyboard, which can cover the button.
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "If they already have a two42 account.*"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - tapOn: "If they already have a two42 account, use Link to account instead."
+      - runFlow: steps/keyboard-closed.yaml
+      - scrollUntilVisible:
+          element:
+            id: "member-invite-send"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "member-invite-send"
+      - scrollUntilVisible:
+          element: "Invite sent to ann.lee@example.test."
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-admin-3-invite-sent
+      - scrollUntilVisible:
+          element:
+            id: "member-account-link"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "member-account-link"
+      - extendedWaitUntil:
+          visible: "For when Ann Lee already has a two42 account.*"
+          timeout: 30000
+      - assertNotVisible: "Henry Mockingham"
+      - takeScreenshot: ${SHOT}-admin-4-link
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: link-account-search
+      - tapOn:
+          id: "link-account-search"
+      - inputText: "Henry"
+      - runFlow:
+          when:
+            true: ${SHOT.includes('largest-text')}
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "Henry Mockingham"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 50
+                centerElement: true
+      - extendedWaitUntil:
+          visible: "Henry Mockingham"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-admin-5-link-results
+      - tapOn: "Henry Mockingham"
+      - runFlow:
+          file: steps/reach-at-largest-text.yaml
+          env:
+            SHOT: ${SHOT}
+            ID: link-account-change
+      - extendedWaitUntil:
+          visible:
+            id: "link-account-change"
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-admin-6-link-chosen
+      - scrollUntilVisible:
+          element:
+            id: "link-account-send"
+          direction: DOWN
+          timeout: 60000
+          visibilityPercentage: 100
+          centerElement: true
+      - tapOn:
+          id: "link-account-send"
+      - scrollUntilVisible:
+          element: "Request sent. Henry Mockingham confirms by email before anything moves."
+          direction: UP
+          timeout: 60000
+          visibilityPercentage: 100
+      - takeScreenshot: ${SHOT}-admin-7-request-sent

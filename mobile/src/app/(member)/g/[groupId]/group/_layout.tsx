@@ -23,6 +23,7 @@ export default function TabStack() {
       />
       <Stack.Screen name="serving/team-settings" options={{ presentation: "modal" }} />
       <Stack.Screen name="serving/email" options={{ presentation: "modal" }} />
+      <Stack.Screen name="serving/assign" options={{ presentation: "modal" }} />
       <Stack.Screen name="serving/team-about" options={{ presentation: "modal" }} />
       <Stack.Screen name="serving/team-item" options={{ presentation: "modal" }} />
       <Stack.Screen name="serving/team-edit" options={{ presentation: "modal" }} />

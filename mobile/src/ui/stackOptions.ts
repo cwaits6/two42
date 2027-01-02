@@ -39,5 +39,8 @@ export function useStackOptions(): StaticOptions {
     headerTintColor: values.clayText,
     // The page's own ground, so none of the other mode shows while a page opens.
     contentStyle: { backgroundColor: paper },
+    // An iPhone setting that usePreventRemove also turns off and on. On Android the change updates the
+    // native header, which crashes the app when it lands as the screen closes, so it never changes here.
+    headerBackButtonMenuEnabled: false,
   };
 }

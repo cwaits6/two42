@@ -1,0 +1,7 @@
+# Putting someone on a team's date: a couple, one of them, someone in the group
+# who is not on the team, and someone new. In the demo the one team with dates is
+# in the group the church admin leads, so that run is a pull request's; the
+# member's sees no Add someone. In dark too, for the list and the form.
+full|serving-assign-member|serving-assign.yaml|member
+pr|serving-assign-church-admin|serving-assign.yaml|admin
+dark

@@ -15,6 +15,7 @@ export function Screen({
   children,
   refreshing,
   onRefresh,
+  hasFields = true,
   wide = false,
   scrollRef,
   scrollToOverflowEnabled,
@@ -22,6 +23,11 @@ export function Screen({
   children: ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
+  /**
+   * False on a page with nothing to type in that a form opens over. React Native moves a covered
+   * page for the form's keyboard too, and leaves its top under the iPhone's header.
+   */
+  hasFields?: boolean;
   /** Use the whole width, for list-and-detail layouts that split it themselves. */
   wide?: boolean;
   scrollRef?: Ref<ScrollViewInstance>;
@@ -39,7 +45,7 @@ export function Screen({
         style={[styles.page, { backgroundColor: paper }]}
         contentInsetAdjustmentBehavior="automatic"
         // Without the keyboard's inset, a field or control below it can't be scrolled into view.
-        automaticallyAdjustKeyboardInsets
+        automaticallyAdjustKeyboardInsets={hasFields}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, Platform.OS === "android" && styles.belowAddButton]}
