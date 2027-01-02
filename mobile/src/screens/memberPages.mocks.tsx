@@ -58,6 +58,7 @@ export const router = {
   router: shell.router,
   useRouter: () => shell.router,
   useNavigation: () => navigation,
+  useRoute: () => ({ key: "page" }),
   useLocalSearchParams: () => shell.params,
   useIsFocused: () => shell.focused,
   useFocusEffect(effect: () => void | (() => void)) {

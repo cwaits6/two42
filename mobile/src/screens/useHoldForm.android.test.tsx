@@ -31,12 +31,26 @@ jest.mock("react-native-screens", () => {
 
 let finish: (saved: boolean) => void;
 const write = jest.fn(() => new Promise<boolean>((done) => (finish = done)));
+let finishOther: () => void;
+
+/** A second write on the page, in a component of its own as a relationship is, with its own hold. */
+function Other() {
+  const [busy, setBusy] = useState(false);
+  useHoldForm(busy);
+  async function send() {
+    setBusy(true);
+    await new Promise<void>((done) => (finishOther = done));
+    setBusy(false);
+  }
+  return <Text onPress={() => void send()}>Other</Text>;
+}
 
 /** Saves as each of the forms does: the hold ends and the page closes in the same tick. */
 function Form() {
   const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const close = useCloseForm();
-  useHoldForm(busy);
+  useHoldForm(busy || photoBusy);
   async function save() {
     setBusy(true);
     const saved = await write();
@@ -47,6 +61,8 @@ function Form() {
     <>
       <Stack.Screen options={pageTitle("Edit profile")} />
       <Text onPress={() => void save()}>Save</Text>
+      <Text onPress={() => setPhotoBusy(true)}>Photo</Text>
+      <Other />
     </>
   );
 }
@@ -114,4 +130,24 @@ it("holds the next save too, after one that ran past the limit", async () => {
   await act(async () => jest.advanceTimersByTime(HOLD_MS));
   await tapArrow();
   expect(screen).toHavePathname("/details");
+});
+
+it.each(["Photo", "Other"])("closes once as the save lands while another write holds the page: %s", async (other) => {
+  await fireEvent.press(screen.getByText(other));
+  await fireEvent.press(screen.getByText("Save"));
+  await tapArrow();
+  expect(screen).toHavePathname("/form");
+  await act(async () => finish(true));
+  expect(screen).toHavePathname("/details");
+  expect(new Set(mockHeaders).size).toBe(1);
+  if (other === "Other") await act(async () => finishOther());
+  expect(screen).toHavePathname("/details");
+});
+
+it.each(["Photo", "Other"])("keeps the page held by another write when the save fails: %s", async (other) => {
+  await fireEvent.press(screen.getByText(other));
+  await fireEvent.press(screen.getByText("Save"));
+  await act(async () => finish(false));
+  await tapArrow();
+  expect(screen).toHavePathname("/form");
 });
