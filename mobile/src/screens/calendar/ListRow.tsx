@@ -5,9 +5,10 @@ import { describedRowLabel, eventSummary } from "@/screens/EventRow";
 import { isCancelledOccurrence } from "@/shared/cancelledNotices";
 import { coverOf } from "@/shared/coverPhoto";
 import type { EveryDateStatus } from "@/shared/everyDate";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { CancelledLabel } from "@/ui/CancelledLabel";
-import { Card, styles as cardStyles } from "@/ui/Card";
+import { Card, useCardStyles } from "@/ui/Card";
 import { CoverThumb } from "@/ui/CoverThumb";
 import { Text } from "@/ui/Text";
 
@@ -50,6 +51,8 @@ export function ListRow({
   viewerId: string;
   testID?: string;
 }) {
+  const colors = useColors();
+  const cardStyles = useCardStyles();
   const summary = eventSummary(event, zone);
   const line = groupName ? `${groupName} · ${summary}` : summary;
   const cover = coverOf(event);

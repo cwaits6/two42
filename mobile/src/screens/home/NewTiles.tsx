@@ -1,7 +1,9 @@
 import { Icon } from "@/ui/Icon";
 import { StyleSheet, View } from "react-native";
 
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { PressableCard } from "@/ui/Card";
 import { useWide } from "@/ui/ListDetail";
@@ -10,6 +12,7 @@ import { Text } from "@/ui/Text";
 import { tileAge, type HomeOpen, type NewTile } from "./groupHome";
 
 function Eyebrow({ text }: { text: string }) {
+  const colors = useColors();
   return (
     <Text variant="eyebrow" color={colors.marigoldText}>
       {text.toUpperCase()}
@@ -18,6 +21,8 @@ function Eyebrow({ text }: { text: string }) {
 }
 
 function Tile({ tile, zone, now, onOpen }: { tile: NewTile; zone: string; now: Date; onOpen: (open: HomeOpen) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const wide = useWide();
   const age = tileAge(tile.at, zone, now);
   const open = () => onOpen(tile.open);
@@ -104,16 +109,18 @@ export function NewTiles({
   );
 }
 
-const styles = StyleSheet.create({
-  lesson: { gap: space.md },
-  play: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.sm,
-    backgroundColor: colors.panel,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  text: { ...adaptiveText, gap: 2 },
-  answered: { gap: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    lesson: { gap: space.md },
+    play: {
+      width: 64,
+      height: 64,
+      borderRadius: radius.sm,
+      backgroundColor: colors.panel,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    text: { ...adaptiveText, gap: 2 },
+    answered: { gap: space.xs },
+  }),
+);

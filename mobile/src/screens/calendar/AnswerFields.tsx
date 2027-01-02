@@ -2,7 +2,7 @@ import type { ReplySummary } from "@/data/types";
 import { ANSWER_REQUIRED, type AnswerAsks, type DetailsDraft } from "@/shared/answerDetails";
 import { asksWithGoing, type AnswerCounts as Counts, type HeadCountSettings } from "@/shared/headCounts";
 import { firstName, householdOrder } from "@/shared/householdReply";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 
@@ -53,6 +53,7 @@ export function AnswerFields({
   onSave: () => void;
   testID: string;
 }) {
+  const colors = useColors();
   return (
     <>
       {going && asksWithGoing(form.settings) ? (

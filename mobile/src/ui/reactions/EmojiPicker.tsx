@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import { FlatList, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Text } from "@/ui/Text";
 
 import { inTone, searchEmoji, SKIN_TONES, type EmojiCategory, type PickerEmoji, type SkinTone } from "./emojiList";
@@ -13,6 +17,7 @@ const GLYPH_SIZE = 28;
 // Glyphs stop growing here so a row still holds several at the largest text sizes.
 const GLYPH_MAX_SCALE = 1.5;
 const GUTTER = space.lg;
+const LIST_FAILED = "The emoji list couldn’t load.";
 
 type Load = { status: "loading" } | { status: "failed" } | { status: "ready"; categories: EmojiCategory[] };
 
@@ -65,10 +70,17 @@ function Sheet({
   onTone: (tone: SkinTone) => void;
   load: () => Promise<EmojiCategory[]>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const window = useWindowDimensions();
+  // Android shows the sheet full screen, under its bars and a display cutout. Read without the hook, which throws
+  // where no provider is above.
+  const insets = useContext(SafeAreaInsetsContext);
+  const clear = Platform.OS === "android" && insets ? insets : null;
   // The sheet is narrower than the window on a wide screen, so the grid measures itself.
   const [measured, setMeasured] = useState<number | null>(null);
   const [state, setState] = useState<Load>({ status: "loading" });
+  useReadOutOnAndroid(state.status === "failed" ? LIST_FAILED : null);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
@@ -105,7 +117,7 @@ function Sheet({
   const size = Math.floor(width / columns);
 
   return (
-    <View style={styles.sheet} testID="emoji-picker">
+    <View style={[styles.sheet, { paddingTop: clear?.top ?? 0 }, clear && { paddingLeft: clear.left, paddingRight: clear.right }]} testID="emoji-picker">
       <View style={styles.header}>
         <Text variant="heading" style={styles.title}>
           React with an emoji
@@ -177,7 +189,7 @@ function Sheet({
       {state.status === "failed" ? (
         <View style={styles.note}>
           <Text variant="body" accessibilityRole="alert">
-            The emoji list couldn’t load.
+            {LIST_FAILED}
           </Text>
           <Button
             kind="secondary"
@@ -202,7 +214,7 @@ function Sheet({
             // Counted in rows, not cells.
             initialNumToRender={10}
             getItemLayout={(_, index) => ({ length: size, offset: size * index, index })}
-            contentContainerStyle={styles.cells}
+            contentContainerStyle={[styles.cells, clear && { paddingBottom: space.xxl + clear.bottom }]}
             ListHeaderComponent={
               <Text variant="label" color={colors.subtle} accessibilityRole="header" style={styles.heading}>
                 {searching ? "Search results" : (category?.name ?? "")}
@@ -233,47 +245,44 @@ function Sheet({
   );
 }
 
-const styles = StyleSheet.create({
-  sheet: {
-    flex: 1,
-    backgroundColor: colors.paper,
-    // Android shows the sheet full screen, under the status bar.
-    paddingTop: Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.md,
-    paddingHorizontal: GUTTER,
-    paddingTop: space.md,
-  },
-  title: { flexShrink: 1 },
-  search: { paddingHorizontal: GUTTER, paddingBottom: space.sm },
-  categories: { gap: space.xs, paddingHorizontal: GUTTER, paddingBottom: space.sm },
-  tones: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: space.xs,
-    paddingHorizontal: GUTTER,
-    paddingBottom: space.sm,
-  },
-  category: {
-    minHeight: MIN_TARGET,
-    minWidth: MIN_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: "transparent",
-  },
-  categoryOn: { borderColor: colors.clay, backgroundColor: colors.clayTint },
-  dim: { opacity: 0.6 },
-  note: { gap: space.md, paddingHorizontal: GUTTER, paddingVertical: space.lg, alignItems: "flex-start" },
-  grid: { flex: 1 },
-  cells: { paddingHorizontal: GUTTER, paddingBottom: space.xxl },
-  heading: { paddingVertical: space.sm },
-  cell: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
-  pressed: { backgroundColor: colors.clayTint },
-  glyph: { fontSize: GLYPH_SIZE, lineHeight: GLYPH_SIZE + 6 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    sheet: { flex: 1, backgroundColor: colors.paper },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: space.md,
+      paddingHorizontal: GUTTER,
+      paddingTop: space.md,
+    },
+    title: { flexShrink: 1 },
+    search: { paddingHorizontal: GUTTER, paddingBottom: space.sm },
+    categories: { gap: space.xs, paddingHorizontal: GUTTER, paddingBottom: space.sm },
+    tones: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: space.xs,
+      paddingHorizontal: GUTTER,
+      paddingBottom: space.sm,
+    },
+    category: {
+      minHeight: MIN_TARGET,
+      minWidth: MIN_TARGET,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: "transparent",
+    },
+    categoryOn: { borderColor: colors.clay, backgroundColor: colors.clayTint },
+    dim: { opacity: 0.6 },
+    note: { gap: space.md, paddingHorizontal: GUTTER, paddingVertical: space.lg, alignItems: "flex-start" },
+    grid: { flex: 1 },
+    cells: { paddingHorizontal: GUTTER, paddingBottom: space.xxl },
+    heading: { paddingVertical: space.sm },
+    cell: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
+    pressed: { backgroundColor: colors.clayTint },
+    glyph: { fontSize: GLYPH_SIZE, lineHeight: GLYPH_SIZE + 6 },
+  }),
+);

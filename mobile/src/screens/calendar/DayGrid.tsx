@@ -1,7 +1,9 @@
 import type { DateTime } from "luxon";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, fonts, MIN_TARGET, radius, space, type Color } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { fonts, MIN_TARGET, radius, space, type Color } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { useStacked } from "@/ui/AdaptiveRow";
 import { Text } from "@/ui/Text";
 
@@ -30,6 +32,8 @@ type Props = {
 
 /** Seven columns of days, in the order `days` gives them; a dot under a day that has events. */
 export function DayGrid({ days, counts, selectedKey, today, onSelect, month, markColor, markColors, labelOf }: Props) {
+  const colors = useColors();
+  const styles = useStyles();
   const stacked = useStacked();
   const weeks = Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7));
   return (
@@ -96,6 +100,8 @@ function Day({
   onPress: () => void;
   markColor: Color;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const numberColor = selected ? (isToday ? colors.white : colors.onEspresso) : isToday ? colors.clayText : dimmed ? colors.muted : colors.espresso;
   return (
     <Pressable
@@ -125,28 +131,30 @@ function Day({
   );
 }
 
-const styles = StyleSheet.create({
-  grid: { gap: 2 },
-  week: { flexDirection: "row" },
-  column: { flex: 1, minWidth: 0 },
-  letter: { textAlign: "center", fontFamily: fonts.semibold },
-  day: {
-    minHeight: MIN_TARGET + space.sm,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: space.xs,
-    borderRadius: radius.sm,
-    gap: 2,
-  },
-  number: {
-    minWidth: 34,
-    minHeight: 34,
-    paddingHorizontal: 2,
-    borderRadius: radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  strong: { fontFamily: fonts.semibold },
-  mark: { width: 7, height: 7, borderRadius: 4 },
-  pressed: { backgroundColor: colors.panel },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    grid: { gap: 2 },
+    week: { flexDirection: "row" },
+    column: { flex: 1, minWidth: 0 },
+    letter: { textAlign: "center", fontFamily: fonts.semibold },
+    day: {
+      minHeight: MIN_TARGET + space.sm,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: space.xs,
+      borderRadius: radius.sm,
+      gap: 2,
+    },
+    number: {
+      minWidth: 34,
+      minHeight: 34,
+      paddingHorizontal: 2,
+      borderRadius: radius.pill,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    strong: { fontFamily: fonts.semibold },
+    mark: { width: 7, height: 7, borderRadius: 4 },
+    pressed: { backgroundColor: colors.panel },
+  }),
+);

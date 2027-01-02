@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { usePhotoLinkState } from "@/data/photoLinks";
 import { SHAPE_RATIO, VIEW_COVER, type Cover } from "@/shared/coverPhoto";
-import { colors, radius } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius } from "@/theme/tokens";
 import { PhotoViewer } from "@/ui/PhotoViewer";
 
 /** Wider than any phone held upright, so a Card photo is only held back on an iPad, where it would fill the screen. */
@@ -15,6 +16,7 @@ const CARD_MAX_WIDTH = 440;
  * would hide the photo's description from VoiceOver. Shows nothing when the photo can't be shown.
  */
 export function CoverPhoto({ cover }: { cover: Cover }) {
+  const styles = useStyles();
   const link = usePhotoLinkState(cover.url);
   const [failed, setFailed] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -54,7 +56,9 @@ export function CoverPhoto({ cover }: { cover: Cover }) {
   );
 }
 
-const styles = StyleSheet.create({
-  frame: { width: "100%", borderRadius: radius.md, overflow: "hidden", backgroundColor: colors.panel },
-  card: { maxWidth: CARD_MAX_WIDTH, alignSelf: "center" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    frame: { width: "100%", borderRadius: radius.md, overflow: "hidden", backgroundColor: colors.panel },
+    card: { maxWidth: CARD_MAX_WIDTH, alignSelf: "center" },
+  }),
+);

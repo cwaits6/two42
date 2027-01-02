@@ -2,7 +2,8 @@ import { StyleSheet, View } from "react-native";
 
 import { REPLY_BY_HELP, REPLY_BY_LABEL, SPOT_LIMIT_HELP, SPOT_LIMIT_LABEL, type SpotDraft } from "@/shared/spots";
 import { isoToLocalInput, localToUTCISO } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import DatePicker from "@/ui/DatePicker";
 import { Field } from "@/ui/Field";
 import { SwitchRow } from "@/ui/SwitchRow";
@@ -31,6 +32,7 @@ export function SpotFields({
   errors: { spot_limit?: string; reply_by?: string };
   disabled: boolean;
 }) {
+  const colors = useColors();
   return (
     <View style={styles.stack}>
       <Field

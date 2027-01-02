@@ -4,7 +4,9 @@ import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, type HostI
 
 import type { LocationSuggestion } from "@/data/eventLocations";
 import { backend } from "@/services";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Field } from "@/ui/Field";
 import { Text } from "@/ui/Text";
 
@@ -36,6 +38,8 @@ export function LocationField({
   /** The scrolling page the field is on, which reaches the bottom of the screen: the list is kept above the keyboard on it. */
   page?: RefObject<HostInstance | null>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const suggests = Platform.OS === "ios";
   const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -177,24 +181,26 @@ export function LocationField({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { gap: space.xs },
-  list: {
-    backgroundColor: colors.card,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-    overflow: "hidden",
-  },
-  rows: { flexGrow: 0, flexShrink: 1 },
-  row: { minHeight: 48, justifyContent: "center", paddingHorizontal: space.md, paddingVertical: space.sm },
-  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: colors.panel },
-  credit: {
-    textAlign: "right",
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    wrap: { gap: space.xs },
+    list: {
+      backgroundColor: colors.card,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      overflow: "hidden",
+    },
+    rows: { flexGrow: 0, flexShrink: 1 },
+    row: { minHeight: 48, justifyContent: "center", paddingHorizontal: space.md, paddingVertical: space.sm },
+    divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.panel },
+    credit: {
+      textAlign: "right",
+      paddingHorizontal: space.md,
+      paddingVertical: space.sm,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+  }),
+);

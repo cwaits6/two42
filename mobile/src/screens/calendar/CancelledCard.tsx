@@ -9,7 +9,7 @@ import {
   restoreLabel,
   type CancelTarget,
 } from "@/shared/cancelled";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
@@ -30,6 +30,7 @@ export function CancelledCard({
   onAsk: (action: CancelAction) => void;
   children?: ReactNode;
 }) {
+  const colors = useColors();
   const label = (action: CancelAction, text: string) => (running?.action === action ? running.line : text);
   return (
     <Card>

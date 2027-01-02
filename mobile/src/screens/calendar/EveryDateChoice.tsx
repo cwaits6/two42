@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import {
@@ -9,12 +9,24 @@ import {
   type EveryDateStatus,
 } from "@/shared/everyDate";
 import type { HeldStatuses, HouseholdPerson } from "@/shared/householdReply";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Icon } from "@/ui/Icon";
+import { besideReadOut } from "@/ui/liveRegion";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Text } from "@/ui/Text";
 
 import { curly } from "./curly";
 import { CHOOSE_WHO } from "./HouseholdChooser";
+
+/** Has TalkBack read the lines once a save changed them from `summary`, the household's answers as they stood when it started. */
+function useSavedLines(lines: string, summary: string, saving: boolean) {
+  const [started, setStarted] = useState({ saving, from: saving ? summary : null });
+  if (started.saving !== saving) setStarted({ saving, from: saving ? summary : started.from });
+  const isNew = !saving && started.from !== null && lines !== started.from;
+  useReadOutOnAndroid(isNew ? lines || null : null, saving ? null : lines);
+}
 
 const STATUSES: readonly EveryDateStatus[] = ["yes", "no"];
 
@@ -28,7 +40,7 @@ export function EveryDateChoice({
   statuses,
   people,
   viewerId,
-  refusedLines = [],
+  refusedLines,
   children,
 }: {
   shown: EveryDateStatus | null;
@@ -42,13 +54,21 @@ export function EveryDateChoice({
   statuses: HeldStatuses;
   people: readonly HouseholdPerson[];
   viewerId: string;
-  /** The dates of the last save that kept the household's earlier others coming. */
+  /**
+   * The dates of the last save that kept the household's earlier others coming. Left out in the List,
+   * where every date of the event shows the same lines and would read them out.
+   */
   refusedLines?: readonly string[];
   /** The fields that open under Going to every date. */
   children?: ReactNode;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const off = disabled || !!busy || nobody;
-  const lines = [...refusedLines, ...everyDateSummary(statuses, viewerId, people)];
+  const summary = everyDateSummary(statuses, viewerId, people);
+  const lines = [...(refusedLines ?? []), ...summary];
+  const spoken = (words: readonly string[]) => (refusedLines ? curly(words.join(" ")) : "");
+  useSavedLines(spoken(lines), spoken(summary), !!busy);
   return (
     <View style={styles.stack} testID="every-date">
       <Text variant="bodyStrong">{EVERY_DATE_LABEL}</Text>
@@ -79,7 +99,7 @@ export function EveryDateChoice({
       {nobody ? <Text variant="callout">{CHOOSE_WHO}</Text> : null}
       {children}
       {lines.length > 0 ? (
-        <View style={styles.lines} testID="every-date-summary" accessibilityLiveRegion="polite">
+        <View style={styles.lines} testID="every-date-summary" accessibilityLiveRegion={refusedLines ? besideReadOut() : "polite"}>
           {lines.map((line) => (
             <Text key={line} variant="callout">
               {curly(line)}
@@ -91,25 +111,27 @@ export function EveryDateChoice({
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { gap: space.md },
-  choices: { gap: space.sm },
-  choice: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-  },
-  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
-  dim: { opacity: 0.7 },
-  // Wraps inside the button, so large text grows it instead of leaving it.
-  label: { flexShrink: 1, textAlign: "center" },
-  lines: { gap: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: { gap: space.md },
+    choices: { gap: space.sm },
+    choice: {
+      minHeight: 48,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: space.xs,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+    },
+    chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
+    dim: { opacity: 0.7 },
+    // Wraps inside the button, so large text grows it instead of leaving it.
+    label: { flexShrink: 1, textAlign: "center" },
+    lines: { gap: space.xs },
+  }),
+);

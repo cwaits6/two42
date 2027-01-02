@@ -20,17 +20,26 @@ import {
   type PersonDetails,
 } from "@/shared/answerDetails";
 import { REQUIRED_LABEL, type EventQuestion } from "@/shared/questions";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Field } from "@/ui/Field";
 import { Icon } from "@/ui/Icon";
+import { besideReadOut } from "@/ui/liveRegion";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Stepper } from "@/ui/Stepper";
 import { Text } from "@/ui/Text";
 
-const ErrorLine = ({ text }: { text: string }) => (
-  <Text variant="callout" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion="polite">
-    {text}
-  </Text>
-);
+/** Why the answer can't be saved as it is, read out when it appears unless the page reads it for several lines at once. */
+export function ErrorLine({ text, isReadByPage = false }: { text: string; isReadByPage?: boolean }) {
+  const colors = useColors();
+  useReadOutOnAndroid(isReadByPage ? null : text);
+  return (
+    <Text variant="callout" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion={besideReadOut()}>
+      {text}
+    </Text>
+  );
+}
 
 /** What an answer says to the hosts: food needs, the hosts' questions and a note. */
 export function AnswerDetails({
@@ -63,6 +72,8 @@ export function AnswerDetails({
   othersErrors: Readonly<Record<string, string>>;
   disabled: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   // One person answering for themselves needs no name on their fields.
   const named = people.length > 1 || people.some((p) => p.id !== viewerId);
   const setPerson = (personId: string, next: Partial<PersonDetails>) =>
@@ -70,6 +81,8 @@ export function AnswerDetails({
       ...details,
       people: { ...details.people, [personId]: { ...(details.people[personId] ?? NO_PERSON_DETAILS), ...next } },
     });
+  // Once, however many questions are empty.
+  useReadOutOnAndroid(missing.length > 0 ? ANSWER_REQUIRED : null);
   const who = (personId: string) => (personId === viewerId ? "you" : "other");
 
   return (
@@ -152,7 +165,7 @@ export function AnswerDetails({
                     })}
                   </View>
                   {person.id === viewerId ? (
-                    error ? <ErrorLine text={error} /> : null
+                    error ? <ErrorLine text={error} isReadByPage /> : null
                   ) : (
                     <Text variant="caption" color={colors.muted}>
                       {KEEPS_SAVED}
@@ -210,6 +223,7 @@ function OthersChoices({
   disabled: boolean;
   onChange: (others: Record<string, number>) => void;
 }) {
+  const styles = useStyles();
   const [limitPressed, setLimitPressed] = useState(false);
   const left = coming - othersChosen(question, others);
   const shown = error ?? (limitPressed && left <= 0 ? OTHERS_TOO_MANY : null);
@@ -239,34 +253,36 @@ function OthersChoices({
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { gap: space.lg },
-  group: {
-    gap: space.md,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  person: { gap: space.sm },
-  shortField: { minHeight: 52 },
-  noteField: { minHeight: 96 },
-  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  choice: {
-    minHeight: 48,
-    maxWidth: "100%",
-    flexDirection: "row",
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-  },
-  choiceLabel: { flexShrink: 1 },
-  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
-  dim: { opacity: 0.7 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: { gap: space.lg },
+    group: {
+      gap: space.md,
+      paddingTop: space.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    person: { gap: space.sm },
+    shortField: { minHeight: 52 },
+    noteField: { minHeight: 96 },
+    choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    choice: {
+      minHeight: 48,
+      maxWidth: "100%",
+      flexDirection: "row",
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: space.xs,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+    },
+    choiceLabel: { flexShrink: 1 },
+    chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
+    dim: { opacity: 0.7 },
+  }),
+);

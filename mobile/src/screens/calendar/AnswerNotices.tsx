@@ -15,8 +15,11 @@ import {
   type AnswerChoice,
 } from "@/shared/answerNotices";
 import { useLoad } from "@/shared/useLoad";
-import { colors, MIN_TARGET } from "@/theme/tokens";
+import { MIN_TARGET } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
+import { besideReadOut } from "@/ui/liveRegion";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
 
@@ -26,6 +29,7 @@ import { Text } from "@/ui/Text";
  * or when the choice couldn't be read, rather than one they may not have made.
  */
 export function AnswerNotices({ eventId }: { eventId: string }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const router = useRouter();
   const { state, refresh, updateData } = useLoad(
@@ -43,6 +47,7 @@ export function AnswerNotices({ eventId }: { eventId: string }) {
   );
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  useReadOutOnAndroid(failed ? ANSWER_NOTICES_FAILED : null);
 
   if (state.status !== "ready" || !state.data) return null;
   const { choice, repeats } = state.data;
@@ -65,7 +70,7 @@ export function AnswerNotices({ eventId }: { eventId: string }) {
     <Card testID="answer-notices">
       <Text variant="heading">{ANSWER_NOTICES_HEADING}</Text>
       <Segmented options={ANSWER_CHOICES} value={choice} onChange={(next) => void pick(next)} disabled={saving} />
-      <View accessibilityLiveRegion="polite">
+      <View accessibilityLiveRegion={besideReadOut()}>
         {failed ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert">
             {ANSWER_NOTICES_FAILED}

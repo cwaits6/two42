@@ -6,7 +6,9 @@ import { isCancelledOccurrence } from "@/shared/cancelledNotices";
 import { coverOf } from "@/shared/coverPhoto";
 import { dateTile } from "@/shared/format";
 import { formatEventTime } from "@/shared/zone";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { CancelledLabel } from "@/ui/CancelledLabel";
 import { PressableCard } from "@/ui/Card";
@@ -49,6 +51,8 @@ export function EventRow({
   timeLabel?: string;
   showCover?: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const summary = eventSummary(event, zone, timeLabel);
   const line = groupName ? `${groupName} · ${summary}` : summary;
   const tile = dateTile(event.start_time, zone);
@@ -88,15 +92,17 @@ export function EventRow({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { gap: space.md },
-  leading: { flexDirection: "row", alignItems: "center", gap: space.md },
-  tile: {
-    minWidth: 52,
-    paddingVertical: space.xs,
-    borderRadius: radius.sm,
-    backgroundColor: colors.panel,
-    alignItems: "center",
-  },
-  text: { ...adaptiveText, gap: 2 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { gap: space.md },
+    leading: { flexDirection: "row", alignItems: "center", gap: space.md },
+    tile: {
+      minWidth: 52,
+      paddingVertical: space.xs,
+      borderRadius: radius.sm,
+      backgroundColor: colors.panel,
+      alignItems: "center",
+    },
+    text: { ...adaptiveText, gap: 2 },
+  }),
+);

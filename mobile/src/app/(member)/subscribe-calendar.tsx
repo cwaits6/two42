@@ -1,20 +1,25 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Linking, Platform, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
+import { Linking, Platform, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
 import { API_URL } from "@/config";
 import { offersAllGroups } from "@/groups/activeGroup";
 import { logWarn } from "@/log";
 import { useMember, useViewer } from "@/member/MemberContext";
-import { NoCalendarApp } from "@/screens/calendar/NoCalendarApp";
+import { NO_CALENDAR_APP, NoCalendarApp } from "@/screens/calendar/NoCalendarApp";
 import { createLinkTokens, eventUrl, feedUrl } from "@/screens/calendar/subscribeLinks";
 import { webcalUrl } from "@/screens/supperClub/calendarLink";
 import { backend } from "@/services";
 import { groupTextColor } from "@/shared/groupSettings";
 import { groupInitials } from "@/shared/groups";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
+import { showDialog } from "@/ui/dialog";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
+import { useSheetEnd } from "@/ui/sheetEnd";
 import { Text } from "@/ui/Text";
 
 const tokens = createLinkTokens(() => backend.calendarLinkToken());
@@ -31,6 +36,8 @@ type Progress =
 
 /** Subscribe from the phone's Calendar app: every group, one group, or the event the sheet was opened from. */
 export default function SubscribeCalendar() {
+  const colors = useColors();
+  const styles = useStyles();
   const { eventId, eventTitle } = useLocalSearchParams<{ eventId?: string; eventTitle?: string }>();
   const { groups } = useMember();
   const viewer = useViewer();
@@ -38,6 +45,7 @@ export default function SubscribeCalendar() {
   const [progress, setProgress] = useState<Progress>({ status: "idle" });
   const busy = progress.status === "preparing";
   const noApp = progress.status === "no-app";
+  useReadOutOnAndroid(progress.status === "failed" ? progress.message : noApp ? NO_CALENDAR_APP : null);
   const page = useRef<ScrollViewInstance>(null);
   // The message shows above the groups, which a member of many may have scrolled past.
   useEffect(() => {
@@ -75,7 +83,7 @@ export default function SubscribeCalendar() {
         return;
       }
       setProgress({ status: "idle" });
-      Alert.alert("Couldn’t open your calendar", "Try again.");
+      showDialog("Couldn’t open your calendar", "Try again.");
       return;
     }
     if (!open.current) return;
@@ -91,7 +99,7 @@ export default function SubscribeCalendar() {
   const allChoice: Choice = { id: "all", link: (token) => feedUrl(API_URL, token) };
 
   return (
-    <ScrollView ref={page} style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView ref={page} style={styles.page} contentContainerStyle={[styles.content, useSheetEnd()]}>
       <Text variant="title">Subscribe</Text>
       <Text variant="body" color={colors.subtle}>
         A new link replaces your earlier one, and the earlier link stops working.
@@ -109,7 +117,7 @@ export default function SubscribeCalendar() {
           <Button kind="secondary" label="Try again" onPress={() => void subscribe(progress.choice)} />
         </View>
       ) : null}
-      {progress.status === "no-app" ? <NoCalendarApp link={progress.link} source={SOURCE} /> : null}
+      {progress.status === "no-app" ? <NoCalendarApp link={progress.link} source={SOURCE} show={showDialog} /> : null}
       {eventChoice ? (
         <RowGroup>
           <Row
@@ -152,9 +160,11 @@ export default function SubscribeCalendar() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flexGrow: 0, backgroundColor: colors.paper },
-  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
-  failed: { gap: space.md },
-  tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flexGrow: 0, backgroundColor: colors.paper },
+    content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
+    failed: { gap: space.md },
+    tile: { width: 36, height: 36, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
+  }),
+);

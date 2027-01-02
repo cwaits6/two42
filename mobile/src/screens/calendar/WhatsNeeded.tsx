@@ -1,6 +1,6 @@
 import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import { useReplyChanges } from "@/member/replyChanges";
@@ -23,11 +23,16 @@ import {
   type EventItem,
 } from "@/shared/eventItems";
 import { useLoad } from "@/shared/useLoad";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
+import { showDialog } from "@/ui/dialog";
 import { useWide } from "@/ui/ListDetail";
+import { besideReadOut } from "@/ui/liveRegion";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Failed } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
@@ -43,11 +48,14 @@ const about = (label: string, ...what: string[]) => [label, ...what].join(", ");
  * answers are saved under. Nothing for a list with no items that the member can't add to.
  */
 export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; date: string; /** The date as the page names it. */ dateLabel: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   const router = useRouter();
   const wide = useWide();
   const { state, reload, refresh, updateData } = useLoad(() => backend.eventItems(eventId, date), [eventId, date], "/g/[groupId]/calendar/[id]");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  useReadOutOnAndroid(failure && curly(failure));
   // The switch as tapped, while its save is on the way.
   const [tapped, setTapped] = useState<boolean | null>(null);
   useItemChanges(eventId, date, refresh);
@@ -91,7 +99,7 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
     }
     const text = count > seen ? deleteConfirmText(count, everyDate) : null;
     if (!text) return void run(() => backend.deleteEventItem(item.id, date, everyDate, seen));
-    Alert.alert(curly(ITEMS_COPY.deleteTitle), curly(text), [
+    showDialog(curly(ITEMS_COPY.deleteTitle), curly(text), [
       { text: ITEMS_COPY.cancel, style: "cancel" },
       { text: ITEMS_COPY.deleteItem, style: "destructive", onPress: () => void confirmDelete(item, everyDate, count) },
     ]);
@@ -105,6 +113,7 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
         message: deleteWhichText(dateLabel),
         options: [ITEMS_COPY.allDates, ITEMS_COPY.thisDate, ITEMS_COPY.cancel],
         cancelButtonIndex: 2,
+        ...(Platform.OS === "android" && { destructiveButtonIndex: [0, 1] }),
       },
       (index) => {
         if (index < 2) void confirmDelete(item, index === 0);
@@ -130,7 +139,7 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
           {openLine}
         </Text>
       ) : null}
-      <View accessibilityLiveRegion="polite">
+      <View accessibilityLiveRegion={besideReadOut()}>
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="items-failure">
             {curly(failure)}
@@ -254,13 +263,15 @@ export function WhatsNeeded({ eventId, date, dateLabel }: { eventId: string; dat
   );
 }
 
-const styles = StyleSheet.create({
-  item: { gap: space.sm },
-  divided: { paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  head: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space.md, rowGap: space.xs },
-  grow: { flexGrow: 1, flexShrink: 1 },
-  signUp: { gap: space.xs, borderRadius: radius.md, backgroundColor: colors.sunken, paddingHorizontal: space.md, paddingVertical: space.sm },
-  // Side by side only where the window has room for a name beside two buttons.
-  signUpWide: { flexDirection: "row", alignItems: "center", gap: space.md },
-  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.sm, rowGap: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    item: { gap: space.sm },
+    divided: { paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    head: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space.md, rowGap: space.xs },
+    grow: { flexGrow: 1, flexShrink: 1 },
+    signUp: { gap: space.xs, borderRadius: radius.md, backgroundColor: colors.sunken, paddingHorizontal: space.md, paddingVertical: space.sm },
+    // Side by side only where the window has room for a name beside two buttons.
+    signUpWide: { flexDirection: "row", alignItems: "center", gap: space.md },
+    actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.sm, rowGap: space.xs },
+  }),
+);

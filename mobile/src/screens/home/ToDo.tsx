@@ -9,7 +9,8 @@ import { ChurchToDoRow } from "@/screens/churchAdmin/ChurchToDoRow";
 import { useRequestsWaiting } from "@/screens/churchAdmin/useRequestsWaiting";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Row, RowGroup } from "@/ui/Row";
 import { Failed } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -22,6 +23,7 @@ import { TODO_ICONS, toDoTarget } from "./toDoRows";
  * so a failure leaves the rest of Home standing; with nothing waiting it shows nothing.
  */
 export function ToDo({ refreshing = false, onOpen }: { refreshing?: boolean; onOpen: (target: HomeOpen) => void }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const { state, reload, refresh } = useLoad(
     () => backend.groupToDo(viewer, group),

@@ -2,7 +2,9 @@ import { StyleSheet, View } from "react-native";
 
 import { COPIED_ITEMS_LINE, neededLabel, type CopiedItem } from "@/shared/copyEvent";
 import { ITEMS_COPY } from "@/shared/eventItems";
-import { colors, MIN_TARGET, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
 import { rowAccessibilityLabel } from "@/ui/Row";
@@ -12,6 +14,8 @@ import { curly } from "./curly";
 
 /** The list a copy starts with, to read only: the host changes it on the new event's page. */
 export function CopiedItems({ items }: { items: readonly CopiedItem[] }) {
+  const colors = useColors();
+  const styles = useStyles();
   if (items.length === 0) return null;
   return (
     <Card testID="copied-items">
@@ -42,8 +46,10 @@ export function CopiedItems({ items }: { items: readonly CopiedItem[] }) {
   );
 }
 
-const styles = StyleSheet.create({
-  item: { minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.sm },
-  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  row: { gap: space.md, justifyContent: "space-between" },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    item: { minHeight: MIN_TARGET, justifyContent: "center", paddingVertical: space.sm },
+    divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    row: { gap: space.md, justifyContent: "space-between" },
+  }),
+);

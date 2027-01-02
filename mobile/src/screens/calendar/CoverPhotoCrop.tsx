@@ -8,8 +8,11 @@ import { logError } from "@/log";
 import { cropToJpeg, type CroppedPhoto, type PickedPhoto } from "@/screens/pickPhoto";
 import { COVER_EDGE, COVER_UPLOAD_FAILED, SHAPE_CHOICES, SHAPE_LABEL, SHAPE_RATIO, startingShape, type CoverShape } from "@/shared/coverPhoto";
 import { clampToFrame, coverScale, INITIAL_CROP, MAX_ZOOM, outputSize, sourceArea, zoomInFrame, type CropState, type Frame } from "@/shared/photoCrop";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
 
@@ -44,13 +47,17 @@ export function CoverPhotoCrop({
   onSave: (cropped: CroppedPhoto, shape: CoverShape) => void;
   onClose: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   // Read without the hook, which throws where no provider is above.
   const insets = useContext(SafeAreaInsetsContext) ?? NO_INSETS;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [shape, setShape] = useState<CoverShape>(() => startingShape(photo.width, photo.height));
   const [crop, setCrop] = useState<CropState>(INITIAL_CROP);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // A new object for each failure, so the same words are read out again.
+  const [failed, setFailed] = useState<object | null>(null);
+  useReadOutOnAndroid(failed && curly(COVER_UPLOAD_FAILED), failed);
   const { width: w, height: h } = photo;
   const frame = FRAMES[shape];
 
@@ -64,13 +71,13 @@ export function CoverPhotoCrop({
 
   async function save() {
     setSaving(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const area = sourceArea(frame, w, h, crop);
       onSave(await cropToJpeg(photo, area, outputSize(area, COVER_EDGE), MAX_BYTES), shape);
     } catch (error) {
       logError("Cover photo crop failed", error, { route: "/g/[groupId]/calendar/[id]/edit", step: "crop_photo" });
-      setFailed(true);
+      setFailed({});
       setSaving(false);
     }
   }
@@ -174,13 +181,15 @@ export function CoverPhotoCrop({
   );
 }
 
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  page: { flex: 1, alignItems: "center", gap: space.lg, backgroundColor: colors.paper },
-  beside: { flexDirection: "row", justifyContent: "center", gap: space.xl },
-  frame: { overflow: "hidden", borderRadius: radius.md, backgroundColor: colors.panel },
-  photo: { position: "absolute" },
-  controls: { flexGrow: 0, flexShrink: 1, width: "100%", maxWidth: 420 },
-  controlsContent: { gap: space.md },
-  shape: { gap: space.xs },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    fill: { flex: 1 },
+    page: { flex: 1, alignItems: "center", gap: space.lg, backgroundColor: colors.paper },
+    beside: { flexDirection: "row", justifyContent: "center", gap: space.xl },
+    frame: { overflow: "hidden", borderRadius: radius.md, backgroundColor: colors.panel },
+    photo: { position: "absolute" },
+    controls: { flexGrow: 0, flexShrink: 1, width: "100%", maxWidth: 420 },
+    controlsContent: { gap: space.md },
+    shape: { gap: space.xs },
+  }),
+);

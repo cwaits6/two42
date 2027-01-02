@@ -1,7 +1,9 @@
 import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { useStacked } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
@@ -9,6 +11,8 @@ import { Text } from "@/ui/Text";
 import type { PeriodUnit } from "./grid";
 
 function Arrow({ direction, unit, onPress }: { direction: "previous" | "next"; unit: PeriodUnit; onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -37,6 +41,7 @@ export function PeriodNav({
   onStep: (by: number) => void;
   onToday: () => void;
 }) {
+  const styles = useStyles();
   const stacked = useStacked();
   const heading = (
     <Text variant="heading" accessibilityLiveRegion="polite" style={[styles.title, stacked && styles.stackedTitle]}>
@@ -68,20 +73,22 @@ export function PeriodNav({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  stack: { gap: space.xs },
-  title: { flex: 1, textAlign: "center" },
-  stackedTitle: { flex: 0, textAlign: "left" },
-  arrow: {
-    width: MIN_TARGET,
-    height: MIN_TARGET,
-    borderRadius: radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-  },
-  pressed: { opacity: 0.7 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { flexDirection: "row", alignItems: "center", gap: space.xs },
+    stack: { gap: space.xs },
+    title: { flex: 1, textAlign: "center" },
+    stackedTitle: { flex: 0, textAlign: "left" },
+    arrow: {
+      width: MIN_TARGET,
+      height: MIN_TARGET,
+      borderRadius: radius.pill,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.card,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+    },
+    pressed: { opacity: 0.7 },
+  }),
+);

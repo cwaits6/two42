@@ -2,7 +2,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
 import { AnswerPlace, SpotFacts } from "@/screens/calendar/AnswerStatus";
-import { colors, fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { fonts, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Card } from "@/ui/Card";
 import { CoverThumb } from "@/ui/CoverThumb";
@@ -26,6 +28,8 @@ function WeekRowCard({
   onOpen: (open: HomeOpen) => void;
   onReply: (reply: WeekReply, status: RsvpStatus) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const stacked = useStacked();
   const where = [row.time, row.place].filter(Boolean).join(" · ");
   const detail = [where, row.serving ? "You’re serving" : ""].filter(Boolean).join(" · ");
@@ -128,17 +132,19 @@ export function WeekRows({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { gap: space.md, minHeight: MIN_TARGET },
-  pressed: { opacity: 0.7 },
-  leading: { flexDirection: "row", alignItems: "center", gap: space.md },
-  tile: {
-    minWidth: 52,
-    paddingVertical: space.xs,
-    borderRadius: radius.sm,
-    backgroundColor: colors.panel,
-    alignItems: "center",
-  },
-  text: { ...adaptiveText, gap: 2 },
-  serving: { fontFamily: fonts.semibold },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { gap: space.md, minHeight: MIN_TARGET },
+    pressed: { opacity: 0.7 },
+    leading: { flexDirection: "row", alignItems: "center", gap: space.md },
+    tile: {
+      minWidth: 52,
+      paddingVertical: space.xs,
+      borderRadius: radius.sm,
+      backgroundColor: colors.panel,
+      alignItems: "center",
+    },
+    text: { ...adaptiveText, gap: 2 },
+    serving: { fontFamily: fonts.semibold },
+  }),
+);

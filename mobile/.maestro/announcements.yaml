@@ -143,14 +143,13 @@ appId: app.two42.mobile
             - tapOn:
                 text: "Delete comment"
                 above: "Cancel"
-      # Android's alert has its buttons side by side, so take its own by id.
+      # Android's dialog has its buttons side by side, so take its own by id.
       - runFlow:
           when:
             platform: Android
           commands:
             - tapOn:
-                id: "android:id/button1"
-                text: "Delete comment"
+                id: "dialog-button-1"
       - extendedWaitUntil:
           notVisible:
             id: "announcement-comment-delete"
@@ -179,14 +178,13 @@ appId: app.two42.mobile
             - tapOn:
                 text: "Delete comment"
                 above: "Cancel"
-      # Android's alert has its buttons side by side, so take its own by id.
+      # Android's dialog has its buttons side by side, so take its own by id.
       - runFlow:
           when:
             platform: Android
           commands:
             - tapOn:
-                id: "android:id/button1"
-                text: "Delete comment"
+                id: "dialog-button-1"
       - extendedWaitUntil:
           visible: "No comments yet\\."
           timeout: 30000

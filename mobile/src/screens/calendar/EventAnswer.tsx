@@ -8,7 +8,9 @@ import { countsLines, type HeadCountSettings } from "@/shared/headCounts";
 import { householdSummary } from "@/shared/householdReply";
 import { goingOpensForm } from "@/shared/questions";
 import { HOST_ONLY_LINE, placeLines, replyRules, type DateSpots } from "@/shared/spots";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 import { Text } from "@/ui/Text";
@@ -77,6 +79,8 @@ export function EventAnswer({
   onSave: SaveAnswer;
   onSaveEvery: SaveEveryDate;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const statuses = heldStatuses(replies, viewerId);
   // The two write the same dates.
   const busy = !!saving || !!savingEvery;
@@ -254,28 +258,30 @@ export function EventAnswer({
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { gap: space.md },
-  every: { gap: space.md, paddingTop: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  // Wraps inside the row, so a long name grows the row instead of leaving it.
-  name: { flexShrink: 1 },
-  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  choice: {
-    minHeight: 48,
-    flexDirection: "row",
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-    justifyContent: "center",
-    flexGrow: 1,
-    alignItems: "center",
-    gap: space.xs,
-  },
-  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
-  dim: { opacity: 0.7 },
-  summary: { gap: space.xs },
-  foldedAnswer: { flexDirection: "row", alignItems: "center", gap: space.sm },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: { gap: space.md },
+    every: { gap: space.md, paddingTop: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    // Wraps inside the row, so a long name grows the row instead of leaving it.
+    name: { flexShrink: 1 },
+    choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    choice: {
+      minHeight: 48,
+      flexDirection: "row",
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+      justifyContent: "center",
+      flexGrow: 1,
+      alignItems: "center",
+      gap: space.xs,
+    },
+    chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
+    dim: { opacity: 0.7 },
+    summary: { gap: space.xs },
+    foldedAnswer: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  }),
+);

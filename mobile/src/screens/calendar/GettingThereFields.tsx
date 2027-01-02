@@ -12,7 +12,8 @@ import {
   PARKING_LABEL,
   type ContactPerson,
 } from "@/shared/gettingThere";
-import { colors, MIN_TARGET } from "@/theme/tokens";
+import { MIN_TARGET } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { showActionSheet } from "@/ui/actionSheet";
 import { Field } from "@/ui/Field";
 import { Row, RowGroup } from "@/ui/Row";
@@ -44,11 +45,17 @@ export function GettingThereFields({
   repeats: boolean;
   disabled: boolean;
 }) {
+  const colors = useColors();
   const items = contactItems(choices ?? []);
   const chosen = chosenContact(value.contactId, choices ?? []) ?? NO_CONTACT_VALUE;
   const pick = () =>
     showActionSheet(
-      { title: CONTACT_LABEL, options: [...items.map((item) => item.label), "Cancel"], cancelButtonIndex: items.length },
+      {
+        title: CONTACT_LABEL,
+        options: [...items.map((item) => item.label), "Cancel"],
+        cancelButtonIndex: items.length,
+        selectedIndex: items.findIndex((item) => item.value === chosen),
+      },
       (index) => {
         if (index < items.length) onChange({ contactId: items[index].value === NO_CONTACT_VALUE ? null : items[index].value });
       },

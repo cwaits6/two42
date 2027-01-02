@@ -20,12 +20,13 @@ import {
 } from "@/shared/coHosts";
 import { displayName, initials } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
 import { Icon } from "@/ui/Icon";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Row, RowGroup } from "@/ui/Row";
 import { Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -50,6 +51,7 @@ function AddCoHost({
   busy: boolean;
   onAdd: (person: HostPerson) => Promise<boolean>;
 }) {
+  const colors = useColors();
   const { state, reload } = useLoad(() => backend.coHostCandidates(viewer, groupId), [groupId], ROUTE);
   const [query, setQuery] = useState("");
   const taken = [...(hosts.maker ? [hosts.maker] : []), ...hosts.coHosts].map((h) => h.id);
@@ -125,6 +127,7 @@ function CoHostList({
   onAdd: (person: HostPerson) => Promise<boolean>;
   onRemove: (id: string) => void;
 }) {
+  const colors = useColors();
   const [adding, setAdding] = useState(false);
   return (
     <>
@@ -167,15 +170,18 @@ function CoHostList({
   );
 }
 
-const CoHostsCard = ({ children }: { children: ReactNode }) => (
-  <Card testID="co-hosts">
-    <Text variant="heading">{CO_HOSTS_LABEL}</Text>
-    <Text variant="callout" color={colors.muted}>
-      {CO_HOSTS_HELP}
-    </Text>
-    {children}
-  </Card>
-);
+function CoHostsCard({ children }: { children: ReactNode }) {
+  const colors = useColors();
+  return (
+    <Card testID="co-hosts">
+      <Text variant="heading">{CO_HOSTS_LABEL}</Text>
+      <Text variant="callout" color={colors.muted}>
+        {CO_HOSTS_HELP}
+      </Text>
+      {children}
+    </Card>
+  );
+}
 
 /** The co-hosts of an event still to be added, which save with the form. The viewer will be the one who made it. */
 export function HeldCoHosts({
@@ -232,9 +238,11 @@ export function CoHosts({
   /** Called after an add or a remove was sent, landed or not, and before the form is free again. */
   onWritten?: () => Promise<void>;
 }) {
+  const colors = useColors();
   const { state, reload, refresh, updateData } = useLoad(() => backend.eventHosts(viewer, groupId, eventId), [groupId, eventId], ROUTE);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  useReadOutOnAndroid(failure);
 
   async function write(save: () => Promise<WriteResult>, change: (held: CoHost[]) => CoHost[]): Promise<boolean> {
     if (busy || disabled) return false;

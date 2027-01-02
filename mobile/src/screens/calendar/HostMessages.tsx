@@ -6,7 +6,9 @@ import { backend } from "@/services";
 import { eventRootId } from "@/shared/coHosts";
 import { forLine, RECEIVED_HEADING, receivedLine, SENT_HEADING, sentLine } from "@/shared/hostMessages";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Card } from "@/ui/Card";
 import { Failed } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -15,6 +17,8 @@ import { sentDate, useMessageSent } from "./messageSent";
 
 /** "Sent messages" for a host, or "Messages from hosts" for someone they were sent to; nothing without any. */
 export function HostMessages({ event, date, isHost }: { event: Event; date: string; isHost: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { timeZone } = useGroup().viewer;
   const { state, reload, refresh } = useLoad(
     () => backend.eventMessages(event.id, date, isHost),
@@ -56,7 +60,9 @@ export function HostMessages({ event, date, isHost }: { event: Event; date: stri
   );
 }
 
-const styles = StyleSheet.create({
-  row: { gap: space.xs },
-  divided: { paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    row: { gap: space.xs },
+    divided: { paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+  }),
+);

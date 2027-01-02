@@ -94,18 +94,15 @@ function usePendingLink(ready: boolean) {
 /**
  * The screens that still draw with `colors` from the theme's tokens, which are
  * light in both modes on Android. A screen leaves this list once it, and all it
- * opens, draws with `useColors()`.
+ * opens, draws with `useColors()`. A group's tabs leave it a page at a time, in
+ * `MODE_PAGES`.
  */
 const LIGHT_ON_ANDROID = new Set([
   "g/[groupId]",
   "switch-group",
-  "subscribe-calendar",
   "profile",
   "find-a-group",
   "report",
-  "event-message",
-  "event-item",
-  "event-item-assign",
 ]);
 // Named on each of those screens: the stack's own ground follows the mode. The iPhone's already does.
 const { contentStyle } = stackOptions;
@@ -175,15 +172,14 @@ function MemberStack() {
             headerShown: false,
             sheetAllowedDetents: "fitToContents",
             sheetGrabberVisible: true,
-            contentStyle,
           }}
         />
         <Stack.Screen name="profile" options={{ presentation: "modal", headerShown: false, contentStyle }} />
         <Stack.Screen name="find-a-group" options={{ presentation: "modal", headerShown: false, contentStyle }} />
         <Stack.Screen name="report" options={{ presentation: "modal", contentStyle }} />
-        <Stack.Screen name="event-message" options={{ presentation: "modal", contentStyle }} />
-        <Stack.Screen name="event-item" options={{ presentation: "modal", contentStyle }} />
-        <Stack.Screen name="event-item-assign" options={{ presentation: "modal", contentStyle }} />
+        <Stack.Screen name="event-message" options={{ presentation: "modal" }} />
+        <Stack.Screen name="event-item" options={{ presentation: "modal" }} />
+        <Stack.Screen name="event-item-assign" options={{ presentation: "modal" }} />
         <Stack.Screen
           name="notifications-intro"
           options={{ presentation: "modal", headerShown: false, gestureEnabled: false }}

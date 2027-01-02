@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Alert, AppState, Platform, StyleSheet, type ScrollViewInstance } from "react-native";
+import { AppState, Platform, StyleSheet, type ScrollViewInstance } from "react-native";
 
 import type { RsvpStatus } from "@/data/types";
 import { offersAllGroups } from "@/groups/activeGroup";
@@ -38,6 +38,7 @@ import { useLoad } from "@/shared/useLoad";
 import { space } from "@/theme/tokens";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
+import { showDialog } from "@/ui/dialog";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -111,8 +112,10 @@ function GroupHome() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panelChangesAt]);
 
-  const praying = usePraying(viewer, (change) =>
-    updateData((held) => (held.openPrayers ? { ...held, openPrayers: change(held.openPrayers) } : held)),
+  const praying = usePraying(
+    viewer,
+    (change) => updateData((held) => (held.openPrayers ? { ...held, openPrayers: change(held.openPrayers) } : held)),
+    showDialog,
   );
 
   // A reply saved here or on the event's page reaches the rows the same way.
@@ -197,7 +200,7 @@ function GroupHome() {
       }
     }
     setSaving(replyId(row), false);
-    if (!result.ok) Alert.alert("Not saved", result.message);
+    if (!result.ok) showDialog("Not saved", result.message);
   }
 
   const openCalendar = () => router.navigate(`${base}/calendar` as Href);

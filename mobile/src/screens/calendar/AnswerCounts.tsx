@@ -9,10 +9,14 @@ import {
   type HeadCountSettings,
 } from "@/shared/headCounts";
 import { LOWER_ONLY_HELP } from "@/shared/spots";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Icon } from "@/ui/Icon";
 import { Stepper } from "@/ui/Stepper";
 import { Text } from "@/ui/Text";
+
+import { ErrorLine } from "./AnswerDetails";
 
 /** What a Going answer is asked for: others coming, and how many kids need childcare. */
 export function AnswerCounts({
@@ -31,6 +35,8 @@ export function AnswerCounts({
   /** Set once replies have closed: no number goes above its own here. */
   ceiling?: Counts | null;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [limitPressed, setLimitPressed] = useState(false);
   const change = (next: Partial<Counts>) => {
     setLimitPressed(false);
@@ -44,11 +50,6 @@ export function AnswerCounts({
     return { max: isCapped ? ceiling[key] : most, onLimit: isCapped ? undefined : () => setLimitPressed(true) };
   };
   const needsChildcare = counts.childcare_kids > 0;
-  const error = (text: string) => (
-    <Text variant="callout" color={colors.danger} accessibilityRole="alert" accessibilityLiveRegion="polite">
-      {text}
-    </Text>
-  );
 
   return (
     <View style={styles.stack} testID="answer-counts">
@@ -73,7 +74,7 @@ export function AnswerCounts({
             disabled={disabled}
             testID="others-kids"
           />
-          {othersError ? error(othersError) : null}
+          {othersError ? <ErrorLine text={othersError} /> : null}
         </View>
       ) : null}
       {asksAboutChildcare(settings) ? (
@@ -118,7 +119,7 @@ export function AnswerCounts({
               testID="childcare-kids"
             />
           ) : null}
-          {errors.childcare ? error(errors.childcare) : null}
+          {errors.childcare ? <ErrorLine text={errors.childcare} /> : null}
         </View>
       ) : null}
       {ceiling ? (
@@ -130,29 +131,31 @@ export function AnswerCounts({
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { gap: space.lg },
-  group: {
-    gap: space.sm,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  choice: {
-    minHeight: 48,
-    flexDirection: "row",
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.field,
-  },
-  chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
-  dim: { opacity: 0.7 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    stack: { gap: space.lg },
+    group: {
+      gap: space.sm,
+      paddingTop: space.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    choice: {
+      minHeight: 48,
+      flexDirection: "row",
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: space.xs,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.hairline,
+      backgroundColor: colors.field,
+    },
+    chosen: { backgroundColor: colors.clay, borderColor: colors.clay },
+    dim: { opacity: 0.7 },
+  }),
+);

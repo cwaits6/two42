@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Alert, Linking, Platform, StyleSheet, View } from "react-native";
+import { Linking, Platform, StyleSheet, View } from "react-native";
 
 import type { AnswerForm } from "@/data/eventDetails";
 import type { EventGettingThere } from "@/data/gettingThere";
@@ -19,10 +19,13 @@ import { replyKey, replyOpen } from "@/shared/replies";
 import { dateSpots, NO_SPOTS_READ } from "@/shared/spots";
 import { useLoad } from "@/shared/useLoad";
 import { formatEventDate, formatEventRange } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { CancelledLabel } from "@/ui/CancelledLabel";
 import { Card } from "@/ui/Card";
+import { showDialog } from "@/ui/dialog";
+import { besideReadOut } from "@/ui/liveRegion";
 import { Row, RowGroup } from "@/ui/Row";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
@@ -99,6 +102,7 @@ function EventDate({
   onReplied,
   manage,
 }: DateProps) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const { state, reload, refresh, updateData } = useLoad(
     () => backend.event(viewer, group.groupId, eventId, occurrence),
@@ -182,7 +186,7 @@ function EventDate({
   const isOpen = state.status !== "loading";
   useEffect(() => {
     const notice = isOpen ? takeCopyNotice(eventId) : null;
-    if (notice) Alert.alert(curly(notice), undefined, [{ text: "OK" }]);
+    if (notice) showDialog(curly(notice), undefined, [{ text: "OK" }]);
   }, [isOpen, eventId]);
 
   if (state.status === "loading") return <Loading rows={2} label="Loading the event" />;
@@ -241,7 +245,7 @@ function EventDate({
       setSaving(null);
       // A refusal may come from a question, a limit or a reply-by date a host changed since this was read.
       if (form || spots.limited || spots.replyBy || result.message === CANCELLED_ANSWER) refresh();
-      Alert.alert("Not saved", result.message);
+      showDialog("Not saved", result.message);
       return false;
     }
     // Someone's date goes back to their answer for every date, with what they said there.
@@ -293,7 +297,7 @@ function EventDate({
     if (result.ok) return result.refused.map((date) => refusedDateLine(date.spots_left, formatEventDate(date.starts_at, zone)));
     // A refusal may come from a question a host changed since this was read.
     if (form || result.message === CANCELLED_ANSWER) refresh();
-    Alert.alert("Not saved", result.message);
+    showDialog("Not saved", result.message);
     return null;
   }
 
@@ -356,7 +360,7 @@ function EventDate({
       </View>
 
       {cancelling.done || cancelling.running?.action === "cancel" ? (
-        <Text variant="bodyStrong" color={colors.subtle} accessibilityLiveRegion="polite" testID="event-cancel-status">
+        <Text variant="bodyStrong" color={colors.subtle} accessibilityLiveRegion={besideReadOut()} testID="event-cancel-status">
           {cancelling.running?.line ?? cancelling.done}
         </Text>
       ) : null}
@@ -496,11 +500,14 @@ function EventDate({
   );
 }
 
-const RepliesUnavailable = () => (
-  <Text variant="callout" color={colors.muted}>
-    Replies unavailable. Try again later.
-  </Text>
-);
+function RepliesUnavailable() {
+  const colors = useColors();
+  return (
+    <Text variant="callout" color={colors.muted}>
+      Replies unavailable. Try again later.
+    </Text>
+  );
+}
 
 const styles = StyleSheet.create({
   stack: { gap: space.lg },

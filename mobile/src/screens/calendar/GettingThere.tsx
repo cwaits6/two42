@@ -2,13 +2,15 @@ import { Linking, StyleSheet, View } from "react-native";
 
 import { CALL, CONTACT_LABEL, dialable, GETTING_THERE, shownFields, TEXT, type GettingThere as GettingThereRead } from "@/shared/gettingThere";
 import { formatPhone } from "@/shared/sanitize";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Text } from "@/ui/Text";
 
 /** Parking, entrance, accessibility and the contact on the day; nothing when the event has none of them. */
 export function GettingThere({ there }: { there: GettingThereRead | null }) {
+  const colors = useColors();
   const shown = shownFields(there);
   if (!shown) return null;
   const { texts, contact } = shown;

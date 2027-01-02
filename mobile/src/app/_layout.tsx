@@ -13,6 +13,7 @@ import { pendingLinks } from "@/shared/pendingLinks";
 import { useStore } from "@/shared/store";
 import { appearance } from "@/theme/appearanceChoice";
 import { ActionSheetHost } from "@/ui/ActionSheetHost";
+import { DialogHost } from "@/ui/DialogHost";
 import { useToolbarIconsLoaded } from "@/ui/Icon";
 import { forgetSharedFiles } from "@/ui/sharedFiles";
 import { useStackOptions } from "@/ui/stackOptions";
@@ -80,6 +81,7 @@ export default function RootLayout() {
         </Stack>
       </UpdateGate>
       <ActionSheetHost />
+      <DialogHost />
     </GestureHandlerRootView>
   );
 }

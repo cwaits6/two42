@@ -73,6 +73,41 @@ appId: app.two42.mobile
           visible: "Posting to .*"
           timeout: 30000
       - takeScreenshot: ${SHOT}-2-add-event
+      # Android asks for the day and then the time. Leaving at the time keeps the day as it was too.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "event-start"
+                direction: DOWN
+                timeout: 60000
+                visibilityPercentage: 100
+                centerElement: true
+            - copyTextFrom:
+                id: "event-start"
+            - evalScript: ${output.startWas = maestro.copiedText}
+            - tapOn:
+                id: "event-start"
+            - extendedWaitUntil:
+                visible: ".* 15, 20[0-9][0-9]"
+                timeout: 15000
+            - tapOn:
+                text: ".* 15, 20[0-9][0-9]"
+                index: 0
+            - tapOn: "(?i)ok"
+            - extendedWaitUntil:
+                notVisible: ".* 15, 20[0-9][0-9]"
+                timeout: 15000
+            - takeScreenshot: ${SHOT}-2-add-event-time
+            - back
+            - extendedWaitUntil:
+                notVisible: "(?i)ok"
+                timeout: 15000
+            - copyTextFrom:
+                id: "event-start"
+            - assertTrue: ${maestro.copiedText == output.startWas}
       - scrollUntilVisible:
           element:
             id: "event-repeats"
@@ -100,6 +135,21 @@ appId: app.two42.mobile
                 timeout: 60000
                 visibilityPercentage: 100
       - assertVisible: "Repeats weekly"
+      # Android's Back asks before it leaves a changed form, and Back again keeps the form.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+            - extendedWaitUntil:
+                visible: "Leave without saving."
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-2-add-event-back-asks
+            - back
+            - extendedWaitUntil:
+                notVisible: "Leave without saving."
+                timeout: 10000
+            - assertVisible: "Repeats weekly"
       # Scrolling down can carry the field under the header, which would take the tap.
       - scrollUntilVisible:
           element:

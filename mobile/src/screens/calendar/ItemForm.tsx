@@ -21,12 +21,16 @@ import {
   type ItemSignUp,
 } from "@/shared/eventItems";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Field } from "@/ui/Field";
+import { besideReadOut } from "@/ui/liveRegion";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Screen } from "@/ui/Screen";
 import { Segmented } from "@/ui/Segmented";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { stay, useFormBack } from "@/ui/useFormBack";
 
 import { curly } from "./curly";
 import { publishItemChange } from "./itemChanges";
@@ -99,6 +103,7 @@ function Header({
   /** Left out while the form can't be saved. */
   onDone?: () => void;
 }) {
+  useFormBack(busy ? stay : null);
   return (
     <>
       <Stack.Screen options={{ title: "", gestureEnabled: !busy }} />
@@ -137,6 +142,7 @@ function Fields({
   date: string;
   onClose: () => void;
 }) {
+  const colors = useColors();
   const item = plan.kind === "add" ? null : plan.item;
   const [name, setName] = useState(item?.name ?? "");
   const [needed, setNeeded] = useState(String(item?.needed ?? ITEM_NEEDED_MIN));
@@ -146,6 +152,7 @@ function Fields({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const saving = useRef(false);
+  useReadOutOnAndroid(failure && curly(failure));
 
   const hasName = plan.kind === "add" || plan.kind === "edit";
   const hasNeeded = hasName && plan.isHost;
@@ -270,7 +277,7 @@ function Fields({
           testID="item-note"
         />
       ) : null}
-      <View accessibilityLiveRegion="polite">
+      <View accessibilityLiveRegion={besideReadOut()}>
         {failure ? (
           <Text variant="callout" color={colors.danger} accessibilityRole="alert" testID="item-form-failure">
             {curly(failure)}

@@ -1,10 +1,11 @@
 import { DateTime } from "luxon";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { NO_DATE } from "@/shared/copyEvent";
 import { isoToLocalInput, localToUTCISO } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import DatePicker from "@/ui/DatePicker";
@@ -43,6 +44,7 @@ export function ChooseDay({
   disabled: boolean;
   testID: string;
 }) {
+  const colors = useColors();
   const today = DateTime.now().setZone(zone).startOf("day");
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<DateTime>(today);
@@ -80,16 +82,18 @@ export function ChooseDay({
       {open && !disabled ? (
         <View style={styles.month} testID={`${testID}-month`}>
           <PeriodNav title={month.title} unit="month" onStep={(by) => setAnchor(step(anchor, "month", by))} onToday={() => setAnchor(today)} />
-          <DayGrid
-            days={month.days}
-            counts={NO_COUNTS}
-            selectedKey=""
-            today={today}
-            onSelect={onDay}
-            month={anchor.month}
-            markColor={colors.clay}
-            labelOf={dayLabel}
-          />
+          <View style={Platform.OS === "android" && styles.days}>
+            <DayGrid
+              days={month.days}
+              counts={NO_COUNTS}
+              selectedKey=""
+              today={today}
+              onSelect={onDay}
+              month={anchor.month}
+              markColor={colors.clay}
+              labelOf={dayLabel}
+            />
+          </View>
         </View>
       ) : null}
     </>
@@ -101,4 +105,6 @@ const styles = StyleSheet.create({
   controls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
   // Out into the card's padding, so seven days stay wide enough to tap.
   month: { gap: space.sm, marginHorizontal: -space.sm },
+  // To the card's edge and a little over it: seven 48 dp days take 336 of a 360 dp window.
+  days: { marginHorizontal: -space.md },
 });

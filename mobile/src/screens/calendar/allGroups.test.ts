@@ -54,6 +54,7 @@ describe("a day's dot", () => {
         ["2099-03-03", []],
       ]),
       [a, b],
+      colors.clay,
     );
     expect(marks.get("2099-03-01")).toBe(a.color);
     expect(marks.get("2099-03-02")).toBe(colors.clay);

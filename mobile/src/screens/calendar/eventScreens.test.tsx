@@ -45,6 +45,7 @@ jest.mock("expo-router", () => {
     useNavigation: () => ({ setOptions: jest.fn(), isFocused: () => mockFocused }),
     useLocalSearchParams: () => ({ groupId: "g1" }),
     useIsFocused: () => true,
+    useFocusEffect: () => undefined,
   };
 });
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));

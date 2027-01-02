@@ -1,9 +1,9 @@
 import { requestCalendarPermissions } from "expo-calendar";
-import { Alert } from "react-native";
 
 import type { Event } from "@/data/types";
 import { logWarn } from "@/log";
 import { meetingEndMs } from "@/shared/meetings";
+import { showDialog } from "@/ui/dialog";
 
 import { openEventForm, sayCalendarAccessOff } from "./calendar/phoneCalendar";
 
@@ -12,7 +12,7 @@ export async function addToCalendar(event: Event): Promise<void> {
   try {
     const { granted } = await requestCalendarPermissions(true);
     if (!granted) {
-      sayCalendarAccessOff();
+      sayCalendarAccessOff(showDialog);
       return;
     }
     await openEventForm({
@@ -25,6 +25,6 @@ export async function addToCalendar(event: Event): Promise<void> {
     });
   } catch (error) {
     logWarn("Add to calendar failed", error, { route: "/g/[groupId]/calendar/[id]", ids: { event: event.id } });
-    Alert.alert("Couldn’t open your calendar", "Try again.");
+    showDialog("Couldn’t open your calendar", "Try again.");
   }
 }

@@ -94,6 +94,29 @@ appId: app.two42.mobile
           visible: "Leave without sending\\?"
           timeout: 10000
       - tapOn: "Keep editing"
+      # The phone's Back asks the same once the keyboard is down, and Back again keeps the message.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - extendedWaitUntil:
+                notVisible: "Leave without sending\\?"
+                timeout: 10000
+            # The label over the field being typed in; a tap on it closes the keyboard.
+            - tapOn:
+                text: "Message"
+                index: 0
+            - runFlow: steps/keyboard-closed.yaml
+            - back
+            - extendedWaitUntil:
+                visible: "Leave without sending\\?"
+                timeout: 10000
+            - takeScreenshot: ${SHOT}-3b-back-asks
+            - back
+            - extendedWaitUntil:
+                notVisible: "Leave without sending\\?"
+                timeout: 10000
+            - assertVisible: "Bring a hat and water."
       - tapOn: "Send to .* people"
       - extendedWaitUntil:
           visible:

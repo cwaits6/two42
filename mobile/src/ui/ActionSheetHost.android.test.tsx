@@ -14,7 +14,8 @@ let mockHost: { colorScheme: string; colorOverrides: Record<string, string> };
 
 jest.mock("@expo/ui/jetpack-compose/modifiers", () => {
   const named = (name: string) => (value: unknown) => ({ name, value });
-  return Object.fromEntries(["clickable", "defaultMinSize", "fillMaxWidth", "padding", "verticalScroll"].map((name) => [name, named(name)]));
+  const selectable = (selected: boolean, onPress: () => void, role: string) => ({ name: "selectable", value: { selected, onPress, role } });
+  return Object.fromEntries([["selectable", selectable], ...["clickable", "defaultMinSize", "fillMaxWidth", "padding", "verticalScroll", "weight"].map((name) => [name, named(name)])]);
 });
 jest.mock("@expo/ui/jetpack-compose", () => {
   const { createElement, useImperativeHandle } = jest.requireActual("react");
@@ -32,12 +33,20 @@ jest.mock("@expo/ui/jetpack-compose", () => {
     },
     Column: ({ children, modifiers }: { children: unknown; modifiers: MockModifier[] }) =>
       createElement(View, { testID: "content", scrolls: modifiers.some(({ name }) => name === "verticalScroll") }, children),
-    Row: ({ children, modifiers }: { children: unknown; modifiers: MockModifier[] }) =>
-      createElement(
+    Row: ({ children, modifiers }: { children: unknown; modifiers: MockModifier[] }) => {
+      const choice = of(modifiers, "selectable") as { selected: boolean; onPress: () => void; role: string } | undefined;
+      return createElement(
         Pressable,
-        { testID: "choice", onPress: of(modifiers, "clickable"), style: of(modifiers, "defaultMinSize") },
+        {
+          testID: "choice",
+          onPress: choice?.onPress ?? of(modifiers, "clickable"),
+          style: of(modifiers, "defaultMinSize"),
+          chosen: choice && { selected: choice.selected, role: choice.role },
+        },
         children,
-      ),
+      );
+    },
+    Icon: ({ tint, size }: { tint: string; size: number }) => createElement(View, { testID: "check", style: { color: tint, width: size } }),
     Text: ({ children, color }: { children: unknown; color: string }) => createElement(Text, { style: { color } }, children),
   };
 });
@@ -95,6 +104,24 @@ describe("ActionSheetHost on Android", () => {
     await act(async () => mockSheet.onDismissRequest());
     expect(chosen.mock.calls).toEqual([[1]]);
     expect(screen.queryByTestId("sheet")).toBeNull();
+  });
+
+  it("marks the choice in force with a check, and to TalkBack", async () => {
+    const chosen = jest.fn();
+    await open({ options: ["8:00 AM", "9:00 AM", "10:00 AM", "Cancel"], cancelButtonIndex: 3, selectedIndex: 1 }, chosen);
+    const rows = screen.getAllByTestId("choice");
+    const [no, yes] = [false, true].map((selected) => ({ selected, role: "radioButton" }));
+    expect(rows.map((row) => row.props.chosen)).toEqual([no, yes, no, undefined]);
+    expect(rows.map((row) => row.queryAll((inner) => inner.props.testID === "check").length)).toEqual([0, 1, 0, 0]);
+    expect(screen.getByTestId("check")).toHaveStyle({ color: palette.light.clayText });
+    await fireEvent.press(screen.getByText("10:00 AM"));
+    expect(chosen.mock.calls).toEqual([[2]]);
+  });
+
+  it("marks nothing on a list of actions", async () => {
+    await open({ options: ["Edit", "Delete", "Cancel"], cancelButtonIndex: 2 }, jest.fn());
+    expect(screen.getAllByTestId("choice").map((row) => row.props.chosen)).toEqual([undefined, undefined, undefined]);
+    expect(screen.queryByTestId("check")).toBeNull();
   });
 
   it.each(["light", "dark"] as const)("draws in the app's own colors in %s", async (scheme) => {

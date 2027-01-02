@@ -1,7 +1,9 @@
 import { Icon } from "@/ui/Icon";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { colors, MIN_TARGET, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { MIN_TARGET, radius, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { adaptiveRowStyle, adaptiveText, useStacked } from "@/ui/AdaptiveRow";
 import { Text } from "@/ui/Text";
 
@@ -15,6 +17,8 @@ export function NoticeCard<Open = HomeOpen>({
   notice: Pick<HomeNotice, "kind" | "title" | "detail"> & { open: Open };
   onOpen: (open: Open) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const stacked = useStacked();
   return (
     <Pressable
@@ -38,16 +42,18 @@ export function NoticeCard<Open = HomeOpen>({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    minHeight: MIN_TARGET,
-    gap: space.md,
-    padding: space.lg,
-    borderRadius: radius.lg,
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: colors.marigold,
-  },
-  pressed: { opacity: 0.7 },
-  text: { ...adaptiveText, gap: 2 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    card: {
+      minHeight: MIN_TARGET,
+      gap: space.md,
+      padding: space.lg,
+      borderRadius: radius.lg,
+      backgroundColor: colors.panel,
+      borderWidth: 1,
+      borderColor: colors.marigold,
+    },
+    pressed: { opacity: 0.7 },
+    text: { ...adaptiveText, gap: 2 },
+  }),
+);

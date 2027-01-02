@@ -6,7 +6,9 @@ import { backend } from "@/services";
 import { announcementParagraphs } from "@/shared/announcementText";
 import { useLoad } from "@/shared/useLoad";
 import { formatInZone } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
 
@@ -21,6 +23,8 @@ export function AnnouncementBody({
   zone: string;
   groupName?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const date = formatInZone(announcement.published_at ?? announcement.created_at, zone, {
     month: "long",
     day: "numeric",
@@ -62,7 +66,9 @@ export function AnnouncementDetail({ id, namesGroup = false }: { id: string; nam
   return <AnnouncementBody announcement={state.data} zone={viewer.timeZone} groupName={namesGroup ? group.name : undefined} />;
 }
 
-const styles = StyleSheet.create({
-  body: { gap: space.md },
-  quote: { borderLeftWidth: 3, borderLeftColor: colors.clayTint, paddingLeft: space.md },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    body: { gap: space.md },
+    quote: { borderLeftWidth: 3, borderLeftColor: colors.clayTint, paddingLeft: space.md },
+  }),
+);
