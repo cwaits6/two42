@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.44.0](https://github.com/cwaits6/two42/compare/v0.43.1...v0.44.0) (2027-01-02)
+
+
+### Features
+
+* **mobile:** invite or link a member without an account in the phone app ([#1614](https://github.com/cwaits6/two42/issues/1614)) ([956d4ba](https://github.com/cwaits6/two42/commit/956d4bab4a4536f45c5cd9f0aa483ffe1c841afb))
+* **mobile:** put someone on a serving date in the phone app ([#1613](https://github.com/cwaits6/two42/issues/1613)) ([e56d511](https://github.com/cwaits6/two42/commit/e56d51117fe00f268b903df47ba7f59fb71411ec))
+* **mobile:** review reports, finish church settings and change household photos in the phone app ([#1633](https://github.com/cwaits6/two42/issues/1633)) ([a42c7f6](https://github.com/cwaits6/two42/commit/a42c7f663cebd4055b7055ed5b9235dc39ef1c0d))
+* **mobile:** share, add to calendar, pay with Venmo and pick photos on Android ([#1590](https://github.com/cwaits6/two42/issues/1590)) ([9da1233](https://github.com/cwaits6/two42/commit/9da1233760ebda6d60886386684b2cc57b5bd030))
+* **supper-club:** delete a Supper club rotation at any stage ([#1634](https://github.com/cwaits6/two42/issues/1634)) ([4e1cb0d](https://github.com/cwaits6/two42/commit/4e1cb0ddd2ad8574c76e2f5ea70df26e3b8f496a))
+
+
+### Bug Fixes
+
+* **messages:** link the iPhone beta from the Messages page and show the page's points with icons ([#1637](https://github.com/cwaits6/two42/issues/1637)) ([fed5dba](https://github.com/cwaits6/two42/commit/fed5dba932311d4d57e8b0e5a8db149145cbb102))
+
 ## [0.43.1](https://github.com/cwaits6/two42/compare/v0.43.0...v0.43.1) (2026-12-31)
 
 
