@@ -141,6 +141,14 @@ it.each(["example.com", "javascript:alert(1)", "ftp://example.test", "", "  "])(
   expect(saved()[0].content).toEqual([{ type: "text", text: "map", styles: {} }]);
 });
 
+it("keeps a tap that misses its controls, so the keyboard stays open", async () => {
+  await open("<p>see the map</p>");
+  expect(screen.getByTestId("format-controls").props.onStartShouldSetResponder()).toBe(true);
+  await select(1, 8, 11);
+  await press("Create link");
+  expect(screen.getByTestId("link-panel").props.onStartShouldSetResponder()).toBe(true);
+});
+
 it("keeps an unsafe link already there until it is edited or removed", async () => {
   await open('<p>old <a href="example.com">site</a></p>');
   await select(1, 6);

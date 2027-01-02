@@ -81,9 +81,27 @@ appId: app.two42.mobile
     timeout: 10000
 - tapOn: "Indent"
 - takeScreenshot: ${SHOT}-2-list
-# A double tap selects a word, which Create link needs.
-- doubleTapOn:
+# The controls move to the block a tap puts the cursor in, so the double tap waits
+# for them. Only the item under another can be moved out.
+- tapOn:
     id: "announcement-content-2"
+- extendedWaitUntil:
+    visible:
+      text: "Outdent"
+      enabled: false
+    timeout: 10000
+# A double tap selects a word, which Create link needs. The phone can take it for two taps.
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        text: "Create link"
+        enabled: true
+    commands:
+      - doubleTapOn:
+          id: "announcement-content-2"
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible:
       text: "Create link"
@@ -153,15 +171,33 @@ appId: app.two42.mobile
       id: "format-kind"
       text: "Heading 2"
     timeout: 10000
-- doubleTapOn:
+- tapOn:
     id: "announcement-content-2"
+- extendedWaitUntil:
+    visible:
+      id: "format-kind"
+      text: "Bullet List"
+    timeout: 10000
+- repeat:
+    times: 3
+    while:
+      notVisible: "Edit link"
+    commands:
+      - doubleTapOn:
+          id: "announcement-content-2"
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible: "Edit link"
     timeout: 10000
-- assertVisible:
-    id: "format-kind"
-    text: "Bullet List"
-- tapOn: "Cancel"
+# The first tap outside the phone's own Copy and Paste menu may only close it.
+- repeat:
+    times: 3
+    while:
+      visible:
+        id: "announcement-title"
+    commands:
+      - tapOn: "Cancel"
 - extendedWaitUntil:
     notVisible:
       id: "announcement-title"

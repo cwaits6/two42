@@ -39,6 +39,9 @@ export type FormatControl = {
   onPress: () => void;
 };
 
+/** A tap on a gap or on a control that is off stays in the bar: the page would close the keyboard for it. */
+const keepsTaps = () => true;
+
 // The page's, the card's and the content box's padding on both sides.
 const AROUND = 2 * (space.lg + space.lg + space.md);
 
@@ -72,7 +75,7 @@ export function FormatControls({
     });
 
   return (
-    <View style={styles.bar} testID="format-controls">
+    <View style={styles.bar} onStartShouldSetResponder={keepsTaps} testID="format-controls">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={kindName(block)}
@@ -139,7 +142,7 @@ export function LinkPanel({
   const colors = useColors();
   const styles = useStyles();
   return (
-    <View style={styles.bar} testID="link-panel">
+    <View style={styles.bar} onStartShouldSetResponder={keepsTaps} testID="link-panel">
       <Field
         ref={inputRef}
         label="Link address"
