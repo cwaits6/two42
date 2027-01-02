@@ -175,6 +175,13 @@ const following = (block: EditorBlock, runs: Run[]): EditorBlock => ({
   runs,
 });
 
+/** Gives a block a new key, and with it a new text box that shows what the block holds. */
+function renew({ blocks, selection }: Edit, key: string): Edit {
+  const renewed = newKey();
+  const named = <T extends { key: string }>(was: T): T => (was.key === key ? { ...was, key: renewed } : was);
+  return { blocks: blocks.map(named), selection: named(selection) };
+}
+
 /**
  * The text box of a block now holds `text`. Each new line in what was typed or
  * pasted starts a block of its own.
@@ -188,17 +195,10 @@ export function changeText(blocks: readonly EditorBlock[], key: string, text: st
   const at = selection?.key === key ? selection : null;
   const change = textChange(before, text, at);
   const style = typedStyle(block.runs, change.from, change.to, next?.at === change.from ? next.style : null);
-  // A text box that took a new line shows it, so its block needs a new key, and with it a new box.
-  const renewed = newKey();
+  // A text box that took a new line shows it, so its block needs a new one.
   if (/^(?:\r\n|\r|\n)$/.test(change.text)) {
     const split = splitBlock(blocks, { key, start: change.from, end: change.to });
-    const at = (was: string) => (was === key ? renewed : was);
-    return (
-      split && {
-        blocks: split.blocks.map((b) => ({ ...b, key: at(b.key) })),
-        selection: { ...split.selection, key: at(split.selection.key) },
-      }
-    );
+    return split && renew(split, key);
   }
   const lines = change.text.split(/\r\n|\r|\n/);
   const head = sliceRuns(block.runs, 0, change.from);
@@ -211,13 +211,59 @@ export function changeText(blocks: readonly EditorBlock[], key: string, text: st
       selection: { key, start: caret, end: caret },
     };
   }
-  const first = { ...block, key: renewed, runs: joinRuns([...head, typed(lines[0])]) };
+  const first = { ...block, key: newKey(), runs: joinRuns([...head, typed(lines[0])]) };
   const made = [first];
   for (const line of lines.slice(1)) made.push(following(made[made.length - 1], joinRuns([typed(line)])));
   const last = made[made.length - 1];
   const caret = blockText(last).length;
   last.runs = joinRuns([...last.runs, ...tail]);
   return { blocks: replaceAt(blocks, index, ...made), selection: { key: last.key, start: caret, end: caret } };
+}
+
+/** A text box the cursor is on its way out of: the text it last showed, and the cursor in it. */
+export type LeftBox = { key: string; text: string; start: number; end: number };
+
+/**
+ * A text box the cursor is on its way out of now holds `text`. What was typed in
+ * it goes where the cursor went, and the block it belongs to, if it is still
+ * there, gets a new text box without it.
+ */
+export function changeLeft(
+  blocks: readonly EditorBlock[],
+  left: LeftBox,
+  text: string,
+  selection: Selection,
+  next: NextTyped | null,
+): { edit: Edit; left: LeftBox } | null {
+  const kept = blocks[indexOfKey(blocks, left.key)];
+  const keptText = kept && blockText(kept);
+  if (text === left.text || text === keptText) return null;
+  let cursor: { start: number; end: number } = left;
+  let change = textChange(left.text, text, cursor);
+  if (keptText !== undefined) {
+    // By now it may show only what stayed in the block, which makes this the smaller change.
+    const end = keptText.length;
+    const shorter = textChange(keptText, text, { start: end, end });
+    const size = ({ from, to, text: typed }: typeof change) => to - from + typed.length;
+    if (size(shorter) < size(change)) [cursor, change] = [{ start: end, end }, shorter];
+  }
+  const place = (index: number) => selection.start + (index <= cursor.start ? index - cursor.start : Math.max(0, index - cursor.end));
+  const from = place(change.from);
+  const to = place(change.to);
+  const typedTo = change.from + change.text.length;
+  const answer = (edit: Edit, caret = typedTo) => ({ edit: renew(edit, left.key), left: { key: left.key, text, start: caret, end: caret } });
+
+  if (from >= 0) {
+    const was = blockText(blocks[indexOfKey(blocks, selection.key)]);
+    const now = was.slice(0, from) + change.text + was.slice(to);
+    return answer(changeText(blocks, selection.key, now, { key: selection.key, start: from, end: to }, next) ?? { blocks: [...blocks], selection });
+  }
+  // Backspace straight after the cursor moved on.
+  if (!change.text && selection.start === 0) return answer(joinAbove(blocks, selection.key) ?? { blocks: [...blocks], selection });
+  // Autocorrect of a word that stayed behind.
+  if (keptText === undefined || change.to > keptText.length) return null;
+  const corrected = changeText(blocks, left.key, keptText.slice(0, change.from) + change.text + keptText.slice(change.to), null, null);
+  return corrected && answer({ blocks: corrected.blocks, selection }, cursor.start + typedTo - change.to);
 }
 
 /** Enter: splits the block at the cursor. On an empty list item it leaves the list. */

@@ -455,6 +455,12 @@ Deno.test("an announcement stored as HTML shows the same formatting, never its o
   assert(!/onclick|onerror|alert|<script|<img|class=/.test(announced(older).html));
 });
 
+Deno.test("numbered lists straight after each other in HTML keep their own numbers in the email", () => {
+  const lists = (html: string) => [...announcedBody(html).matchAll(/<ol.*?<\/ol>/g)].map(([list]) => list);
+  assertEquals(lists('<ol><li>a</li></ol><ol start="5"><li>b</li></ol>'), ["<ol><li>a</li></ol>", '<ol start="5"><li>b</li></ol>']);
+  assertEquals(lists("<ol><li>a</li><li>b</li></ol><p></p><ol><li>c</li></ol>"), ["<ol><li>a</li><li>b</li></ol>", "<ol><li>c</li></ol>"]);
+});
+
 Deno.test("an announcement with nothing in it has no content box", () => {
   for (const content of ["", "[]", JSON.stringify([{ type: "paragraph", content: [], children: [] }])]) {
     assert(!announced(content).html.includes("background-color:#F3E7D9"));

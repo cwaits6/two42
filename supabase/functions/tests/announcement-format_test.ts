@@ -70,7 +70,7 @@ Deno.test("HTML keeps headings, lists, quotes, links and styles", () => {
 
 Deno.test("HTML lists nest and number however they are written", () => {
   assertEquals(read('<ol start="5"><li>a<ul><li>b</li></ul></li><li>c</li></ol><ol><li value="9">d</li><li value="3">e</li></ol>'), [
-    "#5 a", "  - b", "# c", "#9 d", "# e",
+    "#5 a", "  - b", "# c", "p ", "#9 d", "# e",
   ]);
   // A list placed straight inside a list, and items whose closing tags are left out.
   assertEquals(read("<ul><li>a</li><ul><li>b</li></ul><li>c</li></ul>"), ["- a", "  - b", "- c"]);
@@ -138,6 +138,26 @@ Deno.test("numbers run on through nested blocks and start again after another ki
     4, 1, 2, 5, 1, "-", 1,
   ]);
   assertEquals(numbers('<ol start="0"><li>a</li><li>b</li></ol>'), [0, 1]);
+});
+
+Deno.test("a numbered list straight after another in HTML keeps its own numbers, and still does once stored as blocks", () => {
+  const cases: [string, (number | "-")[]][] = [
+    ['<ol><li>a</li></ol><ol start="5"><li>b</li><li>c</li></ol>', [1, "-", 5, 6]],
+    ["<ol><li>a</li><li>b</li></ol><p></p><ol><li>c</li></ol>", [1, 2, "-", 1]],
+    ["<ol><li>a<ul><li>n</li></ul></li></ol>\n<ol><li>b</li></ol>", [1, "-", "-", 1]],
+    ['<ul><li>x<ol><li>a</li></ol><ol start="3"><li>b</li></ol></li></ul>', ["-", 1, "-", 3]],
+    ["<ol><li>a</li></ol><p><br></p><ol><li>b</li></ol>", [1, "-", 1]],
+    ["<ol><li>a</li></ol><ul><li>b</li></ul><ol></ol>", [1, "-"]],
+  ];
+  for (const [html, expected] of cases) {
+    const blocks = readContent(html);
+    for (const read of [blocks, readContent(JSON.stringify(storedBlocks(blocks)))]) {
+      assertEquals(numberOf(read).map((n) => n ?? "-"), expected, html);
+    }
+  }
+  // The website's editor counts on through a number set partway, so stored blocks do too.
+  const going = stored({ type: "numberedListItem", content: "a" }, { type: "numberedListItem", props: { start: 5 }, content: "b" });
+  assertEquals(numberOf(readContent(going)), [1, 2]);
 });
 
 Deno.test("blank lines show between blocks and not around them", () => {

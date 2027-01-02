@@ -11,6 +11,7 @@ import {
   canCreateLink,
   canIndent,
   canOutdent,
+  changeLeft,
   changeText,
   createLink,
   editLink,
@@ -26,6 +27,7 @@ import {
   touchesLink,
   type Edit,
   type EditorBlock,
+  type LeftBox,
   type NextStyle,
   type NextTyped,
   type Selection,
@@ -37,7 +39,10 @@ import { useKeyboardRoom } from "./keyboardRoom";
 
 export const LINK_UNSAFE = "Enter a link that starts with http://, https://, mailto: or tel:.";
 
-/** A Backspace this soon after a change is the one that made it, which Android can report last. */
+/**
+ * A Backspace and a change this close together are one key. Android can report the
+ * change first. An iPhone or iPad reports the key first, and calls a forward delete Backspace too.
+ */
 const SAME_KEY_MS = 40;
 const now = () => Date.now();
 
@@ -96,6 +101,9 @@ export function ContentEditor({
   const focusOn = useRef<Selection | null>(null);
   const addressInput = useRef<TextInputInstance>(null);
   const changedAt = useRef(0);
+  // Until the next text box has focus, keys still go to the one before it.
+  const left = useRef<LeftBox | null>(null);
+  const backspace = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const controlsView = useRef<ViewInstance>(null);
   const keepControlsInView = useKeyboardRoom(page, () => {
     const { blocks, selection } = latest.current;
@@ -125,8 +133,33 @@ export function ContentEditor({
     input?.setSelection(to.start, to.end);
   });
 
+  useEffect(() => () => clearTimeout(backspace.current?.timer), []);
+
+  /** Shows an edit made in a text box, which may move the cursor to another. */
+  function moveOn(edit: Edit | null) {
+    if (!edit) return;
+    const { blocks, selection } = latest.current;
+    if (!left.current && edit.selection.key !== selection.key) {
+      left.current = { ...selection, text: blockText(blocks.find(({ key }) => key === selection.key)!) };
+    }
+    apply(edit);
+  }
+
   function onChangeText(key: string, text: string) {
+    if (backspace.current) {
+      const block = latest.current.blocks.find((b) => b.key === key);
+      // Text went after the cursor, so the key was a forward delete.
+      settleBackspace(!!block && text.length < blockText(block).length);
+    }
     const { blocks, selection, next } = latest.current;
+    if (left.current?.key === key) {
+      const moved = changeLeft(blocks, left.current, text, selection, next);
+      if (!moved) return;
+      changedAt.current = now();
+      left.current = moved.left;
+      return apply(moved.edit);
+    }
+    left.current = null;
     const edit = changeText(blocks, key, text, selection, next);
     if (!edit) return;
     changedAt.current = now();
@@ -144,21 +177,36 @@ export function ContentEditor({
   }
 
   function onFocus(block: EditorBlock) {
+    if (left.current?.key !== block.key) left.current = null;
     if (latest.current.selection.key === block.key) return;
     update({ selection: cursors.current.get(block.key) ?? endOf(block), next: null });
   }
 
   function onBackspace(key: string) {
-    const { blocks, selection } = latest.current;
-    if (selection.key !== key || selection.start !== 0 || selection.end !== 0) return;
-    if (Platform.OS === "android" && now() - changedAt.current < SAME_KEY_MS) return;
-    const edit = joinAbove(blocks, key);
-    if (edit) apply(edit);
+    settleBackspace();
+    if (!atStart(key)) return;
+    if (Platform.OS !== "android") backspace.current = { key, timer: setTimeout(settleBackspace, SAME_KEY_MS) };
+    else if (now() - changedAt.current >= SAME_KEY_MS) moveOn(joinAbove(latest.current.blocks, key));
+  }
+
+  const atStart = (key: string) => {
+    const { selection } = latest.current;
+    return selection.key === key && selection.start === 0 && selection.end === 0;
+  };
+
+  /** Acts on a Backspace still waiting to be told from a forward delete, or drops it. */
+  function settleBackspace(drop = false) {
+    const waiting = backspace.current;
+    if (!waiting) return;
+    clearTimeout(waiting.timer);
+    backspace.current = null;
+    if (!drop && atStart(waiting.key)) moveOn(joinAbove(latest.current.blocks, waiting.key));
   }
 
   function onEnter(key: string) {
+    settleBackspace();
     const { blocks, selection } = latest.current;
-    if (selection.key === key) apply(splitBlock(blocks, selection));
+    if (selection.key === key || left.current?.key === key) moveOn(splitBlock(blocks, selection));
   }
 
   function onStyle(style: Style) {
@@ -191,6 +239,7 @@ export function ContentEditor({
 
   useImperativeHandle(ref, () => ({
     finish() {
+      settleBackspace();
       const { panel } = latest.current;
       if (panel && panel.address.trim() !== panel.opened.trim()) {
         const edit = confirmLink();

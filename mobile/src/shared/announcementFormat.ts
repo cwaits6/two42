@@ -334,8 +334,15 @@ function fromHtml(read: Token[]): FormattedBlock[] {
   // Nothing but the line breaks in it: a blank line.
   let breaks = false;
 
+  // Items with nothing between them are one list, so a blank line goes where a second one begins.
+  const partLists = (depth: number) => {
+    let above = out.length - 1;
+    while (above >= 0 && out[above].depth > depth) above--;
+    if (out[above]?.type === "numberedListItem" && out[above].depth === depth) out.push({ type: "paragraph", depth, runs: [] });
+  };
   const startItem = (item: Item): FormattedBlock => {
     const { list } = item;
+    if (!list.started && list.type === "numberedListItem") partLists(list.depth);
     const start = !list.started && list.type === "numberedListItem" && list.start !== undefined ? { start: list.start } : {};
     item.started = true;
     list.started = true;

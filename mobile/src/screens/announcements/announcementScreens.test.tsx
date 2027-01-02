@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Alert, TextInput } from "react-native";
 
 import Announcements from "@/app/(member)/g/[groupId]/(home)/announcements/index";
 import type { ManagedAnnouncement } from "@/data/types";
 import { backend } from "@/services";
+import { showActionSheet } from "@/ui/actionSheet";
 
 import { AnnouncementForm } from "./AnnouncementForm";
 import { announcementSession } from "./announcementSession";
@@ -44,6 +45,7 @@ jest.mock("expo-router", () => {
     useIsFocused: () => true,
   };
 });
+jest.mock("@/ui/actionSheet", () => ({ showActionSheet: jest.fn() }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("@expo/ui/community/datetime-picker", () => {
   const { View } = jest.requireActual("react-native");
@@ -330,6 +332,25 @@ describe("Edit announcement", () => {
     await fireEvent.press(screen.getByLabelText("Publish announcement"));
     await waitFor(() => expect(api.saveAnnouncement).toHaveBeenCalled());
     expect(api.saveAnnouncement.mock.calls[0][3]).not.toHaveProperty("content");
+  });
+
+  it.each([
+    ["makes a word italic", "Italic", { type: "paragraph", content: [{ text: "Books", styles: { italic: true } }] }],
+    ["makes a word bold", "Bold", { type: "paragraph", content: [{ text: "Books", styles: { bold: true } }] }],
+    ["turns a paragraph into a list", "Bullet List", { type: "bulletListItem", content: [{ text: "Books", styles: {} }] }],
+  ])("sends the content when a leader only %s", async (_change, control, expected) => {
+    await render(<AnnouncementForm announcement={{ ...formatted, content: "<p>Books</p>" }} />);
+    const box = screen.getByTestId("announcement-content");
+    await fireEvent(box, "focus");
+    await fireEvent(box, "selectionChange", { nativeEvent: { selection: { start: 0, end: 5 } } });
+    if (control === "Bullet List") {
+      await fireEvent.press(screen.getByTestId("format-kind"));
+      const [{ options }, choose] = jest.mocked(showActionSheet).mock.lastCall!;
+      await act(async () => choose(options.indexOf(control)));
+    } else await fireEvent.press(screen.getByLabelText(control));
+    await fireEvent.press(screen.getByLabelText("Publish announcement"));
+    await waitFor(() => expect(api.saveAnnouncement).toHaveBeenCalled());
+    expect(JSON.parse(api.saveAnnouncement.mock.calls[0][3].content!)).toMatchObject([expected]);
   });
 
   it("stores a changed older announcement as the website's blocks, everything else in it kept", async () => {

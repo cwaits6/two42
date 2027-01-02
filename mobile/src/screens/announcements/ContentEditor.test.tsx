@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { createRef } from "react";
-import { StyleSheet, TextInput } from "react-native";
+import { Platform, StyleSheet, TextInput } from "react-native";
 
 import { showActionSheet } from "@/ui/actionSheet";
 
@@ -33,10 +33,19 @@ const pick = async (name: string) => {
 type Stored = { type: string; props?: object; content: { type: string; text?: string; href?: string; styles?: object; content?: Stored["content"] }[]; children: Stored[] };
 const saved = () => JSON.parse(documentContent(editor.current!.finish()!)) as Stored[];
 
+const texts = () => saved().map(({ content }) => content[0]?.text) as string[];
+const enter = () => fireEvent(box(), "submitEditing", { nativeEvent: {} });
+const pressBackspace = (n = 1) => fireEvent(box(n), "keyPress", { nativeEvent: { key: "Backspace" } });
+/** Longer than a key and the change it makes are apart. */
+const later = () => act(async () => jest.advanceTimersByTime(50));
+
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
   mockStacked.mockReturnValue(false);
 });
+
+afterEach(() => jest.useRealTimers());
 
 it("has every control by its name, and the cursor's block on the first", async () => {
   await open("<p>one</p>");
@@ -158,16 +167,77 @@ it("nests a list item and moves it back out", async () => {
 it("starts the next block on Enter and joins it back on Backspace at its start", async () => {
   await open("<ul><li>ab</li></ul>");
   await select(1, 1);
-  await fireEvent(box(), "submitEditing", { nativeEvent: { text: "ab" } });
+  await enter();
   expect(saved().map(({ content }) => content[0].text)).toEqual(["a", "b"]);
-  const backspace = () => fireEvent(box(2), "keyPress", { nativeEvent: { key: "Backspace" } });
+  const backspace = async (n = 2) => {
+    await pressBackspace(n);
+    await later();
+  };
   await backspace();
   expect(saved().map(({ type }) => type)).toEqual(["bulletListItem", "paragraph"]);
   await backspace();
   expect(saved()).toHaveLength(1);
   expect(setSelection).toHaveBeenLastCalledWith(1, 1);
-  await fireEvent(box(), "keyPress", { nativeEvent: { key: "Backspace" } });
+  await backspace(1);
   expect(saved()).toHaveLength(1);
+});
+
+it("puts what is typed before the next block has focus in that block", async () => {
+  await open("<p>Hello world</p>");
+  await select(1, 5);
+  const old = box();
+  await enter();
+  await fireEvent.changeText(old, "Hellox world");
+  expect(texts()).toEqual(["Hello", "x world"]);
+  expect(setSelection).toHaveBeenLastCalledWith(1, 1);
+  await fireEvent(box(2), "focus");
+  await fireEvent.changeText(box(), "Hello!");
+  expect(texts()).toEqual(["Hello!", "x world"]);
+});
+
+it("takes a second Enter before the next block has focus", async () => {
+  await open("<p>ab</p>");
+  await select(1, 1);
+  const old = box();
+  await enter();
+  await fireEvent(old, "submitEditing", { nativeEvent: {} });
+  expect(texts()).toEqual(["a", undefined, "b"]);
+});
+
+it("deletes forward at a block's start without changing the block, though an iPad calls the key Backspace", async () => {
+  await open("<p>a</p><h2>bcd</h2>");
+  await select(2, 0);
+  await pressBackspace(2);
+  await fireEvent.changeText(box(2), "cd");
+  await later();
+  expect(saved()).toMatchObject([{ type: "paragraph" }, { type: "heading", content: [{ text: "cd" }] }]);
+});
+
+it("acts on a Backspace at once when typing or a save follows it", async () => {
+  await open("<p>a</p><h2>b</h2>");
+  await select(2, 0);
+  await pressBackspace(2);
+  await fireEvent.changeText(box(2), "xb");
+  expect(saved()).toMatchObject([{ type: "paragraph" }, { type: "paragraph", content: [{ text: "xb" }] }]);
+  await select(2, 0);
+  await pressBackspace(2);
+  let content: string[] = [];
+  await act(async () => void (content = texts()));
+  expect(content).toEqual(["axb"]);
+});
+
+it("ignores a Backspace Android reports just after the letter it deleted", async () => {
+  const android = jest.replaceProperty(Platform, "OS", "android");
+  await open("<h2>ab</h2>");
+  await select(1, 1);
+  await fireEvent(box(), "selectionChange", { nativeEvent: { selection: { start: 0, end: 0 } } });
+  await fireEvent.changeText(box(), "b");
+  await pressBackspace();
+  expect(saved()).toMatchObject([{ type: "heading", content: [{ text: "b" }] }]);
+  await later();
+  await pressBackspace();
+  expect(saved()).toMatchObject([{ type: "paragraph", content: [{ text: "b" }] }]);
+  android.restore();
 });
 
 it("shows styled text, and numbers from where the list starts", async () => {

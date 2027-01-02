@@ -97,4 +97,11 @@ describe("an older announcement the app saves", () => {
     expect(words('[data-content-type="numberedListItem"] ~ .bn-block-group [data-content-type="bulletListItem"]')).toEqual(["d"]);
     expect(words("blockquote")).toEqual(["q"]);
   });
+
+  it("starts each of two adjoining numbered lists at its own number on the website", () => {
+    const written = storedBlocks(readContent('<ol><li>a</li><li>b</li></ol><ol start="5"><li>c</li></ol><ol><li>d</li></ol>'));
+    const page = new DOMParser().parseFromString(renderBlocksToFullHTML(written as CuratedPartialBlock[]), "text/html");
+    const numbers = [...page.querySelectorAll('[data-content-type="numberedListItem"]')].map((el) => el.getAttribute("data-index"));
+    expect(numbers).toEqual(["1", "2", "5", "1"]);
+  });
 });
