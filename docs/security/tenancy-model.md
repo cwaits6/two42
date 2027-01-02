@@ -1200,9 +1200,14 @@ Home's next-supper card reads all of this on the cookie client, so it shows
 only what the Supper club page would. Deleting a rotation date goes through a
 route that reads who to email on the service client, scoped to the caller's
 org, before the delete takes the suppers and seats, and sends only after the
-cookie client's delete passes row security.
+cookie client's delete passes row security. Deleting a whole rotation goes
+through `supper_rotation_delete()` instead, which reads who to tell and
+deletes in one transaction, so nobody signs up between the two untold; the
+row policy still lets a holder of the permission delete a draft directly, as
+installed app versions do, and nothing later.
 Proofs: `supabase/tests/supper_club_suite.sql`
-for every viewer, and `e2e/supper-club.spec.ts` for what a guest, an unseated
+for every viewer, `supabase/tests/supper_rotation_delete_suite.sql` for who
+may delete a rotation, who is told and what goes, and `e2e/supper-club.spec.ts` for what a guest, an unseated
 member and someone outside the group see, on the Supper club page and on Home.
 
 ### Group invite links

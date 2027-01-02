@@ -6870,6 +6870,9 @@ isOneToOne: false
 "supper_rotation_dates_replace":
 { Args: { "_rotation_id": string,"_starts_at": (string)[] }; Returns: number
                            },
+"supper_rotation_delete":
+{ Args: { "_rotation_id": string,"_status": string }; Returns: Json
+                           },
 "supper_seat_signatures":
 { Args: { "_org_id": string,"_rotation_id": string }; Returns: Json
                            },

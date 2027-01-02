@@ -670,6 +670,32 @@ ${button(opts.pageUrl, "View my table", opts.accent)}`,
   };
 }
 
+/** A whole rotation was deleted. `notice` is why this person hears; the heading is the title rotationOffPush() gives them. */
+export function rotationOffEmail(opts: {
+  orgName: string;
+  accent: string;
+  name: string | null;
+  rotationTitle: string;
+  notice: "signed_up" | "supper" | "waiting";
+  pageUrl: string;
+}): RenderedEmail {
+  const off = `${greeting(opts.name)} ${strong(opts.rotationTitle)} won&#39;t go ahead`;
+  const body = {
+    signed_up: `${off}. Your sign-up has been deleted, and there is nothing you need to do.`,
+    supper: `${off}, so your suppers still to come are off.`,
+    waiting: `${off}, so you&#39;re no longer waiting for a table. There is nothing you need to do.`,
+  }[opts.notice];
+  return {
+    subject: `${opts.rotationTitle} is off`,
+    html: emailLayout(
+      opts.orgName,
+      `${heading(opts.notice === "supper" ? "Your suppers are off" : "Supper club is off")}
+${paragraph(body)}
+${button(opts.pageUrl, "View Supper club", opts.accent)}`,
+    ),
+  };
+}
+
 /** One paragraph of an announcement body, as announcement-text.ts reads it. */
 export interface AnnouncementParagraph {
   kind: "text" | "heading" | "bullet" | "quote";

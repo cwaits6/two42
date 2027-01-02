@@ -5,6 +5,7 @@
 # a serving date. The church admin leads that group and is on no team and at
 # no table; the leader's group has no teams and a rotation taking sign-ups.
 # The leader reads About hosting in the sign-up form. Both open the rotation: the leader its Move date sheet, the church admin its tables.
+# Both open Delete rotation and cancel it; the leader then deletes the rotation, last.
 appId: app.two42.mobile
 ---
 - runFlow:
@@ -172,10 +173,57 @@ appId: app.two42.mobile
           timeout: 30000
       - takeScreenshot: ${SHOT}-8-move-date
       - tapOn: "Cancel"
+      - extendedWaitUntil:
+          notVisible: "Choose the new date and time."
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "Rotation actions"
+          timeout: 30000
+      - tapOn: "Rotation actions"
+      - extendedWaitUntil:
+          visible: "Delete rotation"
+          timeout: 10000
+      - tapOn: "Delete rotation"
+      - extendedWaitUntil:
+          visible: "Delete this rotation\\?"
+          timeout: 10000
+      - assertVisible: "Nobody has signed up. Its dates go with it, and nobody is told. This can.t be undone."
+      - takeScreenshot: ${SHOT}-9-delete-rotation
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          notVisible: "Delete this rotation\\?"
+          timeout: 10000
+      - tapOn: "Rotation actions"
+      - extendedWaitUntil:
+          visible: "Delete rotation"
+          timeout: 10000
+      - tapOn: "Delete rotation"
+      - extendedWaitUntil:
+          visible: "Delete this rotation\\?"
+          timeout: 10000
+      - tapOn: "Delete rotation"
+      - extendedWaitUntil:
+          visible: "Rotation deleted."
+          timeout: 30000
+      - takeScreenshot: ${SHOT}-10-rotation-deleted
 - runFlow:
     when:
       true: ${ROLE == 'admin'}
     commands:
+      - tapOn: "Rotation actions"
+      - extendedWaitUntil:
+          visible: "Delete rotation"
+          timeout: 10000
+      - tapOn: "Delete rotation"
+      - extendedWaitUntil:
+          visible: "Delete this rotation\\?"
+          timeout: 10000
+      - assertVisible: "7 people are signed up. The dates, sign-ups, tables, suppers, .* Everyone with a supper still to come, or waiting for a table, is told it.s off. This can.t be undone."
+      - takeScreenshot: ${SHOT}-7a-delete-rotation
+      - tapOn: "Cancel"
+      - extendedWaitUntil:
+          notVisible: "Delete this rotation\\?"
+          timeout: 10000
       - tapOn:
           id: "rotation-tables"
       - extendedWaitUntil:
