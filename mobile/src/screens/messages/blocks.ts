@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
-import { Alert } from "react-native";
 
 import type { Viewer } from "@/data/types";
+import { askToRemove } from "@/screens/askToRemove";
+import { showDialog } from "@/screens/churchAdmin/dialog";
 import { backend } from "@/services";
 import { createStore, useStore } from "@/shared/store";
 
@@ -101,7 +102,7 @@ export async function setBlocked(viewer: Viewer, person: BlockTarget, blocked: b
   }));
   busy.delete(person.id);
   if (!result.ok) {
-    Alert.alert(blocked ? "Not blocked" : "Not unblocked", result.message);
+    showDialog(blocked ? "Not blocked" : "Not unblocked", result.message);
     return false;
   }
   // Someone else signed in meanwhile: their list and the read under way for it stay as they are.
@@ -124,10 +125,7 @@ export function toggleBlock(viewer: Viewer, person: BlockTarget, blocked: boolea
     void setBlocked(viewer, person, false);
     return;
   }
-  Alert.alert(blockTitle(person), blockExplained(messagesOn), [
-    { text: "Cancel", style: "cancel" },
-    { text: "Block", style: "destructive", onPress: () => void setBlocked(viewer, person, true) },
-  ]);
+  askToRemove(blockTitle(person), blockExplained(messagesOn), "Block", () => void setBlocked(viewer, person, true));
 }
 
 /** For tests: forgets what was read. */

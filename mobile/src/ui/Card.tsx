@@ -5,13 +5,13 @@ import { themedStyles } from "@/theme/themedStyles";
 import { colors, radius, space, type Color } from "@/theme/tokens";
 
 export function Card({ style, ...props }: ViewProps) {
-  const styles = useStyles();
+  const styles = useCardStyles();
   return <View style={[styles.card, style]} {...props} />;
 }
 
 /** A card that opens something: the whole card is the touch target. */
 export function PressableCard({ style, selected, ...props }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle>; selected?: boolean }) {
-  const styles = useStyles();
+  const styles = useCardStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -36,7 +36,8 @@ const makeStyles = (colors: Record<ColorToken, Color>) =>
     pressed: { backgroundColor: colors.panel },
   });
 
-const useStyles = themedStyles(makeStyles);
+/** The card's styles for a page that draws with `useColors()` and can't use the components. */
+export const useCardStyles = themedStyles(makeStyles);
 
-/** The card's styles for a page that draws with `colors`; one that draws with `useColors()` uses the components. */
+/** The same for a page that still draws with `colors`. */
 export const styles = makeStyles(colors);

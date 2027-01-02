@@ -2,6 +2,7 @@ import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 
 import { SignOut } from "@/screens/account/SignOut";
+import { arrowWhile } from "@/screens/useHoldForm";
 import { session } from "@/services";
 import { useStore } from "@/shared/store";
 
@@ -19,7 +20,7 @@ export default function SignOutPage() {
   }, [userId, router]);
   return (
     <>
-      <Stack.Screen options={{ title: "Sign out", gestureEnabled: !busy, headerBackVisible: !busy }} />
+      <Stack.Screen options={{ title: "Sign out", gestureEnabled: !busy, ...arrowWhile(busy) }} />
       {userId ? <SignOut userId={userId} onBusy={setBusy} onCancel={() => (router.canGoBack() ? router.back() : router.replace("/"))} /> : null}
     </>
   );

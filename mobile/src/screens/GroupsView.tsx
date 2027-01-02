@@ -1,15 +1,15 @@
 import type { DirectoryPerson, DirectoryRead, GroupMembership } from "@/data/types";
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 
 import { useGroup } from "@/member/GroupContext";
 import { useMember } from "@/member/MemberContext";
 import { joinedRow } from "@/screens/groups/joinAction";
+import { showMessage } from "@/screens/showMessage";
 import { backend } from "@/services";
 import { discoveryRowSubtitle, joinRowState, memberCountLabel, type JoinRowState } from "@/shared/joining";
 import { displayName, initials } from "@/shared/names";
 import { useLoad } from "@/shared/useLoad";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Avatar } from "@/ui/Avatar";
 import { Row, RowGroup } from "@/ui/Row";
 import { Empty, Failed, Loading } from "@/ui/States";
@@ -52,6 +52,7 @@ export function GroupsView({
   selected: string | null;
   onOpen: (groupId: string) => void;
 }) {
+  const colors = useColors();
   const { viewer, group } = useGroup();
   const { reload: reloadMemberships } = useMember();
   const { state, reload, refresh, updateData } = useLoad(
@@ -100,7 +101,7 @@ export function GroupsView({
                       setJoining(row.id);
                       void backend.joinGroup(row.id).then((joined) => {
                         if (joined.ok) updateData((rows) => rows.map((r) => (r.id === row.id ? joinedRow(r, joined.outcome) : r)));
-                        else Alert.alert(joined.message);
+                        else showMessage(joined.message);
                         setJoining(null);
                         refresh();
                         reloadMemberships();
@@ -151,6 +152,7 @@ export function GroupRoster({
   people: DirectoryPerson[];
   onOpenPerson: (person: DirectoryPerson) => void;
 }) {
+  const colors = useColors();
   return (
     <>
       <Text variant="title">{name}</Text>

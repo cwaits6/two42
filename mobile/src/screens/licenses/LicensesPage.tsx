@@ -3,8 +3,9 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 
 import { type Notice, type Notices, noticesFor } from "@/licenses/notices";
 import { openWeb } from "@/shared/openWeb";
-import { colors, MIN_TARGET, READABLE_WIDTH, space } from "@/theme/tokens";
-import { pageStyles } from "@/ui/Screen";
+import { MIN_TARGET, READABLE_WIDTH, space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
+import { KeyboardSpace } from "@/ui/KeyboardSpace";
 import { Text } from "@/ui/Text";
 
 type Row =
@@ -38,41 +39,45 @@ function rowKey(row: Row): string {
  * not a scroll view, because there are hundreds of notices.
  */
 export function LicensesPage({ notices }: { notices: Notices }) {
+  const colors = useColors();
   return (
-    <FlatList
-      style={pageStyles.page}
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={styles.content}
-      data={rows(notices)}
-      keyExtractor={rowKey}
-      renderItem={({ item }) => {
-        switch (item.kind) {
-          case "two42":
-            return <Two42 two42={notices.two42} />;
-          case "paragraph":
-            return (
-              <Text variant="caption" color={colors.subtle} selectable style={styles.paragraph}>
-                {item.text}
-              </Text>
-            );
-          case "section":
-            return (
-              <Text variant="heading" style={styles.section}>
-                Open source software in this app
-              </Text>
-            );
-          case "entry":
-            return <Entry entry={item.entry} text={notices.texts[item.entry.text]} />;
-        }
-      }}
-      initialNumToRender={12}
-      windowSize={7}
-      testID="licenses-list"
-    />
+    <KeyboardSpace>
+      <FlatList
+        style={{ flex: 1, backgroundColor: colors.paper }}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.content}
+        data={rows(notices)}
+        keyExtractor={rowKey}
+        renderItem={({ item }) => {
+          switch (item.kind) {
+            case "two42":
+              return <Two42 two42={notices.two42} />;
+            case "paragraph":
+              return (
+                <Text variant="caption" color={colors.subtle} selectable style={styles.paragraph}>
+                  {item.text}
+                </Text>
+              );
+            case "section":
+              return (
+                <Text variant="heading" style={styles.section}>
+                  Open source software in this app
+                </Text>
+              );
+            case "entry":
+              return <Entry entry={item.entry} text={notices.texts[item.entry.text]} />;
+          }
+        }}
+        initialNumToRender={12}
+        windowSize={7}
+        testID="licenses-list"
+      />
+    </KeyboardSpace>
   );
 }
 
 function Two42({ two42 }: { two42: Notices["two42"] }) {
+  const colors = useColors();
   return (
     <View style={styles.block}>
       <Text variant="title">{two42.name}</Text>
@@ -94,6 +99,7 @@ function Two42({ two42 }: { two42: Notices["two42"] }) {
 }
 
 const Entry = memo(function Entry({ entry, text }: { entry: Notice; text: string }) {
+  const colors = useColors();
   return (
     <View style={styles.block}>
       <Text variant="bodyStrong">{entry.version ? `${entry.name} ${entry.version}` : entry.name}</Text>
@@ -118,6 +124,7 @@ export function paragraphs(text: string): string[] {
 }
 
 function NoticeText({ text }: { text: string }) {
+  const colors = useColors();
   return (
     <View style={styles.notice}>
       {paragraphs(text).map((paragraph, i) => (

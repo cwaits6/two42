@@ -1,23 +1,30 @@
 import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { signOutNow } from "@/auth/signOutHere";
 import { useViewer } from "@/member/MemberContext";
+import { askToRemove } from "@/screens/askToRemove";
+import { showDialog } from "@/screens/churchAdmin/dialog";
+import { useHoldBack } from "@/screens/churchAdmin/useHoldBack";
 import { backend, session } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
 import { reactionUsage } from "@/ui/reactions/reactionUsage";
+import { alertWords } from "@/ui/alertWords";
 import { Text } from "@/ui/Text";
+import { pageTitle } from "@/ui/pageTitle";
 
 const ROUTE = "/settings/delete-account";
 
 function CopyList({ heading, items }: { heading: string; items: string[] }) {
+  const colors = useColors();
   return (
     <Card>
       <Text variant="heading" accessibilityRole="header">
@@ -63,14 +70,16 @@ function leave(userId: string, deleted: boolean, title: string, message?: string
     done = true;
     void signOutOf(userId, deleted);
   };
-  Alert.alert(title, message, [{ text: "OK", onPress: go }], { onDismiss: go });
+  showDialog(...alertWords(title, message, "two42"), [{ text: "OK", onPress: go }], { onDismiss: go });
 }
 
 export default function DeleteAccount() {
+  const colors = useColors();
   const viewer = useViewer();
   const { state, reload } = useLoad(() => backend.deletionReview(), [], ROUTE);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  useHoldBack(busy);
   const deleting = useRef(false);
   // Signing out waits for the member to close this page's last message; the review is hidden meanwhile.
   const [left, setLeft] = useState(false);
@@ -110,16 +119,13 @@ export default function DeleteAccount() {
   }
 
   function confirm() {
-    Alert.alert("Delete your account?", "You can't undo this.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete my account", style: "destructive", onPress: () => void remove() },
-    ]);
+    askToRemove("Delete your account?", "You can't undo this.", "Delete my account", () => void remove());
   }
 
   return (
     <>
       {/* Left mid-delete, the page would sign out from under whatever screen came next. */}
-      <Stack.Screen options={{ title: "Delete my account", gestureEnabled: !busy, headerBackVisible: !busy }} />
+      <Stack.Screen options={{ ...pageTitle("Delete my account"), gestureEnabled: !busy, headerBackVisible: !busy }} />
       <Screen>
         {state.status === "loading" ? <Loading rows={2} label="Loading what deleting your account removes" /> : null}
         {state.status === "failed" ? (

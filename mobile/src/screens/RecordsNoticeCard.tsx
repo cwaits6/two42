@@ -5,7 +5,8 @@ import { useViewer } from "@/member/MemberContext";
 import { backend } from "@/services";
 import { changeableFilled } from "@/shared/recordsLabels";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Row, RowGroup } from "@/ui/Row";
@@ -26,6 +27,7 @@ export function RecordsNoticeCard({
   /** Counts the profile's refreshes; each one reads the notice again, since one can come due while this stays mounted. */
   refreshes: number;
 }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { state, updateData, refresh } = useLoad(
     async () => {

@@ -1,19 +1,20 @@
 import Constants from "expo-constants";
 import { Stack, useRouter, type Href } from "expo-router";
-import { Alert } from "react-native";
 
 import { needsSignOutPage, signOutNow } from "@/auth/signOutHere";
 import { useViewer } from "@/member/MemberContext";
+import { askToRemove } from "@/screens/askToRemove";
 import { waitingDetail } from "@/screens/churchAdmin/sections";
 import { useRequestsWaiting } from "@/screens/churchAdmin/useRequestsWaiting";
 import { HELP_URL, openWeb } from "@/shared/openWeb";
-import { colors } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
-import {  } from "@/ui/Icon";
+import { pageTitle } from "@/ui/pageTitle";
 
 export default function ProfileMenu() {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
   const here = (path: string) => () => router.push(`/profile/${path}` as Href);
@@ -22,15 +23,12 @@ export default function ProfileMenu() {
 
   async function signOut() {
     if (await needsSignOutPage()) return router.push("/profile/sign-out");
-    Alert.alert("Sign out of two42?", undefined, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: () => void signOutNow() },
-    ]);
+    askToRemove("Sign out of two42?", undefined, "Sign out", () => void signOutNow());
   }
 
   return (
     <>
-      <Stack.Screen options={{ title: "Profile" }} />
+      <Stack.Screen options={pageTitle("Profile")} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button variant="done" onPress={() => router.back()}>
           Done

@@ -37,7 +37,8 @@ import { scopeValue } from "@/shared/directoryScope";
 import type { GenderFilter } from "@/shared/genderFilter";
 import { EMPTY_FILTER, filterButtonLabel, isEmptyFilter } from "@/shared/rosterFilter";
 import { useStore } from "@/shared/store";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { displayName, initials } from "@/shared/names";
@@ -46,6 +47,7 @@ import { DetailPane, ListDetail, useSelection } from "@/ui/ListDetail";
 import { Row, RowGroup } from "@/ui/Row";
 import { Segmented } from "@/ui/Segmented";
 import { Screen } from "@/ui/Screen";
+import { useSearchColors } from "@/ui/searchColors";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
@@ -61,6 +63,8 @@ const PLACEHOLDER: Record<DirectoryView, string> = {
 };
 
 export default function Directory() {
+  const colors = useColors();
+  const searchColors = useSearchColors();
   const { viewer, group } = useGroup();
   const { groups } = useMember();
   const [view, setView] = useState<DirectoryView>("members");
@@ -296,6 +300,7 @@ export default function Directory() {
       />
       {searches ? (
         <Stack.SearchBar
+          {...searchColors}
           placeholder="Search by name"
           hideWhenScrolling={false}
           onChangeText={(event) => setQuery(event.nativeEvent.text)}

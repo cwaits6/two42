@@ -1,12 +1,15 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Icon } from "@/ui/Icon";
-import { ScrollView, StyleSheet } from "react-native";
+import { Platform, ScrollView, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { directoryFilter, filterFor } from "@/screens/directoryFilter";
 import { useGroupRoster } from "@/screens/useGroupRoster";
 import { EMPTY_FILTER, isEmptyFilter, toggleInSet, type RosterFilter } from "@/shared/rosterFilter";
 import { useStore } from "@/shared/store";
-import { colors, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Row, RowGroup } from "@/ui/Row";
 import { Empty, Loading } from "@/ui/States";
@@ -14,6 +17,11 @@ import { Text } from "@/ui/Text";
 
 /** The Members filter: the teams and labels of the one group shown, each a row that checks. */
 export default function DirectoryFilter() {
+  const colors = useColors();
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  // Android's sheet runs under the bar at the bottom of the phone.
+  const content = [styles.content, Platform.OS === "android" && { paddingBottom: space.lg + insets.bottom }];
   const { group: groupId } = useLocalSearchParams<{ group: string }>();
   const router = useRouter();
   const { roster, loading, failed, reload } = useGroupRoster(groupId ?? null);
@@ -23,7 +31,7 @@ export default function DirectoryFilter() {
   const none = !!roster && roster.teams.length + roster.labels.length === 0;
 
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.page} contentContainerStyle={content}>
       <Text variant="title">Filter</Text>
       {loading ? <Loading rows={1} label="Loading teams and labels" /> : null}
       {failed ? <Empty message="Could not load teams and labels." action={{ label: "Try again", onPress: reload }} /> : null}
@@ -75,7 +83,9 @@ export default function DirectoryFilter() {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flexGrow: 0, backgroundColor: colors.paper },
-  content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    page: { flexGrow: 0, backgroundColor: colors.paper },
+    content: { padding: space.lg, paddingTop: space.xl, gap: space.lg },
+  }),
+);

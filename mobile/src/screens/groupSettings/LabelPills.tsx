@@ -1,7 +1,8 @@
 import { StyleSheet, View } from "react-native";
 
 import type { GroupLabel } from "@/data/peopleBackend";
-import { colors, radius, space } from "@/theme/tokens";
+import { themedStyles } from "@/theme/themedStyles";
+import { radius, space } from "@/theme/tokens";
 import { rowAccessibilityLabel } from "@/ui/Row";
 import { Text } from "@/ui/Text";
 
@@ -19,6 +20,7 @@ export function spokenWithLabels(name: string, detail: string | null, labels: re
 
 /** A person's labels under their name: the color as a dot, the name always in text. */
 export function LabelPills({ labels }: { labels: readonly GroupLabel[] }) {
+  const styles = useStyles();
   if (labels.length === 0) return null;
   return (
     <View style={styles.pills}>
@@ -34,19 +36,21 @@ export function LabelPills({ labels }: { labels: readonly GroupLabel[] }) {
   );
 }
 
-const styles = StyleSheet.create({
-  pills: { flexDirection: "row", flexWrap: "wrap", gap: space.xs, marginTop: space.xs },
-  pill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.xs,
-    maxWidth: "100%",
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-    backgroundColor: colors.paper,
-  },
-  name: { flexShrink: 1 },
-});
+const useStyles = themedStyles((colors) =>
+  StyleSheet.create({
+    pills: { flexDirection: "row", flexWrap: "wrap", gap: space.xs, marginTop: space.xs },
+    pill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.xs,
+      maxWidth: "100%",
+      paddingHorizontal: space.sm,
+      paddingVertical: 2,
+      borderRadius: radius.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      backgroundColor: colors.paper,
+    },
+    name: { flexShrink: 1 },
+  }),
+);

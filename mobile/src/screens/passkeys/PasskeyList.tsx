@@ -1,20 +1,24 @@
 import { Redirect, type Href } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { Passkey } from "@/auth/passkeys";
 import { ReadError } from "@/data/backend";
 import type { Viewer } from "@/data/types";
 import { logError } from "@/log";
+import { askToRemove } from "@/screens/askToRemove";
+import { showDialog } from "@/screens/churchAdmin/dialog";
 import { Failure } from "@/screens/messages/backup/Page";
 import { backend } from "@/services";
 import { useLoad } from "@/shared/useLoad";
 import { formatInZone } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
+import { alertWords } from "@/ui/alertWords";
 import { Text } from "@/ui/Text";
 
 import { PASSKEY_COPY as COPY } from "./passkeyCopy";
@@ -25,6 +29,7 @@ const ROUTE = "/profile/passkeys";
 
 /** The person's passkeys, to add to and delete from. A phone that can't use one still lists and deletes them. */
 export function PasskeyList({ viewer }: { viewer: Viewer }) {
+  const colors = useColors();
   // Read together: a backup that is on here needs no warning.
   const account = async () => {
     const [found, backupHere] = await Promise.all([backend.passkeys.state(), backend.backupOnHere(viewer)]);
@@ -86,10 +91,12 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
     if (!now) return setFailure(COPY.notDeleted);
     const passkey = now.passkeys.find((one) => one.id === listed.id);
     if (!passkey) return refresh();
-    Alert.alert(COPY.deleteTitle, passkey.opensBackup ? `${COPY.deleteBody}\n\n${COPY.opensBackup}` : COPY.deleteBody, [
-      { text: COPY.cancel, style: "cancel" },
-      { text: COPY.deleteConfirm, style: "destructive", onPress: () => void remove(passkey) },
-    ]);
+    askToRemove(
+      COPY.deleteTitle,
+      passkey.opensBackup ? `${COPY.deleteBody}\n\n${COPY.opensBackup}` : COPY.deleteBody,
+      COPY.deleteConfirm,
+      () => void remove(passkey),
+    );
   }
 
   /** Asks the server again first: what is on screen may be older than the last delete. */
@@ -99,7 +106,7 @@ export function PasskeyList({ viewer }: { viewer: Viewer }) {
     if (now && !(now.deletedOpensBackup && !now.backupHere)) return add();
     setBusy(false);
     if (!now) return setFailure(COPY.notAdded);
-    Alert.alert(COPY.warnTitle, COPY.warnBody, [
+    showDialog(...alertWords(COPY.warnTitle, COPY.warnBody, "two42"), [
       { text: COPY.cancel, style: "cancel" },
       { text: COPY.add, onPress: () => void add() },
     ]);

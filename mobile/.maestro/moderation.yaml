@@ -176,12 +176,44 @@ appId: app.two42.mobile
 - assertVisible: "Block Ava"
 - assertNotVisible: "Unblock Ava"
 - takeScreenshot: ${SHOT}-5-person-menu
+# Android's own Back closes the menu and stays on her page.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible: "Report profile"
+          timeout: 10000
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "Block Ava"
+          timeout: 10000
 - tapOn: "Block Ava"
 - extendedWaitUntil:
     visible: "Block Ava\\?"
     timeout: 10000
 - assertVisible: ".*hidden from you on the web and in the iPhone app.*"
 - takeScreenshot: ${SHOT}-6-block-confirm
+# Android's own Back answers Cancel: nobody is blocked.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible: "Block Ava\\?"
+          timeout: 10000
+      - assertNotVisible:
+          id: "person-blocked"
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "Block Ava"
+          timeout: 10000
+      - tapOn: "Block Ava"
+      - extendedWaitUntil:
+          visible: "Block Ava\\?"
+          timeout: 10000
 - tapOn:
     text: "Block"
     index: 0

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert } from "react-native";
 
 import type { DirectoryHouseholdFull, DirectoryPerson, DirectoryRead } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
@@ -12,6 +11,7 @@ import { useLoad } from "@/shared/useLoad";
 import { withHidden } from "./liveHidden";
 import { mergeDirectory, type Directory } from "./mergeDirectory";
 import { saveContact } from "./saveContact";
+import { showMessage } from "./showMessage";
 
 export type { Directory };
 
@@ -67,7 +67,7 @@ export function useDirectory(route: string) {
           backend
             .setLiveHidden(field, hidden)
             .then((result) => {
-              if (!result.ok) return Alert.alert(result.message);
+              if (!result.ok) return showMessage(result.message);
               liveChanges.set({ field, hidden });
             })
             .finally(() => setBusy(false));

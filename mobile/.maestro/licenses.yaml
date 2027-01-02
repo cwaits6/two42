@@ -33,7 +33,16 @@ appId: app.two42.mobile
 - assertVisible:
     id: "licenses-list"
 - takeScreenshot: ${SHOT}-3-license
-- runFlow: steps/back.yaml
+# Android's own Back leaves the page, to the menu it was opened from.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    file: steps/back.yaml
 - extendedWaitUntil:
     visible: "My profile"
     timeout: 10000

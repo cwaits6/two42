@@ -16,3 +16,8 @@ export function useColors(): Record<ColorToken, Color> {
 export function LightPages({ children }: { children: ReactNode }) {
   return children;
 }
+
+/** A page inside `LightPages` that follows the mode; on iPhone it already does. */
+export function ModePages({ children }: { children: ReactNode }) {
+  return children;
+}

@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { HouseholdPersonRow } from "@/data/householdMembers";
 
 import type { OwnHousehold } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
+import { askToRemove } from "@/screens/askToRemove";
 import {
   householdSurname,
   NEW_PERSON_RELATIONSHIPS,
@@ -14,13 +15,16 @@ import {
   type NewPersonErrors,
   type NewPersonForm,
 } from "@/screens/householdForm";
+import { useHoldForm } from "@/screens/useHoldForm";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
+import { useShortCell } from "@/screens/useShortCell";
 import { becomesChild, editedHouseholdPerson, editPersonForm, relabelToChildLoss } from "@/screens/householdPersonForm";
 import { backend } from "@/services";
 import { GRADES, gradeLabel } from "@/shared/grade";
 import { isChildWithoutAccount } from "@/shared/household";
 import { dayKey } from "@/shared/zone";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Field } from "@/ui/Field";
@@ -54,6 +58,7 @@ export function HouseholdPersonForm({
   person?: HouseholdPersonRow;
   onDone: () => void;
 }) {
+  const colors = useColors();
   const viewer = useViewer();
   // One date for the whole edit: a grade read before the August rollover and saved after it would
   // otherwise count as changed and store a year later.
@@ -64,7 +69,9 @@ export function HouseholdPersonForm({
   const [errors, setErrors] = useState<NewPersonErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useHoldForm(busy);
   const { inputRef, focusFirst } = useInvalidFocus(FIELD_ORDER);
+  const shortCell = useShortCell();
   const surname = householdSurname(household);
   const child = isChildWithoutAccount({ relationship: form.relationship, listed_as_adult: person?.listed_as_adult });
   const set =
@@ -106,10 +113,7 @@ export function HouseholdPersonForm({
         return;
       }
       if (loss.sentence) {
-        Alert.alert(`Change ${name} to Child?`, loss.sentence, [
-          { text: "Cancel", style: "cancel" },
-          { text: "Change to Child", style: "destructive", onPress: () => void write(result.person) },
-        ]);
+        askToRemove(`Change ${name} to Child?`, loss.sentence, "Change to Child", () => void write(result.person));
         return;
       }
     }
@@ -159,10 +163,10 @@ export function HouseholdPersonForm({
       <Card>
         <Text variant="heading">Birthday</Text>
         <View style={styles.row}>
-          <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
-          <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
+          <View style={[styles.cell, shortCell]}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
+          <View style={[styles.cell, shortCell]}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
           {child ? null : (
-            <View style={styles.cell}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View>
+            <View style={[styles.cell, shortCell]}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View>
           )}
         </View>
       </Card>
@@ -182,7 +186,7 @@ export function HouseholdPersonForm({
           {failure}
         </Text>
       ) : null}
-      <Button label={person ? "Save" : "Add to household"} busy={busy} onPress={save} testID="save-household-person" />
+      <Button label={person ? "Save" : "Add to household"} busy={busy} onPress={() => void save()} testID="save-household-person" />
     </>
   );
 }

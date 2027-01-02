@@ -1,17 +1,19 @@
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 
 import { useMember, useViewer } from "@/member/MemberContext";
 import { ProfileEditForm } from "@/screens/ProfileEditForm";
 import { useOwnProfile } from "@/screens/useOwnProfile";
+import { useCloseForm } from "@/screens/useCloseForm";
 import { backend } from "@/services";
 import { todayIn } from "@/shared/servingDates";
 import { useLoad } from "@/shared/useLoad";
 import { Screen } from "@/ui/Screen";
 import { Failed, Loading } from "@/ui/States";
+import { pageTitle } from "@/ui/pageTitle";
 
 export default function EditProfile() {
   const viewer = useViewer();
-  const router = useRouter();
+  const close = useCloseForm();
   const { groups, reload: reloadMember } = useMember();
   const { state, reload, refresh } = useOwnProfile("/profile/edit", { records: true });
   const since = useLoad(() => backend.ownMemberSince(viewer), [viewer.userId], "/profile/edit");
@@ -22,7 +24,7 @@ export default function EditProfile() {
   };
   return (
     <>
-      <Stack.Screen options={{ title: "Edit profile" }} />
+      <Stack.Screen options={pageTitle("Edit profile")} />
       <Screen>
         {!failed && (state.status === "loading" || since.state.status === "loading") ? <Loading rows={3} label="Loading your profile" /> : null}
         {failed ? <Failed what="your profile" reference={failed.reference} onRetry={reloadAll} /> : null}
@@ -38,7 +40,7 @@ export default function EditProfile() {
             onDone={(saved) => {
               // Home's greeting and the name on a new comment come from the member read once per sign-in.
               if (saved) reloadMember();
-              router.back();
+              close();
             }}
           />
         ) : null}

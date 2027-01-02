@@ -15,6 +15,7 @@ import { useGroupDates } from "@/screens/useGroupDates";
 import { useToolbarIcon } from "@/ui/Icon";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
+import { useMenuColors } from "@/ui/toolbarColors";
 
 export default function PersonScreen() {
   const {
@@ -32,6 +33,7 @@ export default function PersonScreen() {
   const messagePerson = useMessagePerson();
   const blockPerson = useBlockPerson();
   const openReport = useOpenReport();
+  const menuColors = useMenuColors();
   const toolbarIcon = useToolbarIcon();
   const { state, controls, reload, refresh, refreshing } = useDirectory("/g/[groupId]/directory/person/[id]");
   const directory = state.status === "ready" ? state.data : null;
@@ -55,7 +57,7 @@ export default function PersonScreen() {
     <>
       <Stack.Screen options={{ title: "" }} />
       {person && reportable ? (
-        <Stack.Toolbar placement="right">
+        <Stack.Toolbar placement="right" {...menuColors}>
           <Stack.Toolbar.Menu icon={toolbarIcon("more")} accessibilityLabel="More">
             <Stack.Toolbar.MenuAction
               icon={toolbarIcon("flag")}

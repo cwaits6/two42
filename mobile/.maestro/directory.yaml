@@ -24,6 +24,21 @@ appId: app.two42.mobile
     visible: "Save everyone to my contacts"
     timeout: 10000
 - takeScreenshot: ${SHOT}-1a-more-menu
+# Android's own Back closes the sheet and stays on Directory.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible: "Save everyone to my contacts"
+          timeout: 10000
+      - assertVisible:
+          id: "directory-filter"
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "Save everyone to my contacts"
+          timeout: 10000
 - tapOn: "Save everyone to my contacts"
 - extendedWaitUntil:
     visible: "People already in your contacts will be added again.*"
@@ -128,6 +143,20 @@ appId: app.two42.mobile
 - extendedWaitUntil:
     visible: "Leaders set teams and labels in Group settings."
     timeout: 30000
+# Android's own Back closes the sheet and stays on Directory.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - extendedWaitUntil:
+          notVisible: "Leaders set teams and labels in Group settings."
+          timeout: 10000
+      - tapOn:
+          id: "directory-filter"
+      - extendedWaitUntil:
+          visible: "Leaders set teams and labels in Group settings."
+          timeout: 30000
 - tapOn:
     id: "filter-team-Serving Team"
 - takeScreenshot: ${SHOT}-3-filter-sheet

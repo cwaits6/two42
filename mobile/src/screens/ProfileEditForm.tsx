@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { AccessibilityInfo, Alert, StyleSheet, View, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, StyleSheet, View, type TextInputInstance } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import type { HouseholdChoice as Household, MemberSave, MemberSaved, SamePerson } from "@/data/churchAdminBackend";
@@ -7,6 +7,7 @@ import { photoLinks } from "@/data/photoLinks";
 import type { FamilyMemberRelationship, Gender, OwnHousehold, OwnProfile, ProfileUpdate } from "@/data/types";
 import { logError } from "@/log";
 import { useMember, useViewer } from "@/member/MemberContext";
+import { askToRemove } from "@/screens/askToRemove";
 import { emailChange, householdChange } from "@/screens/churchAdmin/adminProfile";
 import { HouseholdChoice } from "@/screens/churchAdmin/HouseholdChoice";
 import { RelationshipChoice } from "@/screens/churchAdmin/RelationshipChoice";
@@ -27,8 +28,12 @@ import {
 } from "@/screens/profileForm";
 import { MoreDetailsCard, moreDetailsInputOrder } from "@/screens/MoreDetailsCard";
 import { changedDetails } from "@/screens/moreDetailsChanges";
+import { showMessage } from "@/screens/showMessage";
 import { RecordsNote } from "@/screens/RecordsNote";
+import { HOLD_MS, PHOTO_HOLD_MS } from "@/screens/holdLimits";
+import { useHoldForm } from "@/screens/useHoldForm";
 import { useInvalidFocus } from "@/screens/useInvalidFocus";
+import { useShortCell } from "@/screens/useShortCell";
 import { backend } from "@/services";
 import { HIDDEN_OWN_HELP, MEMBER_SINCE_LABEL, ownHelp, type MemberSince, type MemberSinceErrors } from "@/shared/memberSince";
 import {
@@ -42,7 +47,8 @@ import { FIELD_COLUMNS, type ValueField } from "@/shared/recordsCopy";
 import { recordsLabel } from "@/shared/recordsLabels";
 import type { ProfileRecords } from "@/shared/recordsTypes";
 import { matchingListings, samePersonSaved, type HouseholdListing } from "@/shared/samePerson";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -100,6 +106,7 @@ function GenderChoice({ value, onChange }: { value: Gender | null; onChange: (va
 
 /** A detail the church's records lock, shown as text: there is nothing to edit. */
 function LockedValue({ label, value }: { label?: string; value: string }) {
+  const colors = useColors();
   return (
     <View style={styles.locked}>
       {label ? <Text variant="callout">{label}</Text> : null}
@@ -118,6 +125,8 @@ const RESTORE_FAILED = "Couldn't use your church's value. Try again.";
 /** Follows the saved message when the household record kept the date. */
 export const CLAIMED_BIRTHDAY_KEPT = "The household still lists this birthday. A church admin can remove it.";
 
+type PhotoStep = "pick" | "upload" | "remove";
+
 /** Change and remove save at once and reload, as they do on the web. */
 function PhotoCard({
   profile,
@@ -129,8 +138,9 @@ function PhotoCard({
   onChanged: () => void;
   disabled: boolean;
   /** A photo write is in flight, which a restore of the church's photo must not race. */
-  onBusy: (busy: boolean) => void;
+  onBusy: (busy: PhotoStep | null) => void;
 }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { reload: reloadMember } = useMember();
   const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
@@ -141,11 +151,11 @@ function PhotoCard({
     write: () => Promise<WriteResult | null>,
   ) {
     setBusy(action);
-    onBusy(true);
+    onBusy(action === "upload" ? "pick" : action);
     setFailure(null);
     const result = await write();
     setBusy(null);
-    onBusy(false);
+    onBusy(null);
     if (!result) return;
     if (!result.ok) setFailure(result.message);
     if (!result.ok && !result.changed) return;
@@ -157,10 +167,12 @@ function PhotoCard({
   }
 
   const change = () =>
-    run("upload", async () => {
+    void run("upload", async () => {
       try {
         const jpeg = await pickSquareJpeg();
-        return jpeg ? await backend.uploadOwnPhoto(viewer, jpeg) : null;
+        if (!jpeg) return null;
+        onBusy("upload");
+        return await backend.uploadOwnPhoto(viewer, jpeg);
       } catch (error) {
         logError("Photo choice failed", error, { route: "/profile/edit", step: "pick_photo" });
         return { ok: false, message: UPLOAD_FAILED };
@@ -168,10 +180,7 @@ function PhotoCard({
     });
 
   const remove = () =>
-    Alert.alert("Remove your photo?", "Initials show in its place.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Remove photo", style: "destructive", onPress: () => void run("remove", () => backend.removeOwnPhoto(viewer)) },
-    ]);
+    askToRemove("Remove your photo?", "Initials show in its place.", "Remove photo", () => void run("remove", () => backend.removeOwnPhoto(viewer)));
 
   return (
     <Card style={styles.photo}>
@@ -246,6 +255,7 @@ export function ProfileEditForm({
   /** Something was written outside a save, so what the screen read is stale. */
   onChanged: () => void;
 }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { reload: reloadMember } = useMember();
   // The draft is compared with the values it started from: a photo change reloads the profile, and
@@ -264,8 +274,12 @@ export function ProfileEditForm({
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoStep, setPhotoStep] = useState<PhotoStep | null>(null);
+  const photoBusy = photoStep !== null;
+  // The upload has its own limit, so the time spent choosing the photo never counts against it.
+  useHoldForm(!admin && (busy || restoring || photoBusy), photoStep === "upload" ? PHOTO_HOLD_MS : HOLD_MS);
   const { inputRef, focusFirst } = useInvalidFocus<keyof ProfileForm>(FIELD_ORDER);
+  const shortCell = useShortCell();
   const [emailDraft, setEmailDraft] = useState(base.email ?? "");
   const [familyId, setFamilyId] = useState(profile.family_id);
   // Every new member is stored as Primary, so the stored value means nothing until they are in a household.
@@ -320,7 +334,7 @@ export function ProfileEditForm({
     setErrors((shown) => withoutErrorsFor(shown, FIELD_COLUMNS[field]));
     // Functional, so an edit made to another field while the write was in flight is kept.
     setForm((draft) => ({ ...draft, ...Object.fromEntries(columns.map((column) => [column, fresh[column]])) }));
-    Alert.alert(claimed?.ok && claimed.kept ? `Your church's value is back. ${CLAIMED_BIRTHDAY_KEPT}` : "Your church's value is back.");
+    showMessage(claimed?.ok && claimed.kept ? `Your church's value is back. ${CLAIMED_BIRTHDAY_KEPT}` : "Your church's value is back.");
     onChanged();
     if (field === "photo" && profile.avatar_url) photoLinks.forget(profile.avatar_url);
     // The photo in every tab's header and the name Home greets come from the member read once per sign-in.
@@ -457,7 +471,7 @@ export function ProfileEditForm({
         return;
       }
     }
-    if (claimed?.ok && claimed.kept) Alert.alert(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
+    if (claimed?.ok && claimed.kept) showMessage(`Profile saved. ${CLAIMED_BIRTHDAY_KEPT}`);
     if (same) onDone(true, samePersonSaved(named.first_name ?? ""));
     else onDone(true);
   }
@@ -470,7 +484,7 @@ export function ProfileEditForm({
     <>
       {editingOther ? null : (
         <>
-          <PhotoCard profile={profile} onChanged={onChanged} disabled={restoring} onBusy={setPhotoBusy} />
+          <PhotoCard profile={profile} onChanged={onChanged} disabled={restoring} onBusy={setPhotoStep} />
           {note("photo")}
         </>
       )}
@@ -596,9 +610,9 @@ export function ProfileEditForm({
       <Card>
         <Text variant="heading">Birthday</Text>
         <View style={styles.row}>
-          <View style={styles.cell}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
-          <View style={styles.cell}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
-          <View style={styles.cell}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View>
+          <View style={[styles.cell, shortCell]}>{field("birth_month", "Month", { keyboardType: "number-pad" })}</View>
+          <View style={[styles.cell, shortCell]}>{field("birth_day", "Day", { keyboardType: "number-pad" })}</View>
+          <View style={[styles.cell, shortCell]}>{field("birth_year", "Year", { keyboardType: "number-pad" })}</View>
         </View>
         <Text variant="caption" color={colors.muted}>
           The year is optional.

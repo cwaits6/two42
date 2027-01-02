@@ -2,7 +2,8 @@ import { useIsFocused, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
-import { colors, space, WIDE_BREAKPOINT } from "@/theme/tokens";
+import { space, WIDE_BREAKPOINT } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 
 import { Text } from "./Text";
 
@@ -61,6 +62,7 @@ export function ListDetail({
   detail: ReactNode | null;
   placeholder: string;
 }) {
+  const colors = useColors();
   if (!wide) return <>{list}</>;
   return (
     <View style={styles.split}>

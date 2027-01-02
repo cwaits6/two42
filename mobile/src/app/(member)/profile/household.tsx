@@ -1,17 +1,20 @@
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { Alert, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
 
 import type { HouseholdPerson } from "@/data/types";
 import { useViewer } from "@/member/MemberContext";
+import { askToRemove } from "@/screens/askToRemove";
 import { SuggestedChildrenCard } from "@/screens/SuggestedChildrenCard";
 import { useOwnProfile } from "@/screens/useOwnProfile";
+import { useSideControl } from "@/screens/useSideControl";
 import { backend } from "@/services";
 import { formatAnniversary, relLabel } from "@/shared/directoryDates";
 import { addressLines, monthDay } from "@/shared/format";
 import { displayName, initials } from "@/shared/names";
 import { formatPhone } from "@/shared/sanitize";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow } from "@/ui/AdaptiveRow";
 import { Avatar, HouseholdPhoto } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -19,13 +22,16 @@ import { Row, RowGroup } from "@/ui/Row";
 import { Screen } from "@/ui/Screen";
 import { Empty, Failed, Loading } from "@/ui/States";
 import { Text } from "@/ui/Text";
+import { pageTitle } from "@/ui/pageTitle";
 
 /** A gender reaches only a person who has a profile, so a listed child stays "Child". */
 const relationshipOf = (p: HouseholdPerson) => (p.relationship ? relLabel(p.relationship, p.gender) : null);
 
 export default function Household() {
+  const colors = useColors();
   const viewer = useViewer();
   const router = useRouter();
+  const beside = useSideControl();
   const { state, reload, refresh, refreshing } = useOwnProfile("/household");
   const [removing, setRemoving] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -53,26 +59,25 @@ export default function Household() {
   function confirmRemove(person: HouseholdPerson) {
     if (!household) return;
     const name = person.first_name ?? displayName(person);
-    Alert.alert(`Remove ${name} from your household?`, "They won’t be listed with your household in the directory anymore.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove from household",
-        style: "destructive",
-        onPress: async () => {
-          setRemoving(person.id);
-          setFailure(null);
-          const result = await backend.removeHouseholdPerson(viewer, household.id, person.id, name);
-          setRemoving(null);
-          if (result.ok) refresh();
-          else setFailure(result.message);
-        },
-      },
-    ]);
+    const remove = async () => {
+      setRemoving(person.id);
+      setFailure(null);
+      const result = await backend.removeHouseholdPerson(viewer, household.id, person.id, name);
+      setRemoving(null);
+      if (result.ok) refresh();
+      else setFailure(result.message);
+    };
+    askToRemove(
+      `Remove ${name} from your household?`,
+      "They won’t be listed with your household in the directory anymore.",
+      "Remove from household",
+      () => void remove(),
+    );
   }
 
   return (
     <>
-      <Stack.Screen options={{ title: "Household" }} />
+      <Stack.Screen options={pageTitle("Household")} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button hidden={!household?.canEdit} onPress={() => open("household-edit")}>
           Edit
@@ -135,7 +140,7 @@ export default function Household() {
                     .filter(Boolean)
                     .join(" · ")}
                   leading={<Avatar initials={initials(p)} size={36} photo={p.avatar_url} />}
-                  trailing={
+                  {...beside(
                     household.canEdit ? (
                       <AdaptiveRow style={styles.actions}>
                         <Button
@@ -157,8 +162,8 @@ export default function Household() {
                           />
                         )}
                       </AdaptiveRow>
-                    ) : undefined
-                  }
+                    ) : undefined,
+                  )}
                 />
               ))}
               {others.length === 0 ? <Row label="No one without an account yet." /> : null}

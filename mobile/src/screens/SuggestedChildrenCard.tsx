@@ -1,14 +1,16 @@
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { WriteResult } from "@/data/backend";
 import type { SuggestedChild } from "@/data/profileRecords";
 import { logError } from "@/log";
 import { useViewer } from "@/member/MemberContext";
+import { askToRemove } from "@/screens/askToRemove";
 import { backend } from "@/services";
 import { childDetails } from "@/shared/suggestedChildren";
 import { useLoad } from "@/shared/useLoad";
-import { colors, space } from "@/theme/tokens";
+import { space } from "@/theme/tokens";
+import { useColors } from "@/theme/useColors";
 import { AdaptiveRow, adaptiveText } from "@/ui/AdaptiveRow";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
@@ -22,6 +24,7 @@ import { churchToday } from "./celebrationEntries";
  * when they can't be read: row-level security shows none to anyone else.
  */
 export function SuggestedChildrenCard({ householdId, onAdded }: { householdId: string; onAdded: () => void }) {
+  const colors = useColors();
   const viewer = useViewer();
   const { state, refresh } = useLoad<SuggestedChild[]>(
     () => backend.suggestedChildren(viewer, householdId),
@@ -54,14 +57,12 @@ export function SuggestedChildrenCard({ householdId, onAdded }: { householdId: s
 
   const name = (child: SuggestedChild) => `${child.first_name} ${child.last_name}`;
   const dismiss = (child: SuggestedChild) =>
-    Alert.alert(`Dismiss ${child.first_name}?`, "two42 won't suggest them again. You can still add them yourself.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Dismiss",
-        style: "destructive",
-        onPress: () => void decide(child, (c) => backend.dismissSuggestedChild(c), `Dismissed. ${name(child)} won't be suggested again.`, false),
-      },
-    ]);
+    askToRemove(
+      `Dismiss ${child.first_name}?`,
+      "two42 won't suggest them again. You can still add them yourself.",
+      "Dismiss",
+      () => void decide(child, (c) => backend.dismissSuggestedChild(c), `Dismissed. ${name(child)} won't be suggested again.`, false),
+    );
 
   return (
     <Card style={styles.card} testID="suggested-children">
@@ -76,7 +77,7 @@ export function SuggestedChildrenCard({ householdId, onAdded }: { householdId: s
       {children.map((child) => {
         const details = childDetails(child, today).join(" · ");
         return (
-          <AdaptiveRow key={child.id} style={styles.child}>
+          <AdaptiveRow key={child.id} wrap style={styles.child}>
             <View style={styles.text}>
               <Text variant="bodyStrong">{name(child)}</Text>
               {details ? (
