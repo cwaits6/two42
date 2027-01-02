@@ -352,8 +352,8 @@ describe("the largest text on a small Android phone", () => {
     mockParams = { relationship: "other" };
     await drawn(inSetup(<AddPerson />));
     expect(mockOptions.title).toBe("Add someone else");
-    const Title = mockOptions.headerTitle!;
-    await drawn(<Title>{mockOptions.title!}</Title>);
+    // Called, not drawn as a component, because that is how the router uses it.
+    await drawn(mockOptions.headerTitle!({ children: mockOptions.title! }));
     expect(screen.getByRole("header", { name: "Add someone else" }).props).toMatchObject({ allowFontScaling: false, numberOfLines: 2 });
   });
 });

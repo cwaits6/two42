@@ -8,6 +8,7 @@ import { ADMIN, ADMIN_PAGES, answerReads, MEMBER, SAM } from "./adminPages.testk
 
 const mockViewer = ADMIN;
 let mockParams: Record<string, string> = {};
+let mockFontScale = 1;
 jest.mock("expo-router", () => {
   const { createElement } = jest.requireActual("react");
   const { Text, View } = jest.requireActual("react-native");
@@ -26,7 +27,7 @@ jest.mock("expo-router", () => {
 });
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
-  default: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+  default: () => ({ width: 390, height: 844, scale: 3, fontScale: mockFontScale }),
 }));
 jest.mock("expo-symbols", () => {
   const { createElement } = jest.requireActual("react");
@@ -48,6 +49,7 @@ jest.mock("@/services", () => {
 
 beforeEach(() => {
   mockParams = {};
+  mockFontScale = 1;
   answerReads();
 });
 
@@ -78,6 +80,13 @@ describe("the iPhone's church admin pages", () => {
     jest.mocked(backend.adminHousehold).mockImplementation(() => new Promise<never>(() => {}));
     await drawn(page());
     expect(screen.getByTestId("screen-options").props.options).toEqual({ title });
+  });
+
+  it("keeps the waiting requests in their pill at a large text size", async () => {
+    mockFontScale = 2;
+    const [, { page }] = ADMIN_PAGES.find(([name]) => name === "church admin")!;
+    await drawn(page());
+    expect(screen.getByTestId("admin-requests-count")).toHaveTextContent("3 waiting");
   });
 
   it("draws the question about several people a household lists", async () => {

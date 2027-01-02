@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { createElement, type FunctionComponent } from "react";
 import * as ReactNative from "react-native";
 import { Alert, BackHandler, StyleSheet, type AlertButton } from "react-native";
 
@@ -19,7 +18,7 @@ let mockParams: Record<string, string> = {};
 let mockWindow = { width: 360, height: 640, scale: 2, fontScale: 1 };
 let mockOptions: {
   title?: string;
-  headerTitle?: FunctionComponent<{ children: string }>;
+  headerTitle?: (props: { children: string }) => React.ReactElement;
   headerSearchBarOptions?: object;
 } = {};
 const mockBack = jest.fn();
@@ -234,8 +233,9 @@ describe("the largest text on a small Android phone", () => {
     async (name) => {
       mockWindow = { ...mockWindow, fontScale: 2 };
       await open(name);
-      const { title, headerTitle: Title } = mockOptions;
-      await drawn(createElement(Title!, null, title!));
+      const { title, headerTitle } = mockOptions;
+      // Called, not drawn as a component, because that is how the router uses it.
+      await drawn(headerTitle!({ children: title! }));
       expect(screen.getByRole("header", { name: title }).props).toMatchObject({ allowFontScaling: false, numberOfLines: 2 });
     },
   );
@@ -247,7 +247,7 @@ describe("the largest text on a small Android phone", () => {
   ])("draws a title on a %s dp wide phone at %s times the text in %s points", async (width, fontScale, size) => {
     mockWindow = { ...mockWindow, width, fontScale };
     await open("invite member");
-    await drawn(createElement(mockOptions.headerTitle!, null, mockOptions.title!));
+    await drawn(mockOptions.headerTitle!({ children: mockOptions.title! }));
     expect(styleOf(screen.getByRole("header", { name: "Invite member" })).fontSize).toBe(size);
   });
 
