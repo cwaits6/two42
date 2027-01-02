@@ -536,7 +536,9 @@ For a new step on Android: wait for the control itself with
 top bar, the bottom bar, the floating Add button and the keyboard before
 tapping it; and match no text the system draws, which differs between
 Android versions. A system dialog's buttons have the ids `android:id/button1`
-(the confirming one), `button2` and `button3`.
+(the confirming one), `button2` and `button3`. The app's own dialog, from
+`showDialog`, has `dialog-button-0`, `dialog-button-1` and so on instead, in
+the order the page gives its buttons.
 
 A file shared on Android is proven by saving it. `steps/save-shared-file.yaml`
 picks Material Files, an open-source file app, in the share sheet and saves
@@ -701,7 +703,13 @@ npm run android:check -- account          # the tab flow and the account group
 npm run android:check -- areas people     # several groups
 npm run android:check -- all              # every group, as a pull request runs them
 npm run android:check                     # the groups this branch's changes call for
+npm run android:check -- --small events   # the same, on a small phone
 ```
+
+`--small` makes the emulator Android Studio's Small Phone, 360 × 640 dp. Use
+it for a page whose layout a narrow screen can break; CI runs the Pixel 8
+only. Its screenshots start with `small-phone-` and land in
+`build/android-check-small/run`, so the Pixel 8's stay.
 
 The group names are `ios:check`'s; an unknown name stops it before anything is
 built. With no name, the changed paths choose the groups as on a pull request,
@@ -963,11 +971,16 @@ typed in is scrolled into view. A page that is not a `Screen`, with a few words
 in the middle, takes `src/ui/PageBody.android.tsx`, which scrolls when large
 text needs it. At the top of a page with a word button on the left, such as
 **Cancel**, the title is `src/ui/BarTitle.tsx`: the router's own would grow with
-the phone's text and be cut off between the buttons. A file is shared with `src/ui/shareFile.android.ts`, because
+the phone's text and be cut off between the buttons. A form with a word button
+on each side puts `src/ui/FormTitle.android.tsx` first on its page: it draws
+that title, and from 1.35 times the text size, where the buttons grow into it,
+a heading on the page instead. A file is shared with `src/ui/shareFile.android.ts`, because
 React Native's own share sheet leaves a file out on Android.
 The system Back closes an open sheet, menu or dialog first, then goes back one
 screen; from another tab's first screen it goes to Home, and from Home's it
-leaves the app. The predictive Back opt-in
+leaves the app. A form whose **Cancel** asks about unsaved changes gives the
+same answer to Back with `src/ui/useFormBack.ts`, which also holds Back while
+the form saves. The predictive Back opt-in
 (`android.predictiveBackGestureEnabled`) stays off: with it on, Back never
 reached the app on the emulator and left the app from any screen.
 
@@ -979,17 +992,26 @@ reached the app on the emulator and left the app from any screen.
 | Floating Add button | `src/ui/AddFab.android.tsx`, placed by a `Platform.OS === "android"` branch beside each iPhone Add |
 | Material color roles | `src/ui/material.ts`; `composeColors` there gives them to a Jetpack Compose control |
 
+Most pages of a group's tabs are still light in both modes on Android, since
+they draw with `colors` from `src/theme/tokens.ts`. A page that draws with
+`useColors()`, and so does every control on it, is named in
+`src/member/modePages.tsx`, which gives it the mode's colors and ground.
+
+TalkBack does not reliably read a live region that appears together with its
+words, so a notice or a failed save is announced through `src/ui/readOut.ts`.
+
 The Group tab lists its rows itself, so a page added to it is added to
 `groupPages.ts` too.
 
-Three controls have an Android file beside the iPhone one in `src/ui/`. The
-first two are Material 3 controls from `@expo/ui`, each in its own `Host` with
+Four controls have an Android file beside the iPhone one in `src/ui/`. The
+first three are Material 3 controls from `@expo/ui`, each in its own `Host` with
 the app's colors:
 
 | Control | iPhone | Android |
 |---|---|---|
-| `actionSheet` | A list of choices from the bottom of the screen | A sheet from the bottom with every choice and **Cancel**. `showActionSheet` asks for it and `ActionSheetHost`, mounted once in the root layout, draws it in a `MaterialSheet` |
-| `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog |
+| `actionSheet` | A list of choices from the bottom of the screen | A sheet from the bottom with every choice and **Cancel**. `showActionSheet` asks for it and `ActionSheetHost`, mounted once in the root layout, draws it in a `MaterialSheet`. `selectedIndex` marks the choice in use, for a list that sets a value |
+| `DatePicker` | The system picker, in the form | A button showing the value; a tap opens a date dialog, then a time dialog, and the form gets the value after the last one, so Cancel in either keeps the old one |
+| `dialog` | `Alert.alert`, with the same arguments | A dialog in the app's colors with the same words and buttons. `showDialog` asks for it and `DialogHost`, mounted once in the root layout, draws it. Back and a tap outside close it and run no button, unless `{ cancelable: false }` is passed |
 | `ColorPickerField` | The system color well | Eight preset colors, a plain stand-in for now |
 
 ### Build an APK
