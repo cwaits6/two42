@@ -12,6 +12,7 @@ import { themedStyles } from "@/theme/themedStyles";
 import { radius, space } from "@/theme/tokens";
 import { useColors } from "@/theme/useColors";
 import { Button } from "@/ui/Button";
+import { useReadOutOnAndroid } from "@/ui/readOut";
 import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
 
@@ -54,7 +55,9 @@ export function CoverPhotoCrop({
   const [shape, setShape] = useState<CoverShape>(() => startingShape(photo.width, photo.height));
   const [crop, setCrop] = useState<CropState>(INITIAL_CROP);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // A new object for each failure, so the same words are read out again.
+  const [failed, setFailed] = useState<object | null>(null);
+  useReadOutOnAndroid(failed && curly(COVER_UPLOAD_FAILED), failed);
   const { width: w, height: h } = photo;
   const frame = FRAMES[shape];
 
@@ -68,13 +71,13 @@ export function CoverPhotoCrop({
 
   async function save() {
     setSaving(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const area = sourceArea(frame, w, h, crop);
       onSave(await cropToJpeg(photo, area, outputSize(area, COVER_EDGE), MAX_BYTES), shape);
     } catch (error) {
       logError("Cover photo crop failed", error, { route: "/g/[groupId]/calendar/[id]/edit", step: "crop_photo" });
-      setFailed(true);
+      setFailed({});
       setSaving(false);
     }
   }

@@ -3,12 +3,14 @@ import { join } from "path";
 
 import type { DatePickerDialogProps, TimePickerDialogProps } from "@expo/ui/jetpack-compose";
 import { act, fireEvent, renderHook, screen } from "@testing-library/react-native";
+import { Settings } from "luxon";
 import * as ReactNative from "react-native";
 import { AccessibilityInfo, Alert, BackHandler, Dimensions, Keyboard, Linking, Share, StyleSheet, View, type HostInstance } from "react-native";
 
 import { backend } from "@/services";
 import { ANSWER_REQUIRED } from "@/shared/answerDetails";
 import { ANSWER_NOTICES_FAILED } from "@/shared/answerNotices";
+import { COVER_UPLOAD_FAILED } from "@/shared/coverPhoto";
 import { COUNT_FAILED, SEND_FAILED } from "@/shared/hostMessages";
 import { palette } from "@/theme/palette";
 import { radius, space } from "@/theme/tokens";
@@ -22,6 +24,7 @@ import { publishMessageSent } from "./calendar/messageSent";
 import { sayCalendarAccessOff } from "./calendar/phoneCalendar.android";
 import { shell } from "./eventPages.mocks";
 import { eachState, EVENT_PAGES, eventPage, EVENTS, inBar, opened, settled, signedIn, signIn, wrote } from "./eventPages.testkit";
+import * as photos from "./pickPhoto";
 import { usePraying } from "./usePraying";
 
 type Picker = DatePickerDialogProps | TimePickerDialogProps;
@@ -341,6 +344,11 @@ describe("the system Back", () => {
 });
 
 describe("the event form's dates", () => {
+  // The phone is in another zone than the church, whatever the zone of the machine the test runs on.
+  const machineZone = Settings.defaultZone;
+  beforeEach(() => (Settings.defaultZone = "Asia/Tokyo"));
+  afterEach(() => (Settings.defaultZone = machineZone));
+
   const pick = async (date: string, clock?: [number, number]) => {
     expect(mockPicker!.step).toBe("date");
     await act(async () => mockPicker!.props.onDateSelected?.(new Date(`${date}T00:00:00Z`)));
@@ -382,8 +390,10 @@ describe("the event form's dates", () => {
     add.mockRestore();
   });
 
-  it("ask for the end of a repeating event and for the reply-by date the same way", async () => {
+  it("ask for the end of a repeating event the same way, and save it in the church's time zone", async () => {
+    const add = wrote("addEvent").mockResolvedValue(OK);
     await open("Add event");
+    await type("event-title", "Picnic");
     await fireEvent(screen.getByTestId("event-repeats"), "valueChange", true);
     await press("event-ends");
     await choose(sheet().options.find((label) => /date/i.test(label))!);
@@ -395,7 +405,15 @@ describe("the event form's dates", () => {
     await press("event-until");
     await pick("2027-01-31", [9, 0]);
     expect(shown("event-until")).toBe("Repeat until, Sun, Jan 31, 2027, 9:00 AM");
+    await fireEvent.press(inBar("Save"));
+    await wait(0);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect((add.mock.calls[0] as unknown[])[2]).toMatchObject({ recurrence_end_mode: "until", recurrence_until: "2027-01-31T14:00:00.000Z" });
+    add.mockRestore();
+  });
 
+  it("ask for the reply-by date the same way, and save it in the church's time zone", async () => {
+    const save = wrote("saveEvent").mockResolvedValue(OK);
     await open("Edit an event with questions");
     await fireEvent(screen.getByTestId("event-reply-by"), "valueChange", true);
     const replyBy = shown("event-reply-by-date");
@@ -405,6 +423,21 @@ describe("the event form's dates", () => {
     await press("event-reply-by-date");
     await pick("2026-12-26", [12, 0]);
     expect(shown("event-reply-by-date")).toBe("Reply by, Sat, Dec 26, 2026, 12:00 PM");
+    await fireEvent.press(inBar("Save"));
+    await wait(0);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect((save.mock.calls[0] as unknown[])[3]).toMatchObject({ reply_by: "2026-12-26T17:00:00.000Z" });
+    save.mockRestore();
+  });
+
+  it("keep the church's time of day that a copy is given before its date", async () => {
+    await open("Make a copy");
+    await press("event-start-clock");
+    await act(async () => mockPicker!.props.onDateSelected?.(new Date(2026, 0, 15, 15, 15)));
+    expect(shown("event-start-clock")).toBe("Start time, time, 3:15 PM");
+    await press("event-start");
+    await pressLabel(/^Thursday, December 31/);
+    expect(shown("event-start")).toBe("Start time, Thu, Dec 31, 2026, 3:15 PM");
   });
 
   it("fit seven days 48 dp wide when a copy has no date yet", async () => {
@@ -865,6 +898,17 @@ describe("what TalkBack reads", () => {
       await press("announcement-comment-post");
       expect(await spoken()).toEqual(times);
     }
+  });
+
+  it("is the same words again when a cropped photo is not saved twice", async () => {
+    const crop = jest.spyOn(photos, "cropToJpeg").mockRejectedValue(new Error("no"));
+    await open("Crop photo");
+    const words = COVER_UPLOAD_FAILED.replace("'", "’");
+    for (const times of [[words], [words, words]]) {
+      await press("cover-crop-save");
+      expect(await spoken()).toEqual(times);
+    }
+    crop.mockRestore();
   });
 
   it("is the same words again when the event form is refused twice, and nothing once it is closed", async () => {
