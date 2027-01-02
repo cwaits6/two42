@@ -177,7 +177,7 @@ export function HouseholdDetail({
         ) : null}
       </View>
       {standalone ? <Notice notice={own} /> : null}
-      <HouseholdPhotoPart household={household} onNotice={tell} onChanged={refresh} />
+      <HouseholdPhotoPart household={household} onNotice={tell} onChanged={reread} />
       <RowGroup title="Members">
         {household.members.length === 0 ? (
           <Row label="No members" disabled />
