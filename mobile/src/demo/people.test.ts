@@ -98,7 +98,7 @@ describe("demo people pages", () => {
     const { backend, viewer } = await signIn(LEADER);
     await expect(
       backend.addMemberWithoutAccount(GROUP_B, { firstName: "Ann", lastName: "Lee", email: "", phone: "" }),
-    ).resolves.toEqual({ added: true, errors: null });
+    ).resolves.toEqual({ added: true, id: expect.any(String), errors: null });
     let admin = await backend.memberAdmin(viewer, GROUP_B);
     const ann = admin.memberships.find((m) => admin.noAccount.includes(m.profileId))!;
     await expect(backend.setMemberLabels(viewer, GROUP_B, ann.id, [admin.labels[0].id], [])).resolves.toEqual({ ok: true });

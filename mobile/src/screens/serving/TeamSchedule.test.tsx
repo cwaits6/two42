@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { act } from "react";
-import { ActionSheetIOS, Alert } from "react-native";
+import { ActionSheetIOS, Alert, StyleSheet } from "react-native";
 
 import type { ServingTeam, ServingTeamRead } from "@/data/servingBackend";
 import type { TeamAccess } from "@/shared/teamRequests";
@@ -9,10 +9,15 @@ import { GroupContext } from "@/member/GroupContext";
 import { publishServingChange } from "@/member/servingChanges";
 import { backend } from "@/services";
 
-import { sheetOutcome, sheetRequest } from "./sheet";
+import { assignRequest, sheetOutcome, sheetRequest } from "./sheet";
 import { teamPageNotice } from "./teamNotices";
 import { TeamSchedule } from "./TeamSchedule";
 
+let mockFontScale = 1;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 375, height: 812, scale: 3, fontScale: mockFontScale }),
+}));
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({
@@ -22,7 +27,6 @@ jest.mock("expo-router", () => ({
 jest.mock("@/data/photoLinks", () => ({ usePhotoLink: () => null }));
 // The roster's photos read the signed-in session, which this screen has no part in.
 jest.mock("./TeamList", () => ({ TeamDot: () => null }));
-jest.mock("@/shared/openWeb", () => ({ openWeb: jest.fn() }));
 jest.mock("@/services", () => ({
   backend: {
     servingTeam: jest.fn(),
@@ -132,8 +136,10 @@ const renderTeam = (permissions: string[] = []) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFontScale = 1;
   sheetOutcome.set(null);
   sheetRequest.set(null);
+  assignRequest.set(null);
   teamPageNotice.take();
   readTeam.mockResolvedValue(read());
   reading.mockResolvedValue({ about: { text: null }, items: [] });
@@ -644,7 +650,7 @@ describe("a team's tools for whoever runs it", () => {
     expect(await screen.findByText("Noah Sampleton")).toBeTruthy();
     expect(screen.getByLabelText("Actions for Noah Sampleton")).toBeTruthy();
     expect(screen.queryByLabelText("Actions for Ava Sampleton")).toBeNull();
-    expect(screen.getByText("Put someone on a date")).toBeTruthy();
+    expect(screen.queryByText("Put someone on a date")).toBeNull();
   });
 
   it("says every date is covered and keeps Ask the team from opening", async () => {
@@ -782,6 +788,129 @@ describe("what the team's page holds to read", () => {
     teamPageNotice.leave({ ok: true, message: "" });
     await renderTeam();
     await waitFor(() => expect(readTeam).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("serving-notice")).toBeNull();
+  });
+});
+
+describe("putting someone on a date", () => {
+  const asGroup = (over: Partial<GroupMembership>) =>
+    render(
+      <GroupContext.Provider value={{ viewer, group: { ...group(), ...over } }}>
+        <TeamSchedule teamId="t1" />
+      </GroupContext.Provider>,
+    );
+  const lead = { membership: { is_leader: true } };
+  const filled = (over: object) => ({ id: "f", service_date: "2026-11-15", created_by: "u9", assigned_by: "u5", attendees: [attendee("u9", "Ava", "Sampleton")], ...over });
+  const buttons = () => screen.queryAllByLabelText(/^(Add someone to|Change who is serving on) /).map((b) => b.props.accessibilityLabel);
+
+  it.each([
+    ["the team's lead", {}, lead],
+    ["someone with Manage teams", { permissions: ["teams"] }, {}],
+    ["a leader", { isLeader: true }, {}],
+  ])("gives %s Add someone on open dates and Change on a date a leader filled, and no row for the web", async (_who, over, team) => {
+    readTeam.mockResolvedValue(read({ ...team, signups: [filled({})] }));
+    await asGroup(over);
+    await screen.findByLabelText("Add someone to Sun, Nov 8");
+    expect(buttons()).toEqual(["Add someone to Sun, Nov 8", "Change who is serving on Sun, Nov 15", "Add someone to Sun, Nov 22"]);
+    expect(screen.queryByText("Put someone on a date")).toBeNull();
+  });
+
+  it("leaves a date the person took themselves to them", async () => {
+    readTeam.mockResolvedValue(read(lead));
+    await asGroup({});
+    await screen.findByLabelText("Add someone to Sun, Nov 22");
+    expect(buttons()).toEqual(["Add someone to Sun, Nov 22"]);
+  });
+
+  it.each([
+    ["a member", {}, {}, () => {}],
+    ["Manage teams on the prayer team", { permissions: ["teams"] }, {}, () => prayerTeam.mockResolvedValue("t1")],
+    ["the lead of a team that gives permissions", {}, lead, () => permissionTeams.mockResolvedValue(["t1"])],
+    ["a lead when the permissions can't be read", {}, lead, () => permissionTeams.mockRejectedValue(new Error("down"))],
+    ["Manage teams when the prayer team can't be read", { permissions: ["teams"] }, {}, () => prayerTeam.mockRejectedValue(new Error("down"))],
+    ["a leader while sign-ups are off", { isLeader: true }, { access: access({ signups_on: false }) }, () => {}],
+  ])("gives %s neither button", async (_who, over, team, given) => {
+    given();
+    readTeam.mockResolvedValue(read({ signups: [filled({})], ...team }));
+    await asGroup(over);
+    await screen.findByText("Team members");
+    await act(async () => {});
+    expect(buttons()).toEqual([]);
+  });
+
+  it("gives a leader both on a team that gives permissions", async () => {
+    permissionTeams.mockResolvedValue(["t1"]);
+    readTeam.mockResolvedValue(read({ signups: [filled({})] }));
+    await asGroup({ isLeader: true });
+    await screen.findByLabelText("Add someone to Sun, Nov 8");
+    expect(buttons()).toHaveLength(3);
+  });
+
+  it("keeps the viewer's own Change beside Change person on their own date a leader filled", async () => {
+    const own = filled({ attendees: [attendee("u1", "Henry", "Mockingham")], created_by: "u1" });
+    readTeam.mockResolvedValue(read({ ...lead, spouse: { id: "u2", name: "Chloe" }, signups: [own] }));
+    await asGroup({});
+    expect(await screen.findByText("Change person")).toBeTruthy();
+    expect(screen.getByLabelText("Change Sun, Nov 15")).toBeTruthy();
+  });
+
+  it("keeps Cancel beside Change on the viewer's own date with no spouse on the team", async () => {
+    const own = filled({ attendees: [attendee("u1", "Henry", "Mockingham")], created_by: "u1" });
+    readTeam.mockResolvedValue(read({ ...lead, signups: [own] }));
+    await asGroup({});
+    expect((await screen.findByLabelText("Change who is serving on Sun, Nov 15")).props.accessibilityLabel).toBeTruthy();
+    expect(screen.getByLabelText("Cancel serving for Sun, Nov 15")).toBeTruthy();
+    expect(screen.queryByText("Change person")).toBeNull();
+  });
+
+  it("opens Who's serving? with the date and its people, then shows its answer and reads again", async () => {
+    readTeam.mockResolvedValue(read({ ...lead, signups: [filled({})] }));
+    await asGroup({});
+    await fireEvent.press(await screen.findByLabelText("Change who is serving on Sun, Nov 15"));
+    expect(mockPush).toHaveBeenLastCalledWith("/g/g1/group/serving/assign");
+    expect(assignRequest.get()).toEqual({ teamId: "t1", teamName: "Serving Team", date: "2026-11-15", today: TODAY, signupId: "f", currentIds: ["u9"] });
+    await fireEvent.press(screen.getByLabelText("Add someone to Sun, Nov 22"));
+    expect(assignRequest.get()).toEqual({ teamId: "t1", teamName: "Serving Team", date: "2026-11-22", today: TODAY, signupId: undefined, currentIds: [] });
+
+    const noah = { ...filled({}), id: "n", service_date: "2026-11-22", attendees: [attendee("u3", "Noah", "Sampleton")] };
+    readTeam.mockResolvedValue(read({ ...lead, signups: [filled({}), noah] }));
+    await act(async () => sheetOutcome.set({ teamId: "t1", result: { ok: true, message: "Noah Sampleton is serving on Nov 22." } }));
+    expect(await screen.findByText("Noah Sampleton is serving on Nov 22.")).toBeTruthy();
+    expect(await screen.findByLabelText("Change who is serving on Sun, Nov 22")).toBeTruthy();
+    expect(readTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows Team chat once a leader puts themselves on a date, and so on the team", async () => {
+    await asGroup({ isLeader: true });
+    await screen.findByLabelText("Add someone to Sun, Nov 22");
+    expect(screen.queryByTestId("team-chat")).toBeNull();
+    teamChat.mockResolvedValue("c7");
+    await act(async () => sheetOutcome.set({ teamId: "t1", result: { ok: true, message: "Henry Mockingham is serving on Nov 22." } }));
+    expect(await screen.findByTestId("team-chat")).toBeTruthy();
+  });
+
+  // Jest does no layout, so this pins the styles that keep a word whole.
+  it.each([
+    ["moves a date's buttons under it when they don't fit beside a date with its year", 1.235, { flexDirection: "row", flexWrap: "wrap" }],
+    ["stacks a date's buttons under it at the largest text size", 3.12, { flexDirection: "column", alignItems: "flex-start" }],
+  ])("%s", async (_what, fontScale, layout) => {
+    mockFontScale = fontScale;
+    readTeam.mockResolvedValue(read({ ...lead, dates: ["2027-03-28"], signups: [] }));
+    await asGroup({});
+    const add = await screen.findByLabelText("Add someone to Sun, Mar 28, 2027");
+    const date = screen.getByText("Sun, Mar 28, 2027");
+    expect(StyleSheet.flatten(add.parent!.props.style)).toMatchObject(layout);
+    expect(StyleSheet.flatten(date.parent!.props.style)).toMatchObject(layout);
+    expect(StyleSheet.flatten(date.props.style).flexShrink).toBeUndefined();
+    for (const text of [date, screen.getByText("Add someone")]) expect(text.props.numberOfLines).toBeUndefined();
+  });
+
+  it("reads again without a message when a save in the sheet fails", async () => {
+    readTeam.mockResolvedValue(read(lead));
+    await asGroup({});
+    await screen.findByLabelText("Add someone to Sun, Nov 22");
+    await act(async () => sheetOutcome.set({ teamId: "t1", result: { ok: false, message: "" } }));
+    expect(readTeam).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId("serving-notice")).toBeNull();
   });
 });

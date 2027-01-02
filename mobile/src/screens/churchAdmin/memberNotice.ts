@@ -1,4 +1,5 @@
 import type { NoticeMessage } from "@/screens/groupSettings/Notice";
+import { createStore } from "@/shared/store";
 
 let left: NoticeMessage | null = null;
 
@@ -14,5 +15,23 @@ export const memberNotice = {
     const notice = left;
     left = null;
     return notice;
+  },
+};
+
+let leftForMember: { memberId: string; message: string } | null = null;
+
+/** Counts each invite or link request sent, for the member's page to show it and read again. */
+export const memberAccountChanges = createStore(0);
+
+/** What Invite to two42 or Link to account ended with, kept to the member whose page is beneath it. */
+export const memberAccountNotice = {
+  leave(memberId: string, message: string) {
+    leftForMember = { memberId, message };
+    memberAccountChanges.set(memberAccountChanges.get() + 1);
+  },
+  take(memberId: string): string | null {
+    const notice = leftForMember;
+    leftForMember = null;
+    return notice?.memberId === memberId ? notice.message : null;
   },
 };

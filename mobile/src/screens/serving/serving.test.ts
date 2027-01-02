@@ -322,7 +322,7 @@ describe("teamPage", () => {
 });
 
 describe("cancelPrompt", () => {
-  const entry = { id: "a", date: "2026-11-08", createdBy: "u9", attendeeIds: ["u9"], label: "Ava Sampleton", ownLabel: "Ava Sampleton", stays: [] };
+  const entry = { id: "a", date: "2026-11-08", createdBy: "u9", attendeeIds: ["u9"], label: "Ava Sampleton", ownLabel: "Ava Sampleton", assigned: false, stays: [] };
 
   it("asks the viewer about their own date", () => {
     expect(cancelPrompt({ date: "2026-11-08", label: "Sun, Nov 8", entry, mine: true })).toEqual({

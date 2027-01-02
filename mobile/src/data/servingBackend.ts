@@ -67,6 +67,8 @@ export type ServingSignup = {
   id: string;
   service_date: string;
   created_by: string | null;
+  /** The leader or team lead who filled the date; null when the person signed up themselves. */
+  assigned_by?: string | null;
   attendees: ServingAttendee[];
   /** People on the date whose profiles the viewer can't read. */
   hidden?: number;
@@ -103,6 +105,9 @@ export type ServingSignUpInput = {
 
 /** Both carry the words to show: what was booked, or why nothing was. */
 export type ServingWriteResult = { ok: boolean; message: string };
+
+/** The date to put someone on; `signupId` is its sign-up when changing who is on it. */
+export type ServingAssignInput = { teamId: string; date: string; signupId?: string };
 
 /** Someone a team's roster lists or offers to add. */
 export type TeamRosterPerson = ServingPerson & {
@@ -183,6 +188,11 @@ export type ServingBackend = {
   servingSignUp(input: ServingSignUpInput): Promise<ServingWriteResult>;
   servingChange(signupId: string, attendeeIds: string[]): Promise<ServingWriteResult>;
   servingCancel(signupId: string): Promise<ServingWriteResult>;
+  /**
+   * Puts someone on the team, or a couple on it, on an open date, or changes who is on a date a leader
+   * filled. Success carries no words: the screen knows the names.
+   */
+  servingAssign(input: ServingAssignInput, profileIds: string[]): Promise<ServingWriteResult>;
   /** Home's cards for the teams the viewer is on that have an open date; none for a leader. */
   servingHome(viewer: Viewer, group: GroupMembership): Promise<ServingCard[]>;
   /** The group's prayer team id, or null when it has none; throws when it can't be read. */

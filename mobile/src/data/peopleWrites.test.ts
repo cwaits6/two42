@@ -155,7 +155,7 @@ describe("members", () => {
   it("adds a member without an account through the web's route", async () => {
     const fetchMock = respond(200, { id: "p9" });
     const draft = { firstName: "Ann", lastName: "Lee", email: "", phone: "" };
-    await expect(addMemberWithoutAccount(webClient("t"), "g1", draft)).resolves.toEqual({ added: true, errors: null });
+    await expect(addMemberWithoutAccount(webClient("t"), "g1", draft)).resolves.toEqual({ added: true, id: "p9", errors: null });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/api\/groups\/g1\/members\/without-account$/);
     expect(JSON.parse(init?.body as string)).toEqual(draft);
@@ -165,7 +165,7 @@ describe("members", () => {
     respond(200, { id: "p9", field: "email", error: "Someone in this church already uses that email." });
     await expect(
       addMemberWithoutAccount(webClient("t"), "g1", { firstName: "Ann", lastName: "Lee", email: "a@b.co", phone: "" }),
-    ).resolves.toEqual({ added: true, errors: { email: "Someone in this church already uses that email." } });
+    ).resolves.toEqual({ added: true, id: "p9", errors: { email: "Someone in this church already uses that email." } });
   });
 
   it("puts a refused field's message under it, and a failure under the first name", async () => {

@@ -172,19 +172,19 @@ exports[`the iPhone's church admin pages draws add someone to a household 1`] = 
           Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
             "Relationship"
           View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Child"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Spouse"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Parent"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Sibling"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Other"
         View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
@@ -748,19 +748,19 @@ exports[`the iPhone's church admin pages draws edit someone in a household 1`] =
           Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":20,"lineHeight":26}}
             "Relationship"
           View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Child"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Spouse"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Parent"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Sibling"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Other"
         View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
@@ -1157,6 +1157,93 @@ exports[`the iPhone's church admin pages draws invite member without households 
           "* Required""
 `;
 
+exports[`the iPhone's church admin pages draws invite to two42 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Invite to two42"},"testID":"screen-options"}
+  View {"placement":"left","testID":"toolbar"}
+    Text {"disabled":false,"testID":"bar-button"}
+      "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "Ann Lee gets an email with a link to set up their account. Their groups, teams and serving dates stay with them."
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
+          "* Required"
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Email *"
+          TextInput {"accessibilityLabel":"Email *","autoCapitalize":"none","autoComplete":"off","autoCorrect":false,"editable":true,"keyboardType":"email-address","maxLength":254,"placeholderTextColor":"#5C5044|#A7A7AD","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"member-invite-email","value":"ann@example.test"}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "If they already have a two42 account, use Link to account instead."
+        View {"accessibilityLabel":"Send invite","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-invite-send"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Send invite""
+`;
+
+exports[`the iPhone's church admin pages draws invite to two42 for someone with an account 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Invite to two42"},"testID":"screen-options"}
+  View {"placement":"left","testID":"toolbar"}
+    Text {"disabled":false,"testID":"bar-button"}
+      "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":12,"padding":16,"paddingVertical":24}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+            "This member already has an account.""
+`;
+
+exports[`the iPhone's church admin pages draws link to account 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Link to account"},"testID":"screen-options"}
+  View {"placement":"left","testID":"toolbar"}
+    Text {"disabled":false,"testID":"bar-button"}
+      "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "For when Ann Lee already has a two42 account. Choose their account. They get an email and must confirm before anything moves."
+        View {"style":{"gap":4}}
+          Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
+            "Search by name"
+          TextInput {"accessibilityLabel":"Search by name","autoComplete":"off","autoCorrect":false,"placeholderTextColor":"#5C5044|#A7A7AD","returnKeyType":"search","style":{"backgroundColor":"#FFFFFF|#141415","borderColor":"#DED3C3|#75757B","borderRadius":12,"borderWidth":1,"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"minHeight":52,"paddingHorizontal":12,"paddingVertical":8},"testID":"link-account-search","value":""}
+        View {"accessibilityLabel":"Send request","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"opacity":0.5,"paddingHorizontal":24,"paddingVertical":12},"testID":"link-account-send"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Send request""
+`;
+
+exports[`the iPhone's church admin pages draws link to account with an account chosen 1`] = `
+" {}
+  View {"options":{"gestureEnabled":true,"title":"Link to account"},"testID":"screen-options"}
+  View {"placement":"left","testID":"toolbar"}
+    Text {"disabled":false,"testID":"bar-button"}
+      "Cancel"
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+          "For when Ann Lee already has a two42 account. Choose their account. They get an email and must confirm before anything moves."
+        View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+          View {"accessible":true,"style":{"gap":4}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+              "Account"
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+              "Henry Cole"
+          View {"accessibilityLabel":"Change","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"link-account-change"}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Change"
+        View {"accessibilityLabel":"Send request","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#B85C38|#B85C38","borderRadius":999,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"link-account-send"}
+          View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#FFFFFF","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+              "Send request""
+`;
+
 exports[`the iPhone's church admin pages draws manage leaders 1`] = `
 " {}
   View {"options":{"title":"Manage leaders"},"testID":"screen-options"}
@@ -1184,7 +1271,7 @@ exports[`the iPhone's church admin pages draws manage leaders 1`] = `
 exports[`the iPhone's church admin pages draws member 1`] = `
 " {}
   View {"options":{"title":"Member"},"testID":"screen-options"}
-  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":false,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
     View {}
       View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
         View {"style":{"gap":16}}
@@ -1220,7 +1307,7 @@ exports[`the iPhone's church admin pages draws member 1`] = `
 exports[`the iPhone's church admin pages draws member whose role can't change 1`] = `
 " {}
   View {"options":{"title":"Member"},"testID":"screen-options"}
-  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":false,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
     View {}
       View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
         View {"style":{"gap":16}}
@@ -1250,7 +1337,7 @@ exports[`the iPhone's church admin pages draws member whose role can't change 1`
 exports[`the iPhone's church admin pages draws member without an account 1`] = `
 " {}
   View {"options":{"title":"Member"},"testID":"screen-options"}
-  RCTScrollView {"automaticallyAdjustKeyboardInsets":true,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":false,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
     View {}
       View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
         View {"style":{"gap":16}}
@@ -1267,16 +1354,61 @@ exports[`the iPhone's church admin pages draws member without an account 1`] = `
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
               "A leader added this member. They cannot sign in, so they have no church role here."
             View {"style":{"gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#7A5411|#F0B95E","fontFamily":"Inter_600SemiBold","fontSize":13,"letterSpacing":0.6,"lineHeight":17,"paddingHorizontal":4}}
+                "GROUP NAMED IN THE EMAIL"
               View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":22,"borderWidth":0.5,"overflow":"hidden"}}
-                View {"accessibilityLabel":"Invite to two42 or link an account, On the web","accessibilityRole":"button","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12}}
+                View {"accessibilityLabel":"Group A","accessibilityRole":"button","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#F3E7D9|#262628","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12},"testID":"member-account-group-g1"}
                   View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
-                    View {"name":{"android":"person_add","ios":"person.badge.plus"},"size":22,"testID":"symbol","tintColor":"#8A4227|#F0A586"}
                     View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
                       Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
-                        "Invite to two42 or link an account"
-                      Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":14,"lineHeight":19}}
-                        "On the web"
-                  View {"name":{"android":"chevron_right","ios":"chevron.right"},"size":14,"testID":"symbol","tintColor":"#5C5044|#A7A7AD"}
+                        "Group A"
+                  View {"name":{"android":"check","ios":"checkmark"},"size":18,"testID":"symbol","tintColor":"#8A4227|#F0A586"}
+                View {"accessibilityLabel":"Group B","accessibilityRole":"button","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","borderBottomColor":"#DED3C3|#75757B","borderBottomWidth":0.5,"flexDirection":"row","gap":12,"minHeight":52,"paddingHorizontal":16,"paddingVertical":12},"testID":"member-account-group-g2"}
+                  View {"style":{"alignItems":"center","flexDirection":"row","flexGrow":1,"flexShrink":1,"gap":12}}
+                    View {"style":{"flexGrow":1,"flexShrink":1,"gap":2}}
+                      Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+                        "Group B"
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+              "Invite them to set up an account, or link them to the account they already have. Either way they keep their groups, teams and serving dates."
+            View {"accessibilityLabel":"Invite to two42","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-account-invite"}
+              View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                  "Invite to two42"
+            View {"accessibilityLabel":"Link to account","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-account-link"}
+              View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+                Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                  "Link to account"
+          View {"accessibilityLabel":"Edit member","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-edit"}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Edit member"
+          View {"accessibilityLabel":"Delete member","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#F7DEDB|#3D1C1A","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-delete"}
+            View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
+              Text {"maxFontSizeMultiplier":2,"style":{"color":"#B42318|#FF8F85","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
+                "Delete member""
+`;
+
+exports[`the iPhone's church admin pages draws member without an account or a group 1`] = `
+" {}
+  View {"options":{"title":"Member"},"testID":"screen-options"}
+  RCTScrollView {"automaticallyAdjustKeyboardInsets":false,"contentContainerStyle":{"paddingBottom":64,"paddingHorizontal":16,"paddingTop":12},"contentInsetAdjustmentBehavior":"automatic","keyboardDismissMode":"interactive","keyboardShouldPersistTaps":"handled","style":{"backgroundColor":"#F4EEE2|#0A0A0B","flex":1}}
+    View {}
+      View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
+        View {"style":{"gap":16}}
+          View {"style":{"gap":4}}
+            Text {"accessibilityRole":"header","maxFontSizeMultiplier":1.6,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Fraunces_600SemiBold","fontSize":24,"lineHeight":30}}
+              "Ann Lee"
+            Text {"maxFontSizeMultiplier":2,"selectable":true,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+              "ann@example.test"
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
+              "No account"
+          View {"style":{"backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":24,"borderWidth":0.5,"gap":8,"padding":16}}
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#2A211A|#F2F2F3","fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24}}
+              "No account"
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+              "A leader added this member. They cannot sign in, so they have no church role here."
+            Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":17,"lineHeight":24}}
+              "Add them to a group to invite them to two42 or link them to an account."
           View {"accessibilityLabel":"Edit member","accessibilityRole":"button","accessibilityState":{"busy":false,"disabled":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"alignItems":"center","backgroundColor":"#FBF7F0|#1C1C1E","borderColor":"#DED3C3|#75757B","borderRadius":999,"borderWidth":1,"justifyContent":"center","minHeight":52,"paddingHorizontal":24,"paddingVertical":12},"testID":"member-edit"}
             View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#8A4227|#F0A586","flexShrink":1,"fontFamily":"Inter_600SemiBold","fontSize":17,"lineHeight":24,"textAlign":"center"}}
@@ -1303,16 +1435,16 @@ exports[`the iPhone's church admin pages draws members 1`] = `
       View {"style":{"alignSelf":"center","gap":16,"maxWidth":720,"width":"100%"}}
         View {"style":{"gap":12}}
           View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "All (4)"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Invited (1)"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "Pending (1)"
-            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+            View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
               Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
                 "No account (0)"
           View {"style":{"alignItems":"center","flexDirection":"row","gap":8}}
@@ -1822,13 +1954,13 @@ exports[`the iPhone's church admin pages draws usage 1`] = `
         Text {"maxFontSizeMultiplier":2,"style":{"color":"#5C5044|#A7A7AD","fontFamily":"Inter_400Regular","fontSize":16,"lineHeight":22}}
           "How often each page was opened, and how often one couldn't load, across the whole church. Counts under 5 show as fewer than 5."
         View {"accessibilityRole":"tablist","style":{"flexDirection":"row","flexWrap":"wrap","gap":8}}
-          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "Last 7 days"
-          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":true},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#2A211A|#F2F2F3","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#FFFFFF|#0A0A0B","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "Last 30 days"
-          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":999,"justifyContent":"center","minHeight":44,"paddingHorizontal":16}}
+          View {"accessibilityRole":"tab","accessibilityState":{"disabled":false,"selected":false},"accessibilityValue":{},"accessible":true,"collapsable":false,"focusable":true,"style":{"backgroundColor":"#ECE3D5|#000000","borderRadius":22,"justifyContent":"center","minHeight":44,"paddingHorizontal":16,"paddingVertical":8}}
             Text {"maxFontSizeMultiplier":2,"style":{"color":"#4A3F35|#D1D1D6","fontFamily":"Inter_500Medium","fontSize":15,"lineHeight":20}}
               "Last 90 days"
         View {"style":{"gap":8}}

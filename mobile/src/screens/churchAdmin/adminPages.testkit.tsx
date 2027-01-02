@@ -17,6 +17,8 @@ import Member from "@/app/(member)/profile/admin/members/[id]";
 import DeleteMember from "@/app/(member)/profile/admin/members/delete/[id]";
 import EditMember from "@/app/(member)/profile/admin/members/edit/[id]";
 import Members from "@/app/(member)/profile/admin/members/index";
+import InviteToTwo42 from "@/app/(member)/profile/admin/members/invite/[id]";
+import LinkToAccount from "@/app/(member)/profile/admin/members/link/[id]";
 import Requests from "@/app/(member)/profile/admin/requests";
 import Settings from "@/app/(member)/profile/admin/settings";
 import TimeZone from "@/app/(member)/profile/admin/time-zone";
@@ -111,6 +113,8 @@ export function answerReads() {
     invited: [{ id: "i1", name: "Quinn Invitedson", email: "quinn@example.test" }],
   });
   b.churchMember.mockResolvedValue(MEMBER);
+  b.memberGroups.mockResolvedValue([{ id: "g1", name: "Group A" }, { id: "g2", name: "Group B" }]);
+  b.churchAccounts.mockResolvedValue([{ id: "p3", name: "Henry Cole" }]);
   b.churchHouseholds.mockResolvedValue([{ id: "h1", family_name: "Lee" }]);
   b.householdsWithPrimary.mockResolvedValue([]);
   b.ownProfileRecords.mockResolvedValue(null as never);
@@ -164,6 +168,7 @@ export type AdminPage = {
 const press = (testID: string) => fireEvent.press(screen.getByTestId(testID));
 const failing = () => Promise.reject(new ReadError("ABCD2345"));
 const waiting = () => new Promise<never>(() => {});
+const withoutAccount = () => b.churchMember.mockResolvedValue({ ...MEMBER, hasLogin: false });
 
 /** Every church admin page by its route file, with the states that draw something of their own. */
 export const ADMIN_PAGES: [name: string, page: AdminPage][] = [
@@ -174,11 +179,30 @@ export const ADMIN_PAGES: [name: string, page: AdminPage][] = [
   ["member", { page: () => <Member />, params: { id: "p1" } }],
   [
     "member without an account",
-    { page: () => <Member />, params: { id: "p1" }, reads: () => b.churchMember.mockResolvedValue({ ...MEMBER, hasLogin: false }) },
+    { page: () => <Member />, params: { id: "p1" }, reads: withoutAccount },
   ],
   [
     "member whose role can't change",
     { page: () => <Member />, params: { id: "me" }, reads: () => b.churchMember.mockResolvedValue({ ...MEMBER, profile: { ...MEMBER.profile, id: "me" }, role: "admin", adminCount: 1 }) },
+  ],
+  [
+    "member without an account or a group",
+    { page: () => <Member />, params: { id: "p1" }, reads: () => void (withoutAccount(), b.memberGroups.mockResolvedValue([])) },
+  ],
+  ["invite to two42", { page: () => <InviteToTwo42 />, params: { id: "p1", group: "g1" }, reads: withoutAccount }],
+  ["invite to two42 for someone with an account", { page: () => <InviteToTwo42 />, params: { id: "p1", group: "g1" } }],
+  ["link to account", { page: () => <LinkToAccount />, params: { id: "p1", group: "g1" }, reads: withoutAccount }],
+  [
+    "link to account with an account chosen",
+    {
+      page: () => <LinkToAccount />,
+      params: { id: "p1", group: "g1" },
+      reads: withoutAccount,
+      then: async () => {
+        await fireEvent.changeText(screen.getByTestId("link-account-search"), "Henry");
+        await press("link-account-p3");
+      },
+    },
   ],
   ["edit member", { page: () => <EditMember />, params: { id: "p1" } }],
   ["delete account", { page: () => <DeleteMember />, params: { id: "p1" } }],

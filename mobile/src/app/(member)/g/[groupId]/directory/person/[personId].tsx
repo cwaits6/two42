@@ -72,7 +72,7 @@ export default function PersonScreen() {
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       ) : null}
-      <Screen onRefresh={refreshAll} refreshing={refreshing}>
+      <Screen onRefresh={refreshAll} refreshing={refreshing} hasFields={false}>
         {state.status === "loading" ? <Loading rows={2} label="Loading their details" /> : null}
         {state.status === "failed" ? <Failed what="their details" reference={state.reference} onRetry={reload} /> : null}
         {directory && !person ? <Empty message="This person isn’t in the group’s directory." /> : null}

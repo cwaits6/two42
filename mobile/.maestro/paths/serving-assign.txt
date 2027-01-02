@@ -1,0 +1,15 @@
+# Putting someone on a team's date. The other serving screens, routes, data and
+# demo files have their rows with the areas and teams flows.
+# Exact names: this feature's own files under folders other groups cover, and the
+# words and rules copied from the web app.
+serving-assign|mobile/src/screens/serving/Assign*.tsx
+serving-assign|mobile/src/screens/serving/assignDate.ts
+serving-assign|mobile/src/app/(member)/g/*/group/serving/assign.tsx
+areas teams serving-assign|mobile/src/screens/serving/TeamSchedule.tsx
+areas teams serving-assign|mobile/src/screens/serving/sheet.ts
+people serving-assign|mobile/src/screens/groupSettings/WithoutAccountFields.tsx
+people serving-assign|mobile/src/screens/groupSettings/withoutAccountMessages.ts
+people serving-assign|mobile/src/shared/memberAccountResponse.ts
+serving-assign|mobile/src/shared/assignable.ts
+serving-assign|mobile/src/shared/assignCopy.ts
+serving-assign|mobile/src/shared/couple.ts

@@ -88,7 +88,7 @@ import {
   readSuggestedChildren,
 } from "./profileRecords";
 import { readServingHome, readServingTeam, readServingTeams, servingOffered } from "./servingReads";
-import { servingCancel, servingChange, servingSignUp } from "./servingWrites";
+import { servingAssign, servingCancel, servingChange, servingSignUp } from "./servingWrites";
 import { readEmailReach, readTeamNote, readPermissionTeamIds, readPrayerTeamId, readServingStats, readTeamChat, readTeamRequests, readTeamRequestsOpen, readTeamRoster, readTeamSettings, readTeamsAdmin } from "./servingTeamReads";
 import { createSupabaseTeamPage } from "./teamPage";
 import { answerRequest, askToJoin, cancelRequest, setTeamRequests, deleteTeam, emailTeam, moveTeam, saveLinkMode, saveTeam, saveTeamSettings, setTeamChat, setTeamLead, setTeamMember } from "./servingTeamWrites";
@@ -105,6 +105,7 @@ import { createSupabaseEventWrites } from "./eventWrites";
 import { createSupabaseFundWrites } from "./fundWrites";
 import { createSupabaseLessonWrites } from "./lessonWrites";
 import { createSupabaseLinks } from "./links";
+import { createSupabaseMemberAccounts } from "./memberAccounts";
 import { createPhonePasskeys, createSupabaseMessages } from "./messages/supabase";
 import { createNativeSafety } from "./messages/safetyNative";
 import { createSupabaseContentReports } from "./contentReports";
@@ -1050,6 +1051,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     servingSignUp: (input) => servingSignUp(client, input),
     servingChange: (signupId, attendeeIds) => servingChange(client, signupId, attendeeIds),
     servingCancel: (signupId) => servingCancel(client, signupId),
+    servingAssign: (input, profileIds) => servingAssign(client, input, profileIds),
     servingHome: (viewer, group) => readServingHome(client, viewer, group),
     servingPrayerTeam: (viewer, group) => readPrayerTeamId(client, viewer, group),
     servingPermissionTeams: (viewer, group) => readPermissionTeamIds(client, viewer, group),
@@ -1091,6 +1093,7 @@ export function createSupabaseBackend(client: SupabaseClient): Backend {
     ...createSupabaseGettingThere(client),
     ...createSupabaseLinks(client),
     ...createSupabasePeople(client),
+    ...createSupabaseMemberAccounts(client),
     ...createSupabaseGroupSettings(client),
     ...createSupabaseLessonWrites(client),
     ...createSupabaseFundWrites(client),

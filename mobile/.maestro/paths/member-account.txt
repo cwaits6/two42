@@ -1,0 +1,10 @@
+# Inviting or linking a member without an account: the two forms, their data and
+# demo files and the copies of the web app's words. The routes and the pages
+# that open the forms have their rows with the directory, people and church
+# admin groups.
+member-account|mobile/src/screens/memberAccount/*
+member-account|mobile/src/data/memberAccounts*
+member-account|mobile/src/demo/memberAccounts*
+member-account|mobile/src/shared/memberAccount*
+member-account|mobile/src/shared/memberInvite.ts
+member-account|mobile/src/shared/linkToAccount.ts
