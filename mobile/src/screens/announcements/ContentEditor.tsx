@@ -44,6 +44,12 @@ export const LINK_UNSAFE = "Enter a link that starts with http://, https://, mai
  * change first. An iPhone or iPad reports the key first, and calls a forward delete Backspace too.
  */
 const SAME_KEY_MS = 40;
+/**
+ * Android reports a keyboard's own Enter key when it goes down and again when it comes up,
+ * both to the same text box until the next has focus. Long enough for a slow phone; a
+ * second press this soon is taken as the same one.
+ */
+const SAME_ENTER_MS = 250;
 const now = () => Date.now();
 
 type Panel = { editing: boolean; address: string; opened: string; error: string | null };
@@ -101,6 +107,7 @@ export function ContentEditor({
   const focusOn = useRef<Selection | null>(null);
   const addressInput = useRef<TextInputInstance>(null);
   const changedAt = useRef(0);
+  const enteredAt = useRef<{ key: string; at: number } | null>(null);
   // Until the next text box has focus, keys still go to the one before it.
   const left = useRef<LeftBox | null>(null);
   const backspace = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -203,8 +210,15 @@ export function ContentEditor({
     if (!drop && atStart(waiting.key)) moveOn(joinAbove(latest.current.blocks, waiting.key));
   }
 
-  function onEnter(key: string) {
+  /** `at` is when the phone saw the key, however late the event is handled. */
+  function onEnter(key: string, at: number) {
     settleBackspace();
+    if (Platform.OS === "android") {
+      const last = enteredAt.current;
+      const again = last?.key === key && at - last.at < SAME_ENTER_MS;
+      enteredAt.current = again ? null : { key, at };
+      if (again) return;
+    }
     const { blocks, selection } = latest.current;
     if (selection.key === key || left.current?.key === key) moveOn(splitBlock(blocks, selection));
   }
@@ -332,7 +346,7 @@ export function ContentEditor({
                   onChangeText={(text) => onChangeText(block.key, text)}
                   onSelectionChange={({ nativeEvent }) => onSelect(block.key, nativeEvent.selection)}
                   onFocus={() => onFocus(block)}
-                  onSubmitEditing={() => onEnter(block.key)}
+                  onSubmitEditing={({ timeStamp }) => onEnter(block.key, timeStamp)}
                   onKeyPress={({ nativeEvent }) => {
                     if (nativeEvent.key === "Backspace") onBackspace(block.key);
                   }}

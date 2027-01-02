@@ -34,7 +34,7 @@ type Stored = { type: string; props?: object; content: { type: string; text?: st
 const saved = () => JSON.parse(documentContent(editor.current!.finish()!)) as Stored[];
 
 const texts = () => saved().map(({ content }) => content[0]?.text) as string[];
-const enter = () => fireEvent(box(), "submitEditing", { nativeEvent: {} });
+const enter = (from = box(), timeStamp = 0) => fireEvent(from, "submitEditing", { nativeEvent: {}, timeStamp });
 const pressBackspace = (n = 1) => fireEvent(box(n), "keyPress", { nativeEvent: { key: "Backspace" } });
 /** Longer than a key and the change it makes are apart. */
 const later = () => act(async () => jest.advanceTimersByTime(50));
@@ -208,8 +208,32 @@ it("takes a second Enter before the next block has focus", async () => {
   await select(1, 1);
   const old = box();
   await enter();
-  await fireEvent(old, "submitEditing", { nativeEvent: {} });
+  await enter(old);
   expect(texts()).toEqual(["a", undefined, "b"]);
+});
+
+it("takes an Enter key Android reports going down and coming up as one", async () => {
+  const android = jest.replaceProperty(Platform, "OS", "android");
+  await open("<p>ab</p>");
+  await select(1, 1);
+  const old = box();
+  await enter(old, 1000);
+  await enter(old, 1010);
+  expect(texts()).toEqual(["a", "b"]);
+  await enter(old, 1300);
+  expect(texts()).toEqual(["a", undefined, "b"]);
+  android.restore();
+});
+
+it("leaves a list, and no more, on one Enter key on Android", async () => {
+  const android = jest.replaceProperty(Platform, "OS", "android");
+  await open("");
+  await pick("Bullet List");
+  await enter(box(), 1000);
+  await enter(box(), 1010);
+  expect(screen.getByLabelText("Paragraph")).toBeTruthy();
+  expect(screen.queryByTestId("announcement-content-2")).toBeNull();
+  android.restore();
 });
 
 it("deletes forward at a block's start without changing the block, though an iPad calls the key Backspace", async () => {
