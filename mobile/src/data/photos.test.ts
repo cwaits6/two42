@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { createPhotoLinks, removeOwnPhoto, signStoredPhotos, uploadOwnPhoto } from "./photos";
+import { createPhotoLinks, removeHouseholdPhoto, removeOwnPhoto, signStoredPhotos, uploadHouseholdPhoto, uploadOwnPhoto } from "./photos";
 
 const ORG = "11111111-1111-1111-1111-111111111111";
 const USER = "a0000000-0000-0000-0000-000000000111";
@@ -220,5 +220,85 @@ describe("removeOwnPhoto", () => {
       message: "Couldn't remove the photo. Try again.",
     });
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("a household's photo", () => {
+  const HOUSEHOLD = "f0000000-0000-0000-0000-000000000001";
+  const KEY = `${ORG}/families/${HOUSEHOLD}/photo.jpg`;
+
+  function householdClient({ org = ORG as string | null, rows = [{ id: HOUSEHOLD }] as unknown[], uploadFails = false, removeFails = false, removed = 1 } = {}) {
+    const order: string[] = [];
+    const filters: unknown[][] = [];
+    const denied = { message: "denied" };
+    const client = {
+      rpc: async () => ({ data: org, error: null }),
+      from: (table: string) => ({
+        update: (values: Record<string, unknown>) => {
+          const chain = {
+            eq: (...filter: unknown[]) => (filters.push(filter), chain),
+            select: async () => (order.push(`${table} ${JSON.stringify(values)}`), { data: rows, error: null }),
+          };
+          return chain;
+        },
+      }),
+      storage: {
+        from: (bucket: string) => ({
+          upload: async (key: string, _jpeg: ArrayBuffer, options: unknown) => {
+            order.push(`upload ${bucket} ${key} ${JSON.stringify(options)}`);
+            return { error: uploadFails ? denied : null };
+          },
+          remove: async (keys: string[]) => {
+            order.push(`remove ${bucket} ${keys.join()}`);
+            return removeFails ? { data: null, error: denied } : { data: Array(removed).fill({}), error: null };
+          },
+          getPublicUrl: (key: string) => ({ data: { publicUrl: stored(key) } }),
+        }),
+      },
+    } as unknown as SupabaseClient;
+    return { client, order, filters };
+  }
+
+  it("goes to the web's key and onto the household in the caller's own church", async () => {
+    const { client, order, filters } = householdClient();
+    await expect(uploadHouseholdPhoto(client, HOUSEHOLD, new ArrayBuffer(4))).resolves.toEqual({ ok: true, stored: stored(KEY) });
+    expect(order).toEqual([
+      `upload avatars ${KEY} ${JSON.stringify({ contentType: "image/jpeg", upsert: true, cacheControl: "3600" })}`,
+      `family_units ${JSON.stringify({ photo_url: stored(KEY) })}`,
+    ]);
+    expect(filters).toEqual([["org_id", ORG], ["id", HOUSEHOLD]]);
+  });
+
+  it("is deleted before the household is cleared, as on the web", async () => {
+    const { client, order } = householdClient();
+    await expect(removeHouseholdPhoto(client, HOUSEHOLD)).resolves.toEqual({ ok: true });
+    expect(order).toEqual([`remove avatars ${KEY}`, `family_units ${JSON.stringify({ photo_url: null })}`]);
+  });
+
+  it("is cleared from the household when its file is already gone, so trying again works", async () => {
+    await expect(removeHouseholdPhoto(householdClient({ removed: 0 }).client, HOUSEHOLD)).resolves.toEqual({ ok: true });
+  });
+
+  it("stays on the household when its file can't be deleted", async () => {
+    const { client, order } = householdClient({ removeFails: true });
+    await expect(removeHouseholdPhoto(client, HOUSEHOLD)).resolves.toEqual({ ok: false, message: "Couldn't remove the household photo. Try again." });
+    expect(order).toHaveLength(1);
+  });
+
+  it("changes nothing when the upload is refused or the church can't be resolved", async () => {
+    const message = "Couldn't upload the household photo. Try again.";
+    const refused = householdClient({ uploadFails: true });
+    await expect(uploadHouseholdPhoto(refused.client, HOUSEHOLD, new ArrayBuffer(4))).resolves.toEqual({ ok: false, message });
+    expect(refused.order).toHaveLength(1);
+    const nowhere = householdClient({ org: null });
+    await expect(uploadHouseholdPhoto(nowhere.client, HOUSEHOLD, new ArrayBuffer(4))).resolves.toEqual({ ok: false, message });
+    await expect(removeHouseholdPhoto(nowhere.client, HOUSEHOLD)).resolves.toMatchObject({ ok: false });
+    expect(nowhere.order).toEqual([]);
+  });
+
+  it("is a failure to read again after when the household's row isn't updated", async () => {
+    const { client } = householdClient({ rows: [] });
+    await expect(uploadHouseholdPhoto(client, HOUSEHOLD, new ArrayBuffer(4))).resolves.toMatchObject({ ok: false, changed: true });
+    await expect(removeHouseholdPhoto(client, HOUSEHOLD)).resolves.toMatchObject({ ok: false, changed: true });
   });
 });

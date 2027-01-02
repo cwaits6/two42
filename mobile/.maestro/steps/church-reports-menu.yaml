@@ -1,0 +1,20 @@
+# Opens Church admin from a tab's first screen, through the profile menu.
+appId: app.two42.mobile
+---
+- tapOn:
+    id: "profile-button"
+- extendedWaitUntil:
+    visible: "My profile"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "profile-church-admin"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "profile-church-admin"
+- extendedWaitUntil:
+    visible:
+      id: "admin-members"
+    timeout: 30000

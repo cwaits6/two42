@@ -62,6 +62,17 @@ describe("demo photos", () => {
     expect((await backend.photoLinks(stored)).size).toBe(1);
   });
 
+  it("follow a church admin's change of a household's photo, in the directory too", async () => {
+    const { backend, viewer } = await signedIn("admin@local.dev");
+    const [without] = (await backend.adminHouseholds(viewer)).filter((h) => !h.photo_url);
+    const photoOf = async () => (await backend.adminHousehold(viewer, without.id))!.household.photo_url;
+    const saved = await backend.uploadHouseholdPhoto(without.id, new ArrayBuffer(1));
+    expect(saved).toEqual({ ok: true, stored: await photoOf() });
+    expect((await backend.photoLinks([(await photoOf())!])).size).toBe(1);
+    await backend.removeHouseholdPhoto(without.id);
+    expect(await photoOf()).toBeNull();
+  });
+
   it("sign nothing for a value that is no demo photo", async () => {
     const { backend } = await signedIn("henry.mockingham@example.test");
     expect((await backend.photoLinks(["https://elsewhere.invalid/x.jpg"])).size).toBe(0);

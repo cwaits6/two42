@@ -1,0 +1,10 @@
+# Reports, Role changes and a household's photo in Church admin. Their screens
+# and routes sit in Church admin's folders, whose rows in run-devices.sh are
+# read first and give church-admin; these are their data, demo and copied files.
+church-reports|mobile/src/data/churchReports*
+church-reports|mobile/src/data/roleChanges*
+church-reports|mobile/src/demo/churchReports*
+church-reports|mobile/src/demo/roleChanges*
+church-reports|mobile/src/shared/reportListCopy.ts
+church-reports|mobile/src/shared/roleChanges.ts
+church-reports|mobile/src/shared/inviteLinkPolicyCopy.ts

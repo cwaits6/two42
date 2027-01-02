@@ -1256,6 +1256,9 @@ report to its reporter and to church admins; no client role may write it.
 Every write goes through the `SECURITY DEFINER` functions under "Content
 reports" in [`service-role-inventory.md`](service-role-inventory.md), which
 take the org from the reported row or the report row, never a parameter.
+The phone app reads the Reports page through `GET /api/admin/reports`, which
+`requireOrgAdmin()` limits to church admins of the caller's own org and no
+cache may store.
 
 Blocking reuses `blocked_people`. The read policies on `prayer_requests`,
 `prayer_comments` and `announcement_comments` leave out a row whose named

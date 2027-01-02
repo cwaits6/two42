@@ -10,7 +10,6 @@ import { Notice, type NoticeMessage } from "@/screens/groupSettings/Notice";
 import { backend } from "@/services";
 import { failureMessage } from "@/shared/errorCopy";
 import { displayName } from "@/shared/names";
-import { openWeb } from "@/shared/openWeb";
 import { formatPhone } from "@/shared/sanitize";
 import { useLoad } from "@/shared/useLoad";
 import { colors, MIN_TARGET, space } from "@/theme/tokens";
@@ -22,6 +21,7 @@ import { Text } from "@/ui/Text";
 
 import { householdNotice } from "./householdNotice";
 import { addressLine, listedDetail, listedPeople, untiedPeople } from "./householdRules";
+import { HouseholdPhotoPart } from "./HouseholdPhotoPart";
 import { editMemberHref, memberHref } from "./MemberDetail";
 
 const ROUTE = "/profile/admin/households/[id]";
@@ -182,6 +182,7 @@ export function HouseholdDetail({
         ) : null}
       </View>
       {standalone ? <Notice notice={own} /> : null}
+      <HouseholdPhotoPart household={household} onNotice={tell} onChanged={refresh} />
       <RowGroup title="Members">
         {household.members.length === 0 ? (
           <Row label="No members" disabled />
@@ -206,15 +207,6 @@ export function HouseholdDetail({
         onPress={() => router.push(personFormHref(household.id))}
         testID="household-add-someone"
       />
-      <RowGroup>
-        <Row
-          icon="photo"
-          label="Household photo"
-          detail="On the web"
-          onPress={() => void openWeb("/admin/families")}
-          testID="household-photo-web"
-        />
-      </RowGroup>
       <Button label="Edit household" onPress={() => router.push(editHouseholdHref(household.id))} testID="household-edit" />
     </View>
   );

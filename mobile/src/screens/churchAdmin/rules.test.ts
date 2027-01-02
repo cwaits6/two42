@@ -52,15 +52,9 @@ describe("invitedNotSignedUp", () => {
 });
 
 describe("Church admin sections", () => {
-  it("keeps the web's order, with every section in the app", () => {
-    expect(ADMIN_SECTIONS.map((s) => [s.label, "route" in s ? "app" : "web"])).toEqual([
-      ["Members", "app"],
-      ["Households", "app"],
-      ["Groups", "app"],
-      ["Requests", "app"],
-      ["Usage", "app"],
-      ["Church settings", "app"],
-    ]);
+  it("keeps the web's order, each opening a page of the app", () => {
+    expect(ADMIN_SECTIONS.map((s) => s.label)).toEqual(["Members", "Households", "Groups", "Requests", "Reports", "Usage", "Church settings"]);
+    for (const section of ADMIN_SECTIONS) expect(section.route).toMatch(/^\/profile\/admin\//);
   });
 
   it("shows a count only when something is waiting", () => {

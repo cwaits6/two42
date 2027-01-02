@@ -11,7 +11,7 @@ import {
   saveListedPerson,
 } from "./churchAdminHouseholds";
 import type { HouseholdPayload, ListedPersonInput } from "./churchHouseholdsBackend";
-import { failed, has, ok, pagingClient } from "./recordingClient";
+import { failed, has, ok, pagingClient, type Statement } from "./recordingClient";
 import type { Viewer } from "./types";
 
 jest.mock("@/config", () => ({ webUrl: (p: string) => `https://two42.io${p}` }));
@@ -56,6 +56,9 @@ const person: ListedPersonInput = {
   birth_year: null,
 };
 
+// The stand-in client answers with every column, so only what was asked for shows a column left out.
+const columnsOf = (statements: Statement[], table: string) => statements.find((s) => s.table === table)?.columns?.split(", ");
+
 function webClient(token: string | null) {
   return {
     auth: { getSession: async () => ({ data: { session: token ? { access_token: token } : null }, error: null }) },
@@ -72,7 +75,7 @@ describe("readAdminHouseholds", () => {
   it("reads the church's households with the members whose profile names each, never an address", async () => {
     const { client, statements } = pagingClient((s) =>
       s.table === "family_units"
-        ? ok([row("h1", "Lee"), row("h2", "Okafor")])
+        ? ok([{ ...row("h1", "Lee"), photo_url: "stored-photo" }, row("h2", "Okafor")])
         : ok([{ id: "p1", first_name: "Ann", last_name: "Lee", preferred_name: null, suffix: null, family_id: "h1" }]),
     );
     const households = await readAdminHouseholds(client, viewer);
@@ -80,6 +83,8 @@ describe("readAdminHouseholds", () => {
       ["Lee", ["Ann"]],
       ["Okafor", []],
     ]);
+    expect(households[0].photo_url).toBe("stored-photo");
+    expect(columnsOf(statements, "family_units")).toContain("photo_url");
     const profiles = statements.find((s) => s.table === "profiles")!;
     expect(profiles.columns).toBe("id, first_name, last_name, preferred_name, suffix, family_id");
     expect(has(profiles, "not", "family_id", "is", null)).toBe(true);
@@ -96,7 +101,7 @@ describe("readAdminHousehold", () => {
   it("reads one household, its members and the people listed without an account", async () => {
     const { client, statements } = pagingClient((s) =>
       s.table === "family_units"
-        ? ok(row("h1", "Lee"))
+        ? ok({ ...row("h1", "Lee"), photo_url: "stored-photo" })
         : s.table === "profiles"
           ? ok([{ id: "p1", first_name: "Ann", last_name: "Lee", preferred_name: null, suffix: null, family_id: "h1" }])
           : ok([{ id: "f1", first_name: "Sam", last_name: "Lee", relationship: "child", birth_month: null, birth_day: null, birth_year: null, claimed_profile_id: null }]),
@@ -104,6 +109,8 @@ describe("readAdminHousehold", () => {
     const detail = await readAdminHousehold(client, viewer, "h1");
     expect(detail?.household.members.map((m) => m.id)).toEqual(["p1"]);
     expect(detail?.people.map((p) => p.id)).toEqual(["f1"]);
+    expect(detail?.household.photo_url).toBe("stored-photo");
+    expect(columnsOf(statements, "family_units")).toContain("photo_url");
     // Without it the form takes an invited adult for a child, and saving drops their birth year.
     expect(statements.find((s) => s.table === "family_members")!.columns).toContain("listed_as_adult");
     for (const s of statements) expect(has(s, "eq", "org_id", "o1")).toBe(true);

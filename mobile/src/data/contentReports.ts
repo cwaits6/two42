@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logError } from "@/log";
 import { failureMessage } from "@/shared/errorCopy";
 import { displayName, hasName, type NameParts } from "@/shared/names";
+import type { ReportKind } from "@/shared/reportCopy";
 
 import { ReadError, type WriteResult } from "./backend";
 import { fetchHiddenPeople, fillPeople, hiddenById } from "./hiddenPeople";
@@ -11,7 +12,7 @@ import type { Viewer } from "./types";
 
 const ROUTE = "/reports";
 
-export type ReportKind = "prayer_request" | "prayer_comment" | "announcement_comment" | "profile";
+export type { ReportKind };
 
 /** What a member reports: the server takes its own copy of the row, so only the kind and id are sent. */
 export type ContentReport = { kind: ReportKind; id: string; note?: string };

@@ -3,7 +3,7 @@ import { launchImageLibraryAsync } from "expo-image-picker";
 
 import { AVATAR_EDGE } from "@/shared/avatarCrop";
 
-import { base64Bytes, cropToJpeg, pickPhoto, pickSquareJpeg } from "./pickPhoto";
+import { base64Bytes, cropToJpeg, pickHouseholdJpeg, pickPhoto, pickSquareJpeg } from "./pickPhoto";
 
 const mockCalls: unknown[][] = [];
 const mockSave = jest.fn();
@@ -52,6 +52,7 @@ describe("the phone's photo picker", () => {
   it.each([
     ["a profile photo", pickSquareJpeg],
     ["a cover photo", pickPhoto],
+    ["a household photo", pickHouseholdJpeg],
   ])("opens for %s without the older chooser", async (_name, pick) => {
     launch.mockClear();
     launch.mockResolvedValue({ canceled: true, assets: null });
@@ -67,6 +68,31 @@ describe("the phone's photo picker", () => {
     mockSave.mockResolvedValue({ uri: "file:///s.jpg", base64: btoa("xyz") });
     expect((await pickSquareJpeg())?.byteLength).toBe(3);
     expect(mockCalls).toEqual([["resize", { width: AVATAR_EDGE }]]);
+  });
+});
+
+describe("pickHouseholdJpeg", () => {
+  const picked = (width: number, height: number) => {
+    launch.mockResolvedValue({ canceled: false, assets: [{ uri: "file:///p.jpg", width, height }] } as never);
+    mockSave.mockResolvedValueOnce({ uri: "file:///p.jpg", width, height });
+  };
+  const bytes = (count: number) => ({ uri: "file:///s.jpg", base64: btoa("x".repeat(count)) });
+
+  it("keeps the whole photo, its longer edge no larger than the web saves", async () => {
+    picked(3000, 4000);
+    mockSave.mockResolvedValueOnce(bytes(3));
+    expect((await pickHouseholdJpeg())?.byteLength).toBe(3);
+    expect(mockCalls).toEqual([
+      ["crop", { originX: 0, originY: 0, width: 3000, height: 4000 }],
+      ["resize", { width: 750, height: 1000 }],
+    ]);
+  });
+
+  it("never enlarges a small photo, and lowers the quality of one over the web's limit", async () => {
+    picked(600, 400);
+    mockSave.mockResolvedValueOnce(bytes(512 * 1024 + 1)).mockResolvedValueOnce(bytes(512 * 1024));
+    expect((await pickHouseholdJpeg())?.byteLength).toBe(512 * 1024);
+    expect(mockCalls).toContainEqual(["resize", { width: 600, height: 400 }]);
   });
 });
 

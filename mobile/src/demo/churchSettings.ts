@@ -4,6 +4,7 @@
 import type { WriteResult } from "@/data/backend";
 import type { ChurchSettingsBackend } from "@/data/churchSettingsBackend";
 import type { GroupCreationPolicy } from "@/shared/groupCreation";
+import type { InviteLinkPolicy } from "@/shared/invites";
 import { MAX_BULK_INVITES, BULK_INVITE_TOO_MANY } from "@/shared/inviteLimits";
 import type { PrayerRetention } from "@/shared/prayerRetention";
 import { normalizeEmail } from "@/shared/sanitize";
@@ -12,12 +13,15 @@ import type { UsagePeriod, UsageTotal } from "@/shared/usage";
 export type DemoChurchSettingsHooks = {
   /** Every address with an account in the church. */
   memberEmails: () => (string | null)[];
+  /** The switch the demo's Messages reads, so the tab follows a change here. */
+  messages: { on: boolean };
 };
 
 type Held = {
   directoryOrgWide: boolean;
   discoveryOn: boolean;
   policy: GroupCreationPolicy;
+  inviteLinks: InviteLinkPolicy;
   stewardsCanManage: boolean;
   timeZone: string;
   prayerRetention: PrayerRetention;
@@ -42,6 +46,7 @@ export function createDemoChurchSettings(hooks: DemoChurchSettingsHooks): Church
     directoryOrgWide: false,
     discoveryOn: true,
     policy: "approval",
+    inviteLinks: "join",
     stewardsCanManage: true,
     timeZone: "America/Chicago",
     prayerRetention: "off",
@@ -59,19 +64,25 @@ export function createDemoChurchSettings(hooks: DemoChurchSettingsHooks): Church
     async churchSettings() {
       return {
         directoryOrgWide: held.directoryOrgWide,
-        groups: { discoveryOn: held.discoveryOn, policy: held.policy },
+        groups: { discoveryOn: held.discoveryOn, policy: held.policy, inviteLinks: held.inviteLinks },
         stewardsCanManage: held.stewardsCanManage,
         timeZone: held.timeZone,
         prayerRetention: held.prayerRetention,
+        messagesOn: hooks.messages.on,
         failed: {},
       };
     },
     saveDirectoryVisibility: set("directoryOrgWide"),
     saveGroupDiscovery: set("discoveryOn"),
     saveGroupCreationPolicy: set("policy"),
+    saveInviteLinkPolicy: set("inviteLinks"),
     saveStewardsCanManage: set("stewardsCanManage"),
     saveTimeZone: set("timeZone"),
     savePrayerRetention: set("prayerRetention"),
+    async saveMessagesEnabled(_viewer, on) {
+      hooks.messages.on = on;
+      return ok;
+    },
     async churchUsage(_viewer, days: UsagePeriod) {
       return USAGE_90.map((row) => ({ ...row, total: Math.round((row.total * days) / 90) }));
     },

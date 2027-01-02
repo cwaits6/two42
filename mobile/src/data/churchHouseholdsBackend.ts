@@ -20,6 +20,8 @@ export type ChurchHousehold = {
   anniversary_month: number | null;
   anniversary_day: number | null;
   anniversary_year: number | null;
+  /** The stored value of the household's photo. */
+  photo_url: string | null;
   members: HouseholdAccount[];
 };
 
@@ -61,6 +63,9 @@ export type ListedPersonInput = {
 /** `field` names the form field the web route refused. */
 export type ListedPersonSaved = { ok: true } | { ok: false; message: string; field?: "first_name" | "last_name" };
 
+/** `stored` is the value the household now holds: the same as before when a photo is replaced. */
+export type HouseholdPhotoSaved = { ok: true; stored: string } | Extract<WriteResult, { ok: false }>;
+
 /** Church admin's Households: the web's Households page, read and written as the signed-in church admin. */
 export type ChurchHouseholdsBackend = {
   adminHouseholds(viewer: Viewer): Promise<ChurchHousehold[]>;
@@ -69,6 +74,9 @@ export type ChurchHouseholdsBackend = {
   /** Adds a household when `householdId` is null. */
   saveAdminHousehold(viewer: Viewer, householdId: string | null, payload: HouseholdPayload): Promise<HouseholdSaved>;
   deleteAdminHousehold(viewer: Viewer, householdId: string): Promise<WriteResult>;
+  /** Stores a JPEG as the household's photo, in place of any it has. */
+  uploadHouseholdPhoto(householdId: string, jpeg: ArrayBuffer): Promise<HouseholdPhotoSaved>;
+  removeHouseholdPhoto(householdId: string): Promise<WriteResult>;
   addListedPerson(householdId: string, person: ListedPersonInput): Promise<ListedPersonSaved>;
   saveListedPerson(personId: string, person: ListedPersonInput): Promise<ListedPersonSaved>;
   removeListedPerson(person: Pick<ListedPerson, "id" | "first_name">): Promise<WriteResult>;

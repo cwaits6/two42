@@ -23,6 +23,8 @@ export type DemoChurchHouseholdHooks = {
   save: (householdId: string, payload: HouseholdPayload) => void;
   /** Deletes the household: its members are left without one and the people listed in it go. */
   remove: (householdId: string) => void;
+  /** Returns the stored value the household holds afterwards. */
+  setPhoto: (householdId: string, photo: "picked" | null) => string | null;
   addPerson: (householdId: string, person: ListedPersonInput) => void;
   savePerson: (householdId: string, personId: string, person: ListedPersonInput) => void;
   removePerson: (personId: string) => void;
@@ -65,6 +67,17 @@ export function createDemoChurchHouseholds(hooks: DemoChurchHouseholdHooks, isAd
     async deleteAdminHousehold(viewer, householdId) {
       if (!admin(viewer) || !exists(householdId)) return { ok: false, message: failureMessage("delete the household") };
       hooks.remove(householdId);
+      return { ok: true };
+    },
+
+    async uploadHouseholdPhoto(householdId) {
+      if (!isAdmin() || !exists(householdId)) return { ok: false, message: failureMessage("upload the household photo") };
+      return { ok: true, stored: hooks.setPhoto(householdId, "picked") ?? "" };
+    },
+
+    async removeHouseholdPhoto(householdId) {
+      if (!isAdmin() || !exists(householdId)) return { ok: false, message: failureMessage("remove the household photo") };
+      hooks.setPhoto(householdId, null);
       return { ok: true };
     },
 

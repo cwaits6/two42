@@ -1,0 +1,123 @@
+# Takes a screenshot of each part of Reports, Role changes, Church settings'
+# Invite links and Messages, and a household's photo, as the church admin, from
+# a tab's first screen. Every button is scrolled wholly into view first, since at
+# the largest text size little fits on a screen. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow: church-reports-menu.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-reports"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "admin-reports"
+- scrollUntilVisible:
+    element:
+      text: "From Owen Testwell"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-1-message-report
+- scrollUntilVisible:
+    element:
+      text: "1 photo isn't available\\."
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-2-message-photos
+- scrollUntilVisible:
+    element:
+      id: "report-dismiss-5e000000-0000-0000-0000-000000000001"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-3-message-buttons
+- scrollUntilVisible:
+    element:
+      text: "Please pray for the family on Oak Street.*"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ${SHOT}-4-request-report
+- scrollUntilVisible:
+    element:
+      id: "report-delete-5e000000-0000-0000-0000-000000000005"
+    direction: DOWN
+    timeout: 90000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-5-profile-report
+- scrollUntilVisible:
+    element:
+      text: "Buy tickets from this link today\\."
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-6-removed
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-settings"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "admin-settings"
+- scrollUntilVisible:
+    element:
+      id: "settings-invite-links-ask_admin"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-7-invite-links
+- scrollUntilVisible:
+    element:
+      id: "settings-role-changes"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn:
+    id: "settings-role-changes"
+- extendedWaitUntil:
+    visible:
+      id: "role-change"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-8-role-changes
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "settings-messages"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-9-messages
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element:
+      id: "admin-households"
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "admin-households"
+# The Mockinghams have a photo in the demo.
+- scrollUntilVisible:
+    element:
+      id: "household-f0000000-0000-0000-0000-000000000005"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+    centerElement: true
+- tapOn:
+    id: "household-f0000000-0000-0000-0000-000000000005"
+- extendedWaitUntil:
+    visible: "Household photo"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-10-household-photo
+- scrollUntilVisible:
+    element:
+      id: "household-photo-remove"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-11-household-photo-buttons
