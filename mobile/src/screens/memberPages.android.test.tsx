@@ -14,12 +14,15 @@ import { drawnNow } from "./firstRunPages.testkit";
 import { shell } from "./memberPages.mocks";
 import {
   answering,
+  AVA,
   CHILD_LOSS,
   failing,
   groupA,
   inGroup,
+  JACK,
   MEMBER_PAGES,
   memberPage,
+  MOCKINGHAM,
   open,
   opened,
   openListedAdult,
@@ -29,6 +32,7 @@ import {
   resetPages,
   SAVED_MESSAGES,
   signInMember,
+  SOPHIE,
   viewer,
   waiting,
 } from "./memberPages.testkit";
@@ -220,8 +224,13 @@ const spyOn = (name: keyof typeof backend, answer: unknown = { ok: true }) =>
 const never = () => new Promise<never>(() => {});
 const press = (testID: string) => fireEvent.press(screen.getByTestId(testID));
 
+/** Two children, so a dismissal that names the wrong one shows. */
+const SUGGESTED = ["Emma", "Noah"].map((first_name, i) => ({
+  id: `s${i + 1}`, first_name, last_name: "Mockingham", birth_month: 5, birth_day: 9, graduation_year: null,
+}));
+
 describe("a question before something is deleted or removed", () => {
-  type Question = { page: string | (() => Promise<void>); ask: () => Promise<unknown>; title: string; message?: string; confirm: string; write: () => jest.SpyInstance };
+  type Question = { page: string | (() => Promise<void>); ask: () => Promise<unknown>; title: string; message?: string; confirm: string; write: () => jest.SpyInstance; sent: () => unknown[] };
   it.each<[string, Question]>([
     ["Sign out", {
       page: "Profile",
@@ -232,14 +241,16 @@ describe("a question before something is deleted or removed", () => {
       title: "Sign out of two42?",
       confirm: "Sign out",
       write: () => jest.mocked(session.signOut) as unknown as jest.SpyInstance,
+      sent: () => [{}],
     }],
     ["Remove from household", {
       page: "Household",
-      ask: () => fireEvent.press(screen.getByLabelText("Remove Jack Mockingham")),
-      title: "Remove Jack from your household?",
+      ask: () => fireEvent.press(screen.getByLabelText("Remove Sophie Mockingham")),
+      title: "Remove Sophie from your household?",
       message: "They won’t be listed with your household in the directory anymore.",
       confirm: "Remove from household",
       write: () => spyOn("removeHouseholdPerson"),
+      sent: () => [viewer(), MOCKINGHAM, SOPHIE, "Sophie"],
     }],
     ["Change to Child", {
       page: openListedAdult,
@@ -251,14 +262,19 @@ describe("a question before something is deleted or removed", () => {
       message: CHILD_LOSS,
       confirm: "Change to Child",
       write: () => spyOn("saveHouseholdPerson"),
+      sent: () => [JACK, expect.objectContaining({ first_name: "Jack", relationship: "child" })],
     }],
     ["Dismiss a suggested child", {
-      page: "Household",
-      ask: () => fireEvent.press(screen.getAllByText("Dismiss")[0]),
-      title: "Dismiss",
+      page: () => {
+        answering("suggestedChildren", SUGGESTED);
+        return open("Household");
+      },
+      ask: () => fireEvent.press(screen.getByLabelText("Dismiss Noah Mockingham")),
+      title: "Dismiss Noah?",
       message: "two42 won't suggest them again. You can still add them yourself.",
       confirm: "Dismiss",
       write: () => spyOn("dismissSuggestedChild"),
+      sent: () => [SUGGESTED[1]],
     }],
     ["Remove photo", {
       page: "Edit profile",
@@ -267,6 +283,7 @@ describe("a question before something is deleted or removed", () => {
       message: "Initials show in its place.",
       confirm: "Remove photo",
       write: () => spyOn("removeOwnPhoto"),
+      sent: () => [viewer()],
     }],
     ["Delete your account", {
       page: "Delete my account",
@@ -275,13 +292,16 @@ describe("a question before something is deleted or removed", () => {
       message: "You can't undo this.",
       confirm: "Delete my account",
       write: () => spyOn("deleteOwnAccount", { kind: "failed", message: "Try again." }),
+      sent: () => [],
     }],
     ["Delete a passkey", {
       page: "Passkeys",
-      ask: () => press("passkey-delete-0"),
+      ask: () => press("passkey-delete-1"),
       title: "Delete this passkey?",
+      message: `${PASSKEY_COPY.deleteBody}\n\n${PASSKEY_COPY.opensBackup}`,
       confirm: "Delete passkey",
       write: () => jest.spyOn(backend.passkeys, "delete").mockResolvedValue(true),
+      sent: () => [["k2"]],
     }],
     ["Block", {
       page: "person",
@@ -289,8 +309,9 @@ describe("a question before something is deleted or removed", () => {
       title: "Block Ava?",
       confirm: "Block",
       write: () => spyOn("blockPerson"),
+      sent: () => [viewer(), AVA],
     }],
-  ])("is a sheet with a red choice, and only that choice goes ahead: %s", async (_what, { page, ask, title, message, confirm, write }) => {
+  ])("is a sheet with a red choice, and only that choice goes ahead: %s", async (_what, { page, ask, title, message, confirm, write, sent }) => {
     await (typeof page === "string" ? open(page) : page());
     const written = write();
     for (const answer of ["Cancel", null, confirm]) {
@@ -304,6 +325,7 @@ describe("a question before something is deleted or removed", () => {
       await choose(answer);
     }
     expect(written).toHaveBeenCalledTimes(1);
+    expect(written).toHaveBeenCalledWith(...sent());
     expect(sheetRequest.get()).toBeNull();
   });
 });

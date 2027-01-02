@@ -40,7 +40,8 @@ export const AVA = "a0000000-0000-0000-0000-000000000101";
 export const CHLOE = "a0000000-0000-0000-0000-000000000112";
 export const RUTH = "a0000000-0000-0000-0000-000000000120";
 export const JACK = "d0000000-0000-0000-0000-000000000013";
-const MOCKINGHAM = "f0000000-0000-0000-0000-000000000005";
+export const SOPHIE = "d0000000-0000-0000-0000-000000000014";
+export const MOCKINGHAM = "f0000000-0000-0000-0000-000000000005";
 
 const NOTICES: Notices = {
   two42: { name: "two42", license: "GNU Affero General Public License v3.0", source: "https://example.test/two42", texts: [0] },
