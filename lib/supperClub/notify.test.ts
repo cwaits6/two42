@@ -434,6 +434,25 @@ describe("notifyRotationDeleted", () => {
     }
   });
 
+  it("gives up on a stalled read soon after its deadline, and starts no send when the read comes back", async () => {
+    vi.useFakeTimers();
+    try {
+      let resume: (client: unknown) => void = () => {};
+      createServiceClient.mockReturnValueOnce(new Promise((resolve) => (resume = resolve)));
+      const started = Date.now();
+      const answer = expect(notifyRotationDeleted(ORG, deleted([["gina", "supper"]]), inTime())).rejects.toThrow("Out of time");
+      await vi.runAllTimersAsync();
+      await answer;
+      expect(Date.now() - started).toBeLessThan(55_000);
+      resume(fakeClient(withAccounts(["gina"])).client);
+      await vi.runAllTimersAsync();
+      expect(send).not.toHaveBeenCalled();
+      expect(h.pushed).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("still emails, after the answer, a person whose push was refused late", async () => {
     vi.useFakeTimers();
     try {

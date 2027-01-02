@@ -471,6 +471,10 @@ export interface DeletedRotation {
   people: { profileId: string; notice: RotationOffNotice }[];
 }
 
+const LATE = "Out of time telling people about a deleted rotation";
+// The sends stop at the deadline by themselves and then report; only a stalled read runs past this.
+const LATE_GRACE_MS = 2_000;
+
 /**
  * One notice per person a deleted rotation leaves with something off. The
  * deadline is required: the rows are gone, so a request cut off before it
@@ -482,6 +486,18 @@ export async function notifyRotationDeleted(
   deadline: SendDeadline,
 ): Promise<Notified> {
   if (deleted.people.length === 0) return NOTHING;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(LATE)), Math.max(0, deadline.answerBy - Date.now()) + LATE_GRACE_MS);
+  });
+  try {
+    return await Promise.race([tellRotationDeleted(orgId, deleted, deadline), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function tellRotationDeleted(orgId: string, deleted: DeletedRotation, deadline: SendDeadline): Promise<Notified> {
   const service = await createServiceClient();
   const to = await recipients(
     service,
@@ -507,5 +523,7 @@ export async function notifyRotationDeleted(
       },
     ];
   });
+  // The caller has already heard that nobody was told, so a late read starts no send.
+  if (Date.now() >= deadline.answerBy) throw new Error(LATE);
   return send(orgId, messages, deadline);
 }
