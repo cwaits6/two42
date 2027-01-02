@@ -696,17 +696,96 @@ ${button(opts.pageUrl, "View Supper club", opts.accent)}`,
   };
 }
 
-/** One paragraph of an announcement body, as announcement-text.ts reads it. */
-export interface AnnouncementParagraph {
-  kind: "text" | "heading" | "bullet" | "quote";
-  text: string;
+/** One block of an announcement, as announcement-format.ts reads it. */
+export interface AnnouncementBlock {
+  type: "paragraph" | "heading" | "bulletListItem" | "numberedListItem" | "quote";
+  level?: 2 | 3;
+  start?: number;
+  depth: number;
+  runs: { text: string; bold?: boolean; italic?: boolean; href?: string }[];
 }
 
-function announcementParagraph(p: AnnouncementParagraph): string {
-  if (p.kind === "heading") return paragraph(strong(p.text));
-  if (p.kind === "bullet") return paragraph(`&bull; ${escapeHtml(p.text)}`);
-  if (p.kind === "quote") return paragraph(`<em>${escapeHtml(p.text)}</em>`);
-  return paragraph(escapeHtml(p.text));
+// In step with components/editor/BlockContent.css, in the email's own sizes.
+const QUOTE_TEXT = `margin:0 0 16px;padding-left:12px;border-left:3px solid ${EMAIL_COLORS.link};font-style:italic;color:${EMAIL_COLORS.muted};`;
+const ANNOUNCEMENT_HEADING = {
+  2: `font-family:${HEADING_FONT};font-size:25px;line-height:1.25;font-weight:600;color:${EMAIL_COLORS.link};margin:16px 0 8px;`,
+  3: `font-family:${HEADING_FONT};font-size:20px;line-height:1.3;font-weight:600;color:${EMAIL_COLORS.ink};margin:16px 0 8px;`,
+} as const;
+// Nesting deeper than this is drawn no further in, so the text keeps some width.
+const INDENTS_MAX = 8;
+
+function announcementRuns(runs: AnnouncementBlock["runs"], isSafeLink: (href: string) => boolean): string {
+  let html = "";
+  let linked: string | null = null;
+  for (const { text, bold, italic, href } of runs) {
+    const safe = href !== undefined && isSafeLink(href) ? href : null;
+    if (safe !== linked) {
+      if (linked !== null) html += "</a>";
+      if (safe !== null) {
+        html += `<a href="${escapeHtml(safe)}" style="color:${EMAIL_COLORS.link};text-decoration:underline;word-break:break-word;">`;
+      }
+      linked = safe;
+    }
+    let words = escapeHtml(text).replace(/\r\n?|\n/g, "<br />");
+    if (italic) words = `<em>${words}</em>`;
+    if (bold) words = `<strong>${words}</strong>`;
+    html += words;
+  }
+  if (linked !== null) html += "</a>";
+  // A blank line keeps its height.
+  return html || "&nbsp;";
+}
+
+/**
+ * An announcement's blocks as markup made of the tags below and no others: every
+ * word and address in it is escaped. Lists keep their nesting, each inside the
+ * item above it.
+ */
+function announcementBody(blocks: readonly AnnouncementBlock[], isSafeLink: (href: string) => boolean): string {
+  // The open list, and the indent around it, at each depth down to the last block's.
+  const levels: { list: "ul" | "ol" | null; indented: boolean }[] = [{ list: null, indented: false }];
+  const html: string[] = [];
+  const endList = (level: (typeof levels)[number]) => {
+    if (level.list) html.push(`</li></${level.list}>`);
+    level.list = null;
+  };
+  const endLevel = () => {
+    const level = levels.pop()!;
+    endList(level);
+    if (level.indented) html.push("</div>");
+  };
+  for (const { type, level, start, depth, runs } of blocks) {
+    while (levels.length > depth + 1) endLevel();
+    while (levels.length < depth + 1) {
+      // A list item's own indent already holds what is nested in it.
+      const indented = levels[levels.length - 1].list === null;
+      if (indented) html.push(`<div style="padding-left:${levels.length <= INDENTS_MAX ? 24 : 0}px;">`);
+      levels.push({ list: null, indented });
+    }
+    const here = levels[depth];
+    const words = announcementRuns(runs, isSafeLink);
+    if (type === "bulletListItem" || type === "numberedListItem") {
+      const list = type === "bulletListItem" ? "ul" : "ol";
+      if (here.list === list) html.push("</li>");
+      else {
+        endList(here);
+        const from = list === "ol" && Number.isInteger(start) && start !== 1 ? ` start="${start}"` : "";
+        const indent = depth < INDENTS_MAX ? "padding-left:28px;" : "padding-left:0;list-style-position:inside;";
+        html.push(`<${list}${from} style="margin:0 0 ${depth === 0 ? 16 : 0}px;${indent}">`);
+        here.list = list;
+      }
+      html.push(`<li style="margin:0 0 6px;">${words}`);
+      continue;
+    }
+    endList(here);
+    if (type === "heading") {
+      const size = level === 3 ? 3 : 2;
+      html.push(`<h${size} style="${ANNOUNCEMENT_HEADING[size]}">${words}</h${size}>`);
+    } else if (type === "quote") html.push(`<blockquote style="${QUOTE_TEXT}">${words}</blockquote>`);
+    else html.push(paragraph(words));
+  }
+  while (levels.length > 0) endLevel();
+  return html.join("\n");
 }
 
 export function announcementEmail(opts: {
@@ -715,18 +794,22 @@ export function announcementEmail(opts: {
   name: string | null;
   groupName: string | null;
   title: string;
-  paragraphs: AnnouncementParagraph[];
+  blocks: readonly AnnouncementBlock[];
+  /** The rule from announcement-format.ts: any other link shows as its words alone. */
+  isSafeLink: (href: string) => boolean;
   announcementsUrl: string;
   settingsUrl: string;
 }): RenderedEmail {
   const where = opts.groupName ? ` in ${strong(opts.groupName)}` : "";
   return {
-    subject: opts.groupName ? `${opts.groupName}: ${opts.title}` : opts.title,
+    // The title and the group's name are free text, and the subject is a header.
+    // deno-lint-ignore no-control-regex
+    subject: (opts.groupName ? `${opts.groupName}: ${opts.title}` : opts.title).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " "),
     html: emailLayout(
       opts.orgName,
       `${heading(opts.title)}
 ${paragraph(`${greeting(opts.name)} there&#39;s a new announcement${where}.`)}
-${opts.paragraphs.length ? panel(opts.paragraphs.map(announcementParagraph).join("\n")) : ""}
+${opts.blocks.length ? panel(announcementBody(opts.blocks, opts.isSafeLink)) : ""}
 ${primaryAction(opts.announcementsUrl, "View announcements", opts.accent)}
 ${stopEmails("Announcements", opts.settingsUrl)}`,
     ),

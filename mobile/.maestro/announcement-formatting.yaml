@@ -1,0 +1,213 @@
+# Signs in to the demo build as EMAIL, a leader, and adds a draft with a
+# heading, a bulleted list with an item under another, and a link. An address
+# that does not start as a link must is refused. Opened again, the draft still
+# has its formatting. Then it shows an announcement with every format in the
+# form and on the page members see. SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- extendedWaitUntil:
+    visible: "Announcements"
+    timeout: 30000
+- tapOn: "Announcements"
+- extendedWaitUntil:
+    visible: "News and updates for .*"
+    timeout: 30000
+- tapOn: "Add announcement"
+- extendedWaitUntil:
+    visible: "Posting to .*"
+    timeout: 30000
+- tapOn:
+    id: "announcement-title"
+- inputText: "Retreat weekend"
+- tapOn:
+    id: "announcement-content"
+- inputText: "What to bring"
+# The form keeps the controls above the keyboard.
+- extendedWaitUntil:
+    visible:
+      id: "format-kind"
+    timeout: 10000
+- tapOn:
+    id: "format-kind"
+- extendedWaitUntil:
+    visible: "Heading 3"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-1-kinds
+- tapOn: "Heading 2"
+- extendedWaitUntil:
+    visible:
+      id: "format-kind"
+      text: "Heading 2"
+    timeout: 10000
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "announcement-content-2"
+    timeout: 10000
+# Each new block waits for the last one's keys, so none lands in the wrong box.
+- extendedWaitUntil:
+    visible:
+      id: "format-kind"
+      text: "Paragraph"
+    timeout: 10000
+- tapOn:
+    id: "format-kind"
+- extendedWaitUntil:
+    visible: "Bullet List"
+    timeout: 10000
+- tapOn: "Bullet List"
+- extendedWaitUntil:
+    visible:
+      id: "format-kind"
+      text: "Bullet List"
+    timeout: 10000
+# Long enough that the middle of its box is on a word, for the double tap below.
+- inputText: "Folding chairs and two tables"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "announcement-content-3"
+    timeout: 10000
+- inputText: "Name tags"
+- extendedWaitUntil:
+    visible: "Indent"
+    timeout: 10000
+- tapOn: "Indent"
+- takeScreenshot: ${SHOT}-2-list
+# The controls move to the block a tap puts the cursor in, so the double tap waits
+# for them. Only the item under another can be moved out.
+- tapOn:
+    id: "announcement-content-2"
+- extendedWaitUntil:
+    visible:
+      text: "Outdent"
+      enabled: false
+    timeout: 10000
+# A double tap selects a word, which Create link needs. The phone can take it for two taps.
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        text: "Create link"
+        enabled: true
+    commands:
+      - doubleTapOn:
+          id: "announcement-content-2"
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      text: "Create link"
+      enabled: true
+    timeout: 10000
+# The first tap outside the phone's own Copy and Paste menu may only close it.
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: "link-address"
+    commands:
+      - tapOn: "Create link"
+- extendedWaitUntil:
+    visible:
+      id: "link-address"
+    timeout: 10000
+- inputText: "example.org/bring"
+- tapOn:
+    id: "link-confirm"
+- extendedWaitUntil:
+    visible: "Enter a link that starts with http://, https://, mailto: or tel:\\."
+    timeout: 10000
+- takeScreenshot: ${SHOT}-3-unsafe-link
+- eraseText: 20
+- inputText: "https://example.org/bring"
+- tapOn:
+    id: "link-confirm"
+- extendedWaitUntil:
+    visible: "Edit link"
+    timeout: 10000
+- takeScreenshot: ${SHOT}-4-link
+- scrollUntilVisible:
+    element: "Save as draft"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+# A tap off the fields closes the keyboard.
+- tapOn: "When to publish"
+- runFlow: steps/keyboard-closed.yaml
+- scrollUntilVisible:
+    element: "Save as draft"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn: "Save as draft"
+- tapOn: "Save draft"
+- extendedWaitUntil:
+    visible: "Draft saved\\."
+    timeout: 30000
+- tapOn:
+    id: "announcements-drafts"
+- extendedWaitUntil:
+    visible: "Retreat weekend, Draft · .*"
+    timeout: 30000
+- tapOn: "Retreat weekend, Draft · .*"
+- extendedWaitUntil:
+    visible:
+      id: "announcement-content-3"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-5-opened-again
+# The controls name the kind of the block being edited, and a link under the cursor.
+- tapOn:
+    id: "announcement-content"
+- extendedWaitUntil:
+    visible:
+      id: "format-kind"
+      text: "Heading 2"
+    timeout: 10000
+- tapOn:
+    id: "announcement-content-2"
+- extendedWaitUntil:
+    visible:
+      id: "format-kind"
+      text: "Bullet List"
+    timeout: 10000
+- repeat:
+    times: 3
+    while:
+      notVisible: "Edit link"
+    commands:
+      - doubleTapOn:
+          id: "announcement-content-2"
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible: "Edit link"
+    timeout: 10000
+# The first tap outside the phone's own Copy and Paste menu may only close it.
+- repeat:
+    times: 3
+    while:
+      visible:
+        id: "announcement-title"
+    commands:
+      - tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "announcement-title"
+    timeout: 30000
+- runFlow: steps/back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "announcements-drafts"
+    timeout: 30000
+- runFlow:
+    file: steps/announcement-formatting-pages.yaml
+    env:
+      SHOT: ${SHOT}-6

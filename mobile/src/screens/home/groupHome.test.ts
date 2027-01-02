@@ -730,6 +730,11 @@ describe("New in the group", () => {
       "Bring a dish Doors at six",
     );
     expect(announcementText("<p>Bring <b>a dish</b></p>")).toBe("Bring a dish");
+    expect(
+      announcementText(
+        '[{"type":"heading","props":{"level":2},"content":[{"text":"Food","styles":{"bold":true}}]},{"type":"numberedListItem","props":{"start":3},"content":[{"type":"link","href":"https://x.test","content":[{"text":"Sign up"}]}]}]',
+      ),
+    ).not.toMatch(/[*_#•\[\]<>]|https|3/);
     expect(announcementText("<p>Tea &amp; coffee</p>")).toBe("Tea & coffee");
     expect(announcementText(`<p>${"a".repeat(200)}</p>`)).toHaveLength(140);
   });

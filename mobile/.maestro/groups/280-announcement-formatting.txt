@@ -1,0 +1,5 @@
+# Bold, italic, links, headings, lists and quotes in an announcement: a leader
+# writes a draft with some of them, and sees one with all of them in the form
+# and on its page. The largest run shows both at the largest text size.
+pr|announcement-formatting|announcement-formatting.yaml|leader
+largest|announcement-formatting-largest-text|announcement-formatting-largest-text.yaml|leader

@@ -23,9 +23,12 @@ export const colors = Object.fromEntries(
 
 export const fonts = {
   display: "Fraunces_600SemiBold",
+  displayItalic: "Fraunces_600SemiBold_Italic",
   body: "Inter_400Regular",
   medium: "Inter_500Medium",
   semibold: "Inter_600SemiBold",
+  italic: "Inter_400Regular_Italic",
+  semiboldItalic: "Inter_600SemiBold_Italic",
 } as const;
 
 /**

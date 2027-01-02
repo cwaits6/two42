@@ -1,0 +1,74 @@
+# From the group's Announcements as a leader, opens the demo's scheduled
+# announcement, whose content has every format, and takes a screenshot of it in
+# the form and of the controls. It then publishes it and
+# takes a screenshot of the page members see. Every button is scrolled wholly
+# into view first, since at the largest text size little fits on a screen.
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- scrollUntilVisible:
+    element:
+      id: "announcements-drafts"
+    direction: DOWN
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: "announcements-drafts"
+- scrollUntilVisible:
+    element: "New study starts in January, Scheduled · .*"
+    direction: DOWN
+    timeout: 60000
+- tapOn: "New study starts in January, Scheduled · .*"
+- extendedWaitUntil:
+    visible:
+      id: "announcement-title"
+    timeout: 30000
+- takeScreenshot: ${SHOT}-1-form
+# The controls start under the last block, the quote.
+- scrollUntilVisible:
+    element:
+      id: "format-kind"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- assertVisible:
+    id: "format-kind"
+    text: "Quote"
+- scrollUntilVisible:
+    element: "Indent"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-2-controls
+- scrollUntilVisible:
+    element: "Publish now"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Publish now"
+- tapOn: "Publish( announcement)?"
+# The form closes onto Drafts and scheduled.
+- extendedWaitUntil:
+    notVisible:
+      id: "announcement-title"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "New study starts in January, Scheduled · .*"
+    timeout: 30000
+- runFlow: back.yaml
+- scrollUntilVisible:
+    element: ".*New study starts in January.*"
+    direction: DOWN
+    timeout: 60000
+- tapOn: ".*New study starts in January.*"
+- scrollUntilVisible:
+    element: ".*Before the first week.*"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ${SHOT}-3-page
+- scrollUntilVisible:
+    element: ".*Come as you are\\..*"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- takeScreenshot: ${SHOT}-4-page-end

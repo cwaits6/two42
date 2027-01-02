@@ -1,0 +1,26 @@
+# Signs in to the demo build as EMAIL, a leader, and takes a screenshot of an
+# announcement with every format, in the form and on the page members see. Its
+# group runs it at the largest text size, where nothing on them may be cut off.
+# SHOT names the screenshots.
+appId: app.two42.mobile
+---
+- runFlow:
+    file: sign-in.yaml
+- runFlow: wait-for-home.yaml
+- runFlow:
+    file: open-tab.yaml
+    env:
+      TAB: tab-group
+- scrollUntilVisible:
+    element: "Announcements"
+    direction: DOWN
+    timeout: 60000
+    visibilityPercentage: 100
+- tapOn: "Announcements"
+- extendedWaitUntil:
+    visible: "News and updates for .*"
+    timeout: 30000
+- runFlow:
+    file: steps/announcement-formatting-pages.yaml
+    env:
+      SHOT: ${SHOT}

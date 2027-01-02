@@ -543,8 +543,10 @@ function seedAnnouncements(): ManagedAnnouncement[] {
       id: "a1000000-0000-0000-0000-000000000002",
       group_id: GROUP_B,
       title: "Parking lot repaving next week",
+      // An older post, stored as HTML.
       content:
-        "The north lot is closed Monday through Wednesday. Use the street entrance and allow a few extra minutes.",
+        "<p>The north lot is closed Monday through Wednesday. Use the <strong>street entrance</strong> and allow a few extra minutes.</p>" +
+        '<h2>Where to park</h2><ul><li>The south lot</li><li>The school lot, with <a href="https://example.org/map">a map</a></li></ul>',
       is_published: true,
       published_at: ago(6),
       created_at: ago(6),
@@ -567,6 +569,21 @@ function seedAnnouncements(): ManagedAnnouncement[] {
       content: JSON.stringify([
         { type: "heading", props: { level: 2 }, content: [{ type: "text", text: "Books", styles: {} }] },
         { type: "paragraph", content: [{ type: "text", text: "Pick up a copy at the welcome desk.", styles: { bold: true } }] },
+        { type: "heading", props: { level: 3 }, content: [{ type: "text", text: "Before the first week", styles: {} }] },
+        {
+          type: "numberedListItem",
+          props: { start: 3 },
+          content: [{ type: "text", text: "Read the first chapter", styles: {} }],
+          children: [{ type: "bulletListItem", content: [{ type: "text", text: "Bring one question", styles: { italic: true } }] }],
+        },
+        {
+          type: "numberedListItem",
+          content: [
+            { type: "text", text: "Look at ", styles: {} },
+            { type: "link", href: "https://example.org/study", content: [{ type: "text", text: "the study guide", styles: {} }] },
+          ],
+        },
+        { type: "quote", content: [{ type: "text", text: "Come as you are.", styles: {} }] },
       ]),
       is_published: true,
       published_at: ago(-10),
@@ -2058,7 +2075,7 @@ export function createDemoBackend(): Backend {
     async saveAnnouncement(_viewer, groupId, id, input) {
       const at = announcements.findIndex((a) => a.group_id === groupId && a.id === id);
       if (at < 0 || !managesIn(groupId)) return { ok: false, message: failureMessage("save the announcement") };
-      announcements[at] = { ...announcements[at], ...input };
+      announcements[at] = { ...announcements[at], ...input, content: input.content ?? announcements[at].content };
       return { ok: true };
     },
 

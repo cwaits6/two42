@@ -26,6 +26,8 @@ const ALIASES: Record<string, { owner: string; file?: string; appFields: string[
   PostedPrayerComment: { owner: "PostedPrayerComment", file: COMMENTS, appFields: [] },
   ManagedAnnouncement: { owner: "Announcement", appFields: [] },
   AnnouncementInput: { owner: "Announcement", appFields: [] },
+  // The app leaves out content it didn't change, so content is optional here alone.
+  AnnouncementChange: { owner: "Announcement", appFields: ["content"] },
 };
 
 /**

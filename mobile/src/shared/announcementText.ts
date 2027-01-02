@@ -1,5 +1,6 @@
 // Announcement bodies are stored as editor blocks (JSON) or, for older posts,
-// as HTML. The app shows them as plain paragraphs; links and formatting stay on the web.
+// as HTML. This reads them as plain paragraphs, for previews and the About summary;
+// announcementFormat.ts reads them with their formatting.
 
 export type Paragraph = { kind: "text" | "heading" | "bullet" | "quote"; text: string };
 

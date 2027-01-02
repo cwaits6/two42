@@ -38,7 +38,7 @@ import {
   type AnnouncementCommentPushesClient,
   runAnnouncementCommentPushes,
 } from "../_shared/announcement-comment-pushes.ts";
-import { announcementParagraphs } from "../_shared/announcement-text.ts";
+import { isSafeLink, readContent, shownBlocks } from "../_shared/announcement-format.ts";
 import { formatFromHeader, parseAddress, resolveEmailBranding } from "../_shared/branding.ts";
 import { answerEmails } from "../_shared/event-answer-email.ts";
 import { type AnswerNoticesClient, runEachAnswerNotices } from "../_shared/event-answer-notices.ts";
@@ -98,7 +98,8 @@ function announcementEmails(org: Org): AnnouncementEmailBuilder {
       name: greetingName(recipient.preferredName, recipient.firstName),
       groupName: announcement.groups?.name ?? null,
       title: announcement.title,
-      paragraphs: announcementParagraphs(announcement.content),
+      blocks: shownBlocks(readContent(announcement.content)),
+      isSafeLink,
       announcementsUrl: `${SITE_URL}/g/${announcement.group_id}/announcements`,
       settingsUrl: `${SITE_URL}/settings`,
     });

@@ -1,11 +1,10 @@
 import { Stack, useIsFocused, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, View, type ScrollViewInstance } from "react-native";
 
-import type { AnnouncementInput, ManagedAnnouncement } from "@/data/types";
+import type { ManagedAnnouncement } from "@/data/types";
 import { useGroup } from "@/member/GroupContext";
 import { backend } from "@/services";
-import { announcementParagraphs } from "@/shared/announcementText";
 import { PUBLISH_CHOICES, announcementStatus, publishChoiceOf, publishFields, type PublishChoice, type PublishFields } from "@/shared/announcements";
 import { useBackWhileOpen } from "@/shared/useBackWhileOpen";
 import { colors, space } from "@/theme/tokens";
@@ -18,7 +17,9 @@ import { Segmented } from "@/ui/Segmented";
 import { Text } from "@/ui/Text";
 
 import { announcementSession } from "./announcementSession";
-import { CONTENT_FORMATTED, contentBlocks, editableContent, successMessage, zoneName } from "./announcementContent";
+import { successMessage, zoneName } from "./announcementContent";
+import { documentContent, openDocument, sameDocument } from "./contentDocument";
+import { ContentEditor, type ContentEditorHandle } from "./ContentEditor";
 
 /** The web's button words, shortened to fit the header; the full words are read out. */
 const ACTION: Record<PublishChoice, { short: string; full: string }> = {
@@ -49,8 +50,9 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
   const initialChoice = announcement ? publishChoiceOf(announcement) : "now";
 
   const [title, setTitle] = useState(announcement?.title ?? "");
-  const [content] = useState(() => editableContent(announcement?.content));
-  const [text, setText] = useState(content.editable ? content.text : "");
+  const [opened] = useState(() => openDocument(announcement?.content));
+  const editor = useRef<ContentEditorHandle>(null);
+  const page = useRef<ScrollViewInstance>(null);
   const [choice, setChoice] = useState<PublishChoice>(initialChoice);
   const [scheduledAt, setScheduledAt] = useState(() =>
     initialChoice === "schedule" && announcement?.published_at ? new Date(announcement.published_at) : nextHour(new Date()),
@@ -87,20 +89,23 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
     if (!fields.ok) found.scheduled_at = fields.error;
     setErrors(found);
     setFailure(null);
-    if (!fields.ok || found.title) return;
+    const content = editor.current!.finish();
+    if (!fields.ok || found.title || !content) return;
 
-    const input: AnnouncementInput = {
+    const input = {
       title: title.trim(),
-      // Content the app can't edit goes back as it was stored.
-      content: content.editable ? contentBlocks(text) : announcement!.content,
       is_published: fields.is_published,
       published_at: fields.published_at,
     };
     sending.current = true;
     setPending("save");
     const result = announcement
-      ? await backend.saveAnnouncement(viewer, group.groupId, announcement.id, input)
-      : await backend.addAnnouncement(viewer, group.groupId, input);
+      ? await backend.saveAnnouncement(viewer, group.groupId, announcement.id, {
+          ...input,
+          // Left out when it didn't change, so what is stored stays exactly as it is.
+          ...(sameDocument(opened, content) ? {} : { content: documentContent(content) }),
+        })
+      : await backend.addAnnouncement(viewer, group.groupId, { ...input, content: documentContent(content) });
     if (!result.ok) {
       sending.current = false;
       setPending(null);
@@ -161,7 +166,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
           {action.short}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
-      <Screen>
+      <Screen scrollRef={page}>
         <Text variant="callout" color={colors.muted}>
           {`Posting to ${group.name}`}
         </Text>
@@ -191,31 +196,7 @@ export function AnnouncementForm({ announcement }: { announcement?: ManagedAnnou
             autoFocus={!announcement}
             testID="announcement-title"
           />
-          {content.editable ? (
-            <Field
-              label="Content"
-              value={text}
-              onChangeText={setText}
-              hint="Each line is a paragraph."
-              editable={!busy}
-              multiline
-              testID="announcement-content"
-            />
-          ) : (
-            <View style={styles.section} testID="announcement-content-formatted">
-              <Text variant="label" color={colors.subtle}>
-                Content
-              </Text>
-              <Text variant="callout" color={colors.muted}>
-                {CONTENT_FORMATTED}
-              </Text>
-              {announcementParagraphs(announcement?.content).map((paragraph, i) => (
-                <Text key={i} variant={paragraph.kind === "heading" ? "bodyStrong" : "body"}>
-                  {paragraph.kind === "bullet" ? `•  ${paragraph.text}` : paragraph.text}
-                </Text>
-              ))}
-            </View>
-          )}
+          <ContentEditor ref={editor} page={page} initial={opened} editable={!busy} />
           <View style={styles.section}>
             <Text variant="label" color={colors.subtle}>
               When to publish

@@ -42,14 +42,17 @@ appId: app.two42.mobile
     when:
       true: ${ROLE != 'member'}
     commands:
-      # The tab bar floats over the page, so a button at the bottom edge is centered first.
+      # The tab bar floats over the page, so each date's button is moved up from the bottom
+      # edge. Centering it can carry it under the header, where a tap misses it.
       - scrollUntilVisible:
           element:
             id: "assign-date-1"
           direction: DOWN
           timeout: 60000
           visibilityPercentage: 100
-          centerElement: true
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 45%"
       - takeScreenshot: ${SHOT}-1-team-dates
       - assertNotVisible: "Put someone on a date.*"
       - tapOn:
@@ -98,7 +101,9 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 30000
           visibilityPercentage: 100
-          centerElement: true
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 45%"
       - tapOn:
           id: "assign-date-3"
       - scrollUntilVisible:
@@ -137,7 +142,9 @@ appId: app.two42.mobile
           direction: DOWN
           timeout: 30000
           visibilityPercentage: 100
-          centerElement: true
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 45%"
       - tapOn:
           id: "assign-date-4"
       - extendedWaitUntil:

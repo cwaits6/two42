@@ -16,13 +16,14 @@ sources:
   - "supabase/functions/_shared/announcement-comment-pushes.ts"
   - "supabase/functions/send-announcement-pushes/**"
   - "supabase/functions/_shared/announcement-pushes.ts"
-  - "supabase/functions/_shared/announcement-text.ts"
+  - "supabase/functions/_shared/announcement-format.ts"
   - "supabase/functions/_shared/email-queue.ts"
   - "mobile/src/app/(member)/g/[groupId]/(home)/announcements/**"
   - "mobile/src/screens/AnnouncementCard.tsx"
   - "mobile/src/screens/AnnouncementDetail.tsx"
   - "mobile/src/screens/announcements/**"
   - "mobile/src/shared/announcements.ts"
+  - "mobile/src/shared/announcementFormat.ts"
   - "mobile/src/shared/announcementResponses.ts"
   - "mobile/src/data/announcementResponses.ts"
   - "mobile/src/screens/CommentThread.tsx"
@@ -91,7 +92,7 @@ If they can't be read, the app shows **Reactions and comments couldn't load.** w
 
 ## Get announcements by email
 
-Each new announcement starts going out by email to the group's members within 5 minutes of it being published, with its title, its content and a **View announcements** button. A scheduled announcement is emailed when it's published, not when it's saved. Editing a published announcement doesn't email it again, and whoever added it doesn't get the email. Members who are waiting for approval, have no email address, or [have no account](/docs/administer/groups#add-a-member-who-doesnt-use-two42) don't get it. Someone who gets an account starts with the next announcement. When the church has a lot of email waiting, the last of them can take a few more 5-minute rounds.
+Each new announcement starts going out by email to the group's members within 5 minutes of it being published, with its title, its content and a **View announcements** button. The content keeps its headings, lists, quotes, bold, italic and links; colors and alignment set on the web don't show in the email. A scheduled announcement is emailed when it's published, not when it's saved. Editing a published announcement doesn't email it again, and whoever added it doesn't get the email. Members who are waiting for approval, have no email address, or [have no account](/docs/administer/groups#add-a-member-who-doesnt-use-two42) don't get it. Someone who gets an account starts with the next announcement. When the church has a lot of email waiting, the last of them can take a few more 5-minute rounds.
 
 To stop these emails, turn off Email for **Announcements** in [Settings](/docs/use/settings#choose-your-notifications). Emails about events, such as an invitation to a new event, a message from a host, an item or a job a host gives you or those about answers to an event you host, and the one that says your request to join a team was approved, have switches of their own there.
 
@@ -142,6 +143,28 @@ Leaders of the group, and members with **Manage announcements**, can also add, e
 
 A leader can also start from the app's Home. **Add announcement** shows there when nothing is new in the group, and an announcement to publish is under **To do**: one opens its edit form, and more than one open **Drafts and scheduled**. Home shows the change when the form closes.
 
-In the app, content is plain text, and each line is a paragraph. Formatting the content, such as a heading, a list, a link or bold text, stays on the web. An announcement with formatting shows **This announcement has formatting. Edit its content on the web.** Its title and **When to publish** can still be changed in the app, and its content is kept as it is.
+### Format the content
+
+The controls under the line you are writing format it. The first names what the line is, such as **Paragraph**; tap it to choose another:
+
+- **Paragraph**
+- **Heading 2**, the larger heading, and **Heading 3**, the smaller
+- **Bullet List** and **Numbered List**
+- **Quote**
+
+The buttons below it are:
+
+- **Bold** and **Italic**: select words first, or tap one and then write. Tap it again to turn it off.
+- **Create link**: select the words, tap it, enter the **Link address** and tap **Create link**. With the cursor in a link, the button is **Edit link**.
+- **Remove link**: takes the link off and keeps the words.
+- **Indent** and **Outdent**: put a list item under the one above it, or bring it back.
+
+Return starts a new line; on an empty list item, it ends the list. Delete at the start of a list item, heading or quote makes it a paragraph.
+
+A link must start with **http://**, **https://**, **mailto:** or **tel:**. With any other address, the form shows "Enter a link that starts with http://, https://, mailto: or tel:." and adds no link. A link saved earlier with another kind of address shows as plain words in the app and in the email.
+
+An announcement written on the web, older ones included, opens in the app with its formatting. If you change only its title or **When to publish**, its content stays exactly as it was. If you change the content, text colors and alignment set on the web are removed from all of it, because the app can't show them.
+
+On the announcement's page in the app, a tap on a link opens it.
 
 An announcement added in the app is the same as one added on the web: drafts and scheduled ones show in both, and a published one reaches members' phones the same way.

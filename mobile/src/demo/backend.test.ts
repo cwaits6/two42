@@ -890,6 +890,13 @@ describe("demo announcements", () => {
     expect((await backend.announcements(viewer, GROUP_A)).map((a) => a.title)).not.toContain("Snow day");
   });
 
+  it("keeps an announcement's content as stored when a save leaves it out", async () => {
+    const { backend, viewer } = await signedIn("admin@local.dev");
+    const [draft] = await backend.unpublishedAnnouncements(viewer, GROUP_A);
+    expect(await backend.saveAnnouncement(viewer, GROUP_A, draft.id, { title: "Party", is_published: false, published_at: null })).toEqual({ ok: true });
+    expect(await backend.managedAnnouncement(viewer, GROUP_A, draft.id)).toMatchObject({ title: "Party", content: draft.content });
+  });
+
   it("never gives a new announcement the id of one still kept after a delete", async () => {
     const { backend, viewer } = await signedIn("admin@local.dev");
     const draft = { content: "[]", is_published: false, published_at: null };

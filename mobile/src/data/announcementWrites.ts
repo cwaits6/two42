@@ -4,7 +4,7 @@ import { logError } from "@/log";
 import { failureMessage } from "@/shared/errorCopy";
 
 import { ReadError, type WriteResult } from "./backend";
-import type { AnnouncementInput, ManagedAnnouncement, Viewer } from "./types";
+import type { AnnouncementChange, AnnouncementInput, ManagedAnnouncement, Viewer } from "./types";
 
 const ROUTE = "/g/[groupId]/announcements";
 const COLUMNS = "id, group_id, title, content, is_published, published_at, created_at";
@@ -81,14 +81,14 @@ export async function saveAnnouncement(
   viewer: Viewer,
   groupId: string,
   id: string,
-  input: AnnouncementInput,
+  input: AnnouncementChange,
 ): Promise<WriteResult> {
   try {
     const { data, error } = await client
       .from("announcements")
       .update({
         title: input.title,
-        content: input.content,
+        ...(input.content !== undefined ? { content: input.content } : {}),
         is_published: input.is_published,
         published_at: input.published_at,
       })
