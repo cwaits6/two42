@@ -11,17 +11,24 @@ settings:
   migrations_dir: supabase/migrations
   # Two open branches may add migrations at once (AGENTS.md); they merge one at a time.
   migration_slots: "2"
-  # A change to the phone app passes the local simulator check on its head before it merges.
-  # It runs the screens the change touches; device_check_full runs every flow group on main
-  # each night, as a leader. Runs of the pack take turns in order; the wait is for a check started by hand.
+  # Until the app is in the App Store, only a risky phone change passes the local simulator check
+  # on its head before it merges: one device_affected prints. Every other phone change merges on
+  # its required checks and review, and device_check_full finds what it broke: every flow group
+  # on main each night, as a leader, and on the release commit before a TestFlight build.
+  # Runs of the pack take turns in order; the wait is for a check started by hand.
   device_check: cd mobile && IOS_CHECK_WAIT=21600 npm run ios:check
   device_check_full: cd mobile && IOS_CHECK_WAIT=21600 npm run ios:check -- all
+  # Risky: sign-in, passkeys, Messages (its encryption and backup), native code, packages and
+  # the app's own settings. To check every phone change again, delete device_affected.
+  device_affected: >-
+    left=$(mobile/scripts/iphone-paths.sh "$CHANGED_PATHS") || exit 1;
+    printf '%s\n' "$left" | grep -E '^"|^mobile/(package(-lock)?\.json|app\.config\.ts|eas\.json|fingerprint\.config\.js|ios-entitlements\.json|patches/|plugins/|modules/|src/(auth|push|update|data/messages|screens/(messages|passkeys|setup))/|src/services\.ts|src/app/(_layout|sign-in|sign-out|forgot-password|update-password|setup-account|\+native-intent)\.tsx|src/app/(auth|join)/|src/app/\(member\)/_layout\.tsx|src/app/.*(messages|passkeys|sign-out))' || true
   # Runs again here the flows a GitHub Mac failed, before anyone is asked about them.
   device_check_flows: cd mobile && groups=$(scripts/flow-groups.sh $FLOWS) && IOS_CHECK_WAIT=21600 npm run ios:check -- $groups
   device_screenshots: mobile/build/ios-check/run/screenshots
   device_paths: mobile/
   # The iPhone jobs wait hours for one of GitHub's few Macs, so they never hold up a merge;
-  # device_check is the gate. One that ran and failed still goes to the maintainer.
+  # device_check is the gate for a risky change. One that ran and failed still goes to the maintainer.
   advisory_checks: simulator,iOS
   # One review per pull request. The others are used only when CodeRabbit is rate limited.
   reviewer: coderabbit
