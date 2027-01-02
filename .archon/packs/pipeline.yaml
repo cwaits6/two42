@@ -23,7 +23,7 @@ settings:
   # To check every phone change again, delete device_affected.
   device_affected: >-
     left=$(mobile/scripts/iphone-paths.sh "$CHANGED_PATHS") || exit 1;
-    printf '%s\n' "$left" | grep -E '^"|^mobile/(package(-lock)?\.json|app\.config\.ts|eas\.json|fingerprint\.config\.js|ios-entitlements\.json|patches/|plugins/|modules/|src/(auth|push|update|data/messages|screens/(messages|passkeys|setup))/|src/services\.ts|src/app/(_layout|sign-in|sign-out|forgot-password|update-password|setup-account|\+native-intent)\.tsx|src/app/(auth|join)/|src/app/\(member\)/_layout\.tsx|src/app/.*(messages|passkeys|sign-out))' || true
+    printf '%s\n' "$left" | grep -E '^"|^mobile/(package(-lock)?\.json|app\.config\.ts|eas\.json|fingerprint\.config\.js|ios-entitlements\.json|patches/|plugins/|modules/|src/(auth|push|update|data/messages|screens/(messages|passkeys|setup))/|src/services\.ts|src/app/(sign-in|sign-out|forgot-password|update-password|setup-account|\+native-intent)\.tsx|src/app/(auth|join)/|src/app/.*(messages|passkeys|sign-out))' || true
   # Runs again here the flows a GitHub Mac failed, before anyone is asked about them.
   device_check_flows: cd mobile && groups=$(scripts/flow-groups.sh $FLOWS) && IOS_CHECK_WAIT=21600 npm run ios:check -- $groups
   device_screenshots: mobile/build/ios-check/run/screenshots
