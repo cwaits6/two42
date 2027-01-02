@@ -632,6 +632,12 @@ build anyway: Actions › Mobile TestFlight › Run workflow on the release tag
 with "skip simulator" ticked
 (`gh workflow run mobile-testflight.yml --ref <tag> -f skip_simulator=true`).
 
+When GitHub has no Mac for the full run, run `npm run ios:check -- all` on a
+Mac, checked out at the release tag, and skip the simulator only after it
+passes. Most phone changes merge without a simulator check until the app is in
+the App Store (`AGENTS.md`), so this run is what stands between them and
+TestFlight.
+
 ## Check it on the Simulator before pushing
 
 `npm run ios:check` runs the pull request's smoke test on this Mac: the tab
